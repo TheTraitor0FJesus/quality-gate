@@ -254,6 +254,7 @@ class Invocation:
 	def check_batch(
 		self, selection: Selection, files: list[SourceFile], workspace: Path
 	) -> dict[str, dict[str, Any]]:
+		"""Use Gate-equivalent import classification without copying unrelated files."""
 		arguments = [str(self.root / file.path) for file in files]
 		common = ["--config", str(selection.policy), "--no-cache"]
 		code, output, _stderr = self.run(
@@ -286,8 +287,6 @@ class Invocation:
 		}
 		if not eligible:
 			return results
-		# Match ordinary Gate's cwd-based first-party import classification without
-		# copying or discovering unrelated source files in the isolated workspace.
 		common.extend(
 			[
 				"--config",

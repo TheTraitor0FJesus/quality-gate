@@ -91,7 +91,7 @@ def _reused_result(
 	selections: list[Selection],
 	workspace: Path,
 ) -> dict[str, Any] | None:
-	# Validate always reruns import-dependent checks over its current complete scope.
+	"""Reuse results only when validation has checked the complete current import scope."""
 	if invocation.read_only or not invocation.reuse_enabled:
 		return None
 	identity = _reuse_identity(invocation, files, records, selections)

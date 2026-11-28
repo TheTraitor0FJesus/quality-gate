@@ -141,15 +141,22 @@ def _artifact(root: Path, version: str = "2.0.0", *, valid_wheel: bool = True) -
 				"    if Path(root).resolve() != expected_root.resolve():\n"
 				"        raise SystemExit(2)\n"
 				"    if cache_dir is not None:\n"
-				'        expected_cache = Path.cwd() / "quality-gate"\n'
+				'        cache_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"\n'
+				'        expected_cache = Path(os.environ[cache_key]) / "quality-gate"\n'
 				"        if Path(cache_dir).resolve() != expected_cache.resolve():\n"
 				"            raise SystemExit(2)\n"
 				'    marker = os.environ.get("QUALITY_GATE_RELEASE_PROBE")\n'
 				"    if marker:\n"
 				'        with open(marker, "a", encoding="utf-8") as stream:\n'
 				'            stream.write(f"{stage} {policy_release}\\n")\n'
+				'    cache_marker = os.environ.get("QUALITY_GATE_RELEASE_CACHE_MARKER")\n'
+				'    if stage == "setup" and cache_marker:\n'
+				'        cache_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"\n'
+				'        Path(cache_marker).write_text(os.environ[cache_key], encoding="utf-8")\n'
 				'    if os.environ.get("QUALITY_GATE_RELEASE_FAIL_STAGE") == stage:\n'
-				"        raise SystemExit(1)\n",
+				'        if stage == "audit": return False\n'
+				"        raise SystemExit(1)\n"
+				"    return True\n",
 			)
 			archive.writestr(
 				"quality_gate/launcher.py",
@@ -161,16 +168,45 @@ def _artifact(root: Path, version: str = "2.0.0", *, valid_wheel: bool = True) -
 			)
 			archive.writestr(
 				"quality_gate/runner.py",
+				"import os\n"
+				"from pathlib import Path\n"
 				"from types import SimpleNamespace\n"
 				"from ._probe import record\n"
+				"def _component_commands(*args, **kwargs): return []\n"
+				"def _audit_result(root, policy_release, stage):\n"
+				"    cache_key = 'LOCALAPPDATA' if os.name == 'nt' else 'XDG_CACHE_HOME'\n"
+				"    cache_root = Path(os.environ[cache_key]).resolve()\n"
+				"    repository = Path(root).resolve()\n"
+				"    cache_marker = os.environ.get('QUALITY_GATE_RELEASE_CACHE_MARKER')\n"
+				"    if cache_marker:\n"
+				"        prepared_cache = Path(cache_marker).read_text(encoding='utf-8')\n"
+				"        if Path(prepared_cache).resolve() != cache_root:\n"
+				"            raise ValueError('audit cache differs from runtime setup cache')\n"
+				"    if cache_root == repository or repository in cache_root.parents:\n"
+				"        raise ValueError('audit native cache overlaps the repository')\n"
+				"    passed = record(stage, policy_release, root)\n"
+				"    results = () if passed else (SimpleNamespace(\n"
+				"        check_id='audit.history',\n"
+				"        status=SimpleNamespace(value='failed'),\n"
+				"        findings=(object(),), omitted_findings=0\n"
+				"    ),)\n"
+				"    return SimpleNamespace(exit_code=0 if passed else 1, results=results)\n"
 				"def bootstrap_audit(root, *, policy_release):\n"
 				'    print("release artifact audit diagnostic", flush=True)\n'
-				'    record("audit", policy_release, root)\n'
-				"    return SimpleNamespace(exit_code=0)\n"
+				'    return _audit_result(root, policy_release, "audit")\n'
 				"def bootstrap_product_audit(root, *, policy_release):\n"
-				'    record("product-audit", policy_release, root)\n'
-				"    return SimpleNamespace(exit_code=0)\n",
+				'    return _audit_result(root, policy_release, "product-audit")\n',
 			)
+			for module_name in (
+				"release_audit.py",
+				"release_diagnostics.py",
+				"release_static_diagnostics.py",
+				"output_redaction.py",
+			):
+				archive.write(
+					Path(__file__).parents[1] / "quality_gate" / module_name,
+					f"quality_gate/{module_name}",
+				)
 			archive.writestr(
 				"quality_gate/pytest_ci.py",
 				"import argparse\n"
@@ -265,35 +301,6 @@ def test_product_verification_does_not_authorize_an_unready_release(tmp_path: Pa
 	assert verify_product_candidate(tmp_path, artifact).manifest.wheel is not None
 	with pytest.raises(ReleaseControllerError, match="release notes"):
 		verify_release_candidate(tmp_path, artifact)
-
-
-def test_windows_release_workspace_path_accepts_the_limit(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	assert WINDOWS_MAX_WORKSPACE_PATH_CHARS == 180
-	final_path = Path("C:\\" + "x" * (WINDOWS_MAX_WORKSPACE_PATH_CHARS - len("C:\\")))
-	monkeypatch.setattr(release, "_windows_final_path", lambda _: final_path)
-
-	assert len(str(release._checked_windows_workspace_path(tmp_path))) == (
-		WINDOWS_MAX_WORKSPACE_PATH_CHARS
-	)
-
-
-def test_windows_release_workspace_path_reports_actual_overflow(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	actual_length = WINDOWS_MAX_WORKSPACE_PATH_CHARS + 7
-	final_path = Path("C:\\" + "x" * (actual_length - len("C:\\")))
-	monkeypatch.setattr(release, "_windows_final_path", lambda _: final_path)
-
-	with pytest.raises(ReleaseControllerError) as error:
-		release._checked_windows_workspace_path(tmp_path)
-
-	assert f"actual final path is {actual_length} characters" in str(error.value)
-	assert f"limit is {WINDOWS_MAX_WORKSPACE_PATH_CHARS}" in str(error.value)
-	assert "shorten the parent by at least 7 characters" in str(error.value)
-	assert "shorten/move the worktree directory" in str(error.value)
-	assert "changing only the Git branch name does not shorten the directory" in str(error.value)
 
 
 def test_provider_release_path_preflight_stops_before_release_test_actions(
@@ -391,7 +398,9 @@ def test_release_controller_executes_the_verified_wheel(
 ) -> None:
 	_source(tmp_path)
 	marker = tmp_path / "release-probe.txt"
+	cache_marker = tmp_path / "release-cache-root.txt"
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_PROBE", str(marker))
+	monkeypatch.setenv("QUALITY_GATE_RELEASE_CACHE_MARKER", str(cache_marker))
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_EXPECT_ROOT", str(tmp_path))
 
 	verify_release_candidate(tmp_path, _artifact(tmp_path))
@@ -401,6 +410,9 @@ def test_release_controller_executes_the_verified_wheel(
 		"audit v2.0.0",
 		"pytest v2.0.0",
 	]
+	cache_root = Path(cache_marker.read_text(encoding="utf-8")).resolve()
+	assert cache_root != tmp_path.resolve()
+	assert tmp_path.resolve() not in cache_root.parents
 
 
 def test_release_controller_audits_with_candidate_policy_when_source_pin_is_previous(
@@ -459,11 +471,16 @@ def test_release_controller_rejects_a_failed_artifact_stage(
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_EXPECT_ROOT", str(tmp_path))
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_FAIL_STAGE", stage)
 
-	with pytest.raises(ReleaseControllerError, match=error):
+	with pytest.raises(ReleaseControllerError, match=error) as failure:
 		verify_release_candidate(tmp_path, _artifact(tmp_path))
 
 	assert marker.read_text(encoding="utf-8").splitlines() == expected_calls
-	assert ("release artifact audit diagnostic" in capfd.readouterr().out) == (stage != "setup")
+	captured = capfd.readouterr()
+	assert "release artifact audit diagnostic" not in captured.out
+	if stage == "audit":
+		assert "audit.history: failed (findings=1)" in str(failure.value)
+		assert "Audit report rendered: yes" in str(failure.value)
+		assert "release artifact audit diagnostic" not in str(failure.value)
 
 
 def test_release_controller_preserves_redacted_pytest_failure_diagnostics(

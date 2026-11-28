@@ -1,0 +1,281 @@
+"""Bounded diagnostics for release verification failures."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+
+from quality_gate.release_audit import enable_mypy_traceback_diagnostics
+from quality_gate.release_diagnostics import (
+	MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES,
+	audit_failure_diagnostic,
+	write_audit_diagnostic,
+)
+
+
+def test_audit_failure_diagnostic_contains_only_bounded_verdict_metadata(
+	tmp_path: Path,
+) -> None:
+	private_detail = "unpublished audit report marker"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="audit.history",
+				status=SimpleNamespace(value="failed"),
+				findings=(SimpleNamespace(message=private_detail),),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+			SimpleNamespace(
+				check_id="audit.structure",
+				status=SimpleNamespace(value="passed"),
+				findings=(),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+			SimpleNamespace(
+				check_id="secrets.audit",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(message=(f"quality_gate/leaked.py:9: error: {private_detail}")),
+				),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+		),
+	)
+	evidence = tmp_path / "audit-diagnostic.json"
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "Quality Gate audit: exit code 1" in diagnostic
+	assert "audit.history: failed (findings=1)" in diagnostic
+	assert "audit.structure: passed" in diagnostic
+	assert private_detail not in diagnostic
+	assert "locations=quality_gate/leaked.py:9" not in diagnostic
+	assert len(diagnostic.encode("utf-8")) <= MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES
+
+
+def test_audit_failure_diagnostic_reports_only_mypy_location(tmp_path: Path) -> None:
+	private_detail = "private credential marker that must not escape"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="python.component_1.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							r"C:\workspace\quality_gate\edit_check.py:17:4: error: "
+							+ f"{private_detail} [assignment]"
+						)
+					),
+					SimpleNamespace(
+						message=(
+							f"quality_gate/../leaked.py:99: error: {private_detail} [assignment]"
+						)
+					),
+					SimpleNamespace(
+						path="quality_gate/release_diagnostics.py",
+						line=23,
+						message=private_detail,
+					),
+				),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+			SimpleNamespace(
+				check_id="python.component_1.ruff",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"F821 Undefined name marker\n  --> "
+							"quality_gate/release_diagnostics.py:29:8"
+						)
+					),
+				),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+			SimpleNamespace(
+				check_id="python.component_2.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"Traceback (most recent call last):\n"
+							'\x1b[36m  File "C:\\tools\\mypy\\build.py", '
+							"line 404, in build\x1b[0m\n"
+							f"AssertionError: {private_detail}"
+						)
+					),
+				),
+				omitted_findings=0,
+				summary=private_detail,
+			),
+		),
+	)
+	evidence = tmp_path / "audit-diagnostic.json"
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "python.component_1.mypy: failed (findings=3)" in diagnostic
+	assert "locations=quality_gate/edit_check.py:17" in diagnostic
+	assert "quality_gate/release_diagnostics.py:23" in diagnostic
+	assert "python.component_1.ruff: failed (findings=1)" in diagnostic
+	assert "locations=quality_gate/release_diagnostics.py:29" in diagnostic
+	assert "codes=assignment" in diagnostic
+	assert "codes=F821" in diagnostic
+	assert "markers=error-marker,source-file" in diagnostic
+	assert "category=source-error" in diagnostic
+	assert "python.component_2.mypy: failed (findings=1)" in diagnostic
+	assert "frames=build.py:build:404" in diagnostic
+	assert "exception=AssertionError" in diagnostic
+	assert "category=tool-crash" in diagnostic
+	assert "quality_gate/../leaked.py" not in diagnostic
+	assert private_detail not in diagnostic
+
+
+def test_mypy_traceback_hint_does_not_misclassify_error_as_tool_crash(
+	tmp_path: Path,
+) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="python.component_1.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"mypy: error: unexpected output; "
+							"use --show-traceback to print a traceback"
+						),
+					),
+				),
+				omitted_findings=0,
+			),
+		),
+	)
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "category=tool-crash" not in diagnostic
+	assert "category=other-error" in diagnostic
+	assert "markers=error-marker,traceback-hint" in diagnostic
+
+
+def test_mypy_diagnostic_reports_truncated_unparsed_traceback_safely(
+	tmp_path: Path,
+) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="python.component_1.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"Traceback (most recent call last):\n"
+							'  File "C:\\tools\\mypy\\build.py", line 404, in <listcomp>\n'
+							"[output truncated]"
+						),
+					),
+				),
+				omitted_findings=0,
+			),
+		),
+	)
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "markers=output-truncated,traceback-header,traceback-unparsed-frame" in diagnostic
+	assert "C:\\tools" not in diagnostic
+
+
+def test_release_audit_requests_traceback_for_mypy_only() -> None:
+	commands = (
+		("python.component_1.mypy", ["python", "-m", "mypy"], 60),
+		("python.component_1.ruff", ["python", "-m", "ruff"], 60),
+	)
+	runner = ModuleType("runner")
+	runner._component_commands = lambda: list(commands)
+
+	enable_mypy_traceback_diagnostics(runner)
+	actual = runner._component_commands()
+
+	assert actual == [
+		("python.component_1.mypy", ["python", "-m", "mypy", "--show-traceback"], 60),
+		("python.component_1.ruff", ["python", "-m", "ruff"], 60),
+	]
+
+
+
+
+def test_audit_failure_diagnostic_reports_safe_exception_metadata(tmp_path: Path) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	private_detail = "scanner output must not escape"
+
+	write_audit_diagnostic(
+		evidence,
+		exception_type="QualityGateError",
+		report_rendered=False,
+	)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "Quality Gate audit exited before a verdict (QualityGateError)" in diagnostic
+	assert "Audit report rendered: no" in diagnostic
+	assert private_detail not in diagnostic
+
+
+def test_audit_failure_diagnostic_reports_safe_exception_frames(tmp_path: Path) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	frames = (
+		("runner_audit.py", "_check_history", 431),
+		("runner_snapshot.py", "bootstrap_audit", 193),
+	)
+
+	write_audit_diagnostic(
+		evidence,
+		exception_type="ValueError",
+		exception_frames=frames,
+		report_rendered=False,
+	)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "runner_audit.py:_check_history:431" in diagnostic
+	assert "runner_snapshot.py:bootstrap_audit:193" in diagnostic
+	assert "Audit report rendered: no" in diagnostic
+
+
+def test_audit_failure_diagnostic_truncates_large_verdicts(tmp_path: Path) -> None:
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=tuple(
+			SimpleNamespace(
+				check_id=f"audit.{index:03d}-" + "x" * 48,
+				status=SimpleNamespace(value="failed"),
+				findings=(),
+				omitted_findings=0,
+				summary="detail omitted",
+			)
+			for index in range(300)
+		),
+	)
+	evidence = tmp_path / "audit-diagnostic.json"
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert len(diagnostic.encode("utf-8")) <= MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES
+	assert "audit diagnostic truncated" in diagnostic
