@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from .integrity_workflow_parser import _permission_entries, _workflow_jobs, _workflow_keys
 from .publication import PublicationError
 from .publication_github import GitHubCLI
 from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
@@ -184,7 +185,8 @@ def _include_pr_permissions(content: str, provider: str) -> str:
 	header = _grant_read_permissions(content[: jobs.start()], 0, newline)
 	body = content[jobs.end() :]
 	pattern = re.compile(
-		r"(?m)^  [A-Za-z0-9_-]+:[^\n]*\n"
+		r"(?m)^  (?:[A-Za-z0-9_-]+|'[A-Za-z0-9_-]+'|"
+		r'"[A-Za-z0-9_-]+"):[^\n]*\n'
 		r"(?:[ ]{4,}[^\n]*\n?|[ \t]*#[^\n]*\n?|[ \t]*\r?\n)*"
 	)
 
@@ -196,7 +198,28 @@ def _include_pr_permissions(content: str, provider: str) -> str:
 			return _grant_read_permissions(block, 4, newline)
 		return block
 
-	return header + jobs[0] + pattern.sub(upgrade_job, body)
+	updated = header + jobs[0] + pattern.sub(upgrade_job, body)
+	_validate_quality_callers(updated, provider)
+	return updated
+
+
+def _validate_quality_callers(content: str, provider: str) -> None:
+	"""Require complete parser coverage and effective read grants before rollout writes."""
+	quality = re.escape(provider) + r"/\.github/workflows/quality\.yml@"
+	references = re.findall(r"(?m)^[ \t]*uses:[ \t]*['\"]?" + quality, content, re.IGNORECASE)
+	try:
+		keys = _workflow_keys(content)
+		jobs = _workflow_jobs(keys, content.splitlines())
+	except ValueError as error:
+		raise RolloutError("Quality Gate caller layout is unsupported") from error
+	callers = [job for job in jobs if job.uses and re.match(quality, job.uses, re.IGNORECASE)]
+	if not callers or len(callers) != len(references):
+		raise RolloutError("Quality Gate caller layout is unsupported; not every call was verified")
+	inherited = _permission_entries(keys, 0, len(keys), 0)
+	for job in callers:
+		permissions = dict(job.permissions if job.permissions_declared else inherited)
+		if any(permissions.get(scope) != "read" for scope in ("contents", "pull-requests")):
+			raise RolloutError("Quality Gate caller effective permissions require both read grants")
 
 
 def _include_retarget_event(content: str) -> str:

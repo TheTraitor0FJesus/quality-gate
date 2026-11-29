@@ -6,6 +6,7 @@ import pytest
 from test_release_rollout import PROVIDER, PROVIDER_SHA
 
 from quality_gate.consumer_rollout import update_workflow_references
+from quality_gate.release_rollout import RolloutError
 
 
 @pytest.mark.parametrize("quote", ["", "'", '"'])
@@ -18,7 +19,7 @@ def test_rollout_preserves_effective_permissions_with_quoted_keys_and_comments(
 
 	workflow = (
 		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
-		f"jobs:\n  quality-gate:\n    {quote}permissions{quote}:\n"
+		f"jobs:\n  {quote}quality-gate{quote}:\n    {quote}permissions{quote}:\n"
 		f"{comment}      {quote}contents{quote}: read\n{comment}"
 		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 		"    with:\n      runner-os: windows-latest\n"
@@ -37,3 +38,30 @@ def test_rollout_preserves_effective_permissions_with_quoted_keys_and_comments(
 	assert updated.count("# Keep the caller override.") == workflow.count("# Keep the caller override.")
 	assert "runner-os: windows-latest" in updated
 	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
+
+
+@pytest.mark.parametrize("job_indent", [1, 4])
+@pytest.mark.parametrize("override", [True, False])
+def test_rollout_rejects_unverified_callers_with_unsupported_indentation(
+	job_indent: int, override: bool,
+) -> None:
+	prefix = " " * job_indent
+	properties = prefix + "  "
+	permissions = f"{properties}permissions:\n{properties}  contents: read\n" if override else ""
+	workflow = (
+		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		f'jobs:\n{prefix}"quality-gate":\n{permissions}'
+		f"{properties}uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
+	with pytest.raises(RolloutError, match="caller layout is unsupported"):
+		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
+
+
+def test_rollout_rejects_partial_coverage_of_multiple_quality_callers() -> None:
+	workflow = (
+		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		f"jobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		f'  "second":\n   permissions:\n     contents: read\n   uses: {PROVIDER}/.github/workflows/quality.yml@main\n'
+	)
+	with pytest.raises(RolloutError, match="caller layout is unsupported"):
+		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
