@@ -11,6 +11,26 @@ from quality_gate.release_rollout import RolloutError, _update_rollout
 from quality_gate.workflow_yaml import workflow_document
 
 
+@pytest.mark.parametrize(
+	"trigger",
+	[
+		"on:\n  push:\n    branches: [main]\n    paths: ['app/**']\n  workflow_dispatch:\n",
+		"on: push\n",
+		"on: [push, workflow_dispatch]\n",
+	],
+)
+def test_deployment_caller_keeps_its_events_and_filters(trigger: str) -> None:
+	workflow = (
+		trigger + f"jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
+	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
+	before, after = workflow_document(workflow), workflow_document(updated)
+	assert before["on"] == after["on"]
+	assert after["jobs"]["quality"]["uses"].endswith("@" + PROVIDER_SHA)
+	assert after["permissions"] == {"contents": "read", "pull-requests": "read"}
+	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
+
+
 @pytest.mark.parametrize("layout", ["block", "job-flow", "on-flow", "push-flow", "concurrency-flow"])
 @pytest.mark.parametrize("quote", ["", "'", '"'])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])

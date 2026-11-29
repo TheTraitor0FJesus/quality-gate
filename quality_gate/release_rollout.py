@@ -129,21 +129,33 @@ def remove_marked_waivers(content: str) -> str:
 	return "".join(lines)
 
 
-def _tree(client: GitHub, commit_sha: str) -> dict[str, str]:
+def _tree_entries(client: GitHub, commit_sha: str) -> dict[str, tuple[str, str, str]]:
 	commit = _mapping(client.get(f"/git/commits/{_sha(commit_sha)}"), "Git commit")
 	tree_sha = _sha(_mapping(commit.get("tree"), "commit tree").get("sha"))
 	response = _mapping(client.get(f"/git/trees/{tree_sha}?recursive=1"), "Git tree")
 	if response.get("truncated") is True:
 		raise RolloutError("repository tree is truncated; refusing to miss active workflow pins")
-	result: dict[str, str] = {}
+	result: dict[str, tuple[str, str, str]] = {}
 	for index, raw_entry in enumerate(_sequence(response.get("tree"), "Git tree entries"), 1):
 		entry = _mapping(raw_entry, f"tree entry {index}")
 		path = _text(entry.get("path"), f"tree entry {index} path")
 		if path.startswith(".github/workflows/") and entry.get("mode") == "120000":
 			raise RolloutError(f"workflow file is a symbolic link: {path}")
-		if entry.get("type") == "blob":
-			result[path] = _sha(entry.get("sha"))
+		if entry.get("type") != "tree":
+			result[path] = (
+				_text(entry.get("mode"), "tree entry mode"),
+				_text(entry.get("type"), "tree entry type"),
+				_sha(entry.get("sha")),
+			)
 	return result
+
+
+def _tree(client: GitHub, commit_sha: str) -> dict[str, str]:
+	return {
+		path: entry[2]
+		for path, entry in _tree_entries(client, commit_sha).items()
+		if entry[1] == "blob"
+	}
 
 
 def _branch_sha(client: GitHub, branch: str) -> str | None:
@@ -200,29 +212,6 @@ def _rollout_body(repository: str, version: str, provider_sha: str) -> str:
 	)
 
 
-def _sync_branch_with_base(
-	client: GitHub, branch: str, base_branch: str, base_sha: str, head_sha: str
-) -> str:
-	comparison = _mapping(client.get(f"/compare/{base_sha}...{head_sha}"), "branch comparison")
-	behind = comparison.get("behind_by", 0)
-	if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
-		raise RolloutError("GitHub returned an invalid branch comparison")
-	if behind:
-		client.post(
-			"/merges",
-			{
-				"base": branch,
-				"head": base_branch,
-				"commit_message": "chore: sync default branch into Quality Gate rollout",
-			},
-		)
-		updated_sha = _branch_sha(client, branch)
-		if updated_sha is None:
-			raise RolloutError("rollout branch disappeared while syncing the default branch")
-		return updated_sha
-	return head_sha
-
-
 def _managed_open_pull(
 	client: GitHub, owner: str, repository: str, base_branch: str
 ) -> dict[str, object] | None:
@@ -255,14 +244,17 @@ def _commit_updates(
 	parent_sha: str,
 	updates: Mapping[str, str],
 	version: str,
+	*,
+	tree_parent: str | None = None,
+	tree_entries: list[dict[str, object]] | None = None,
 ) -> str:
-	entries: list[dict[str, str]] = []
+	entries: list[dict[str, object]] = list(tree_entries or [])
 	for path, content in sorted(updates.items()):
 		blob = client.post("/git/blobs", {"content": content, "encoding": "utf-8"})
 		entries.append(
 			{"path": path, "mode": "100644", "type": "blob", "sha": _sha(blob.get("sha"))}
 		)
-	commit = _mapping(client.get(f"/git/commits/{_sha(parent_sha)}"), "base commit")
+	commit = _mapping(client.get(f"/git/commits/{_sha(tree_parent or parent_sha)}"), "base commit")
 	base_tree_sha = _sha(_mapping(commit.get("tree"), "base commit tree").get("sha"))
 	tree = client.post("/git/trees", {"base_tree": base_tree_sha, "tree": entries})
 	created = client.post(
@@ -270,7 +262,7 @@ def _commit_updates(
 		{
 			"message": f"chore: update Quality Gate to v{version}",
 			"tree": _sha(tree.get("sha")),
-			"parents": [_sha(parent_sha)],
+			"parents": [_sha(parent_sha)] + ([_sha(tree_parent)] if tree_parent else []),
 		},
 	)
 	return _sha(created.get("sha"))
@@ -323,6 +315,45 @@ def _ensure_pull_request(
 	return f"created pull request #{created.get('number')}"
 
 
+def _refresh_behind_branch(
+	client: GitHub,
+	open_pull: dict[str, object],
+	branch: str,
+	base_branch: str,
+	base_sha: str,
+	parent_sha: str,
+	repository: str,
+	version: str,
+	provider_sha: str,
+	updates_for_tree: UpdateFunction,
+) -> str | None:
+	comparison = _mapping(client.get(f"/compare/{base_sha}...{parent_sha}"), "branch comparison")
+	behind = comparison.get("behind_by")
+	if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
+		raise RolloutError("GitHub returned an invalid branch comparison")
+	if not behind:
+		return None
+	from .release_rollout_merge import _merged_tree
+
+	ancestor = _sha(_mapping(comparison.get("merge_base_commit"), "merge base").get("sha"))
+	entries = _merged_tree(client, ancestor, base_sha, parent_sha, updates_for_tree)
+	commit_sha = _commit_updates(
+		client, parent_sha, {}, version, tree_parent=base_sha, tree_entries=entries
+	)
+	if _branch_sha(client, branch) != parent_sha or _branch_sha(client, base_branch) != base_sha:
+		raise RolloutError("rollout or default branch changed during planning; retry rollout")
+	_publish_branch(client, branch, commit_sha, existing_branch=True)
+	return _ensure_pull_request(
+		client,
+		open_pull,
+		branch,
+		base_branch,
+		repository,
+		version,
+		provider_sha,
+	)
+
+
 def _update_rollout(
 	client: GitHub,
 	owner: str,
@@ -359,14 +390,25 @@ def _update_rollout(
 		if branch == base_branch:
 			raise RolloutError("rollout branch must differ from the default branch")
 		parent_sha = _sha(head.get("sha"))
-		# Validate both inputs before a merge can mutate the managed PR branch.
-		updates_for_tree(client, _tree(client, base_sha))
-		updates_for_tree(client, _tree(client, parent_sha))
-		parent_sha = _sync_branch_with_base(client, branch, base_branch, base_sha, parent_sha)
 		working_tree = _tree(client, parent_sha)
 		existing_branch = True
-	if branch == base_branch:
-		raise RolloutError("rollout branch must differ from the default branch")
+		# Validate both inputs before any GitHub writes, including the up-to-date case.
+		updates_for_tree(client, _tree(client, base_sha))
+		updates_for_tree(client, working_tree)
+		refreshed = _refresh_behind_branch(
+			client,
+			open_pull,
+			branch,
+			base_branch,
+			base_sha,
+			parent_sha,
+			f"{owner}/{repository}",
+			version,
+			provider_sha,
+			updates_for_tree,
+		)
+		if refreshed is not None:
+			return refreshed
 	updates = updates_for_tree(client, working_tree)
 	if not updates:
 		if open_pull is None:
