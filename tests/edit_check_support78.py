@@ -28,7 +28,7 @@ from quality_gate.edit_protocol import (
 	SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES,
 )
 from quality_gate.release_contract import (
-	UNIFIED_RELEASE_DEPENDENCIES,
+	release_dependencies,
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
@@ -166,7 +166,7 @@ def prepare_edit_cache(cache: Path, version: str = "v2.4.2") -> Path:
 	files.update(
 		{
 			f"{name}-{version}-py3-none-any.whl": ("dependency", b"dependency fixture")
-			for name, version in UNIFIED_RELEASE_DEPENDENCIES.items()
+			for name, version in release_dependencies(version.removeprefix("v")).items()
 		}
 	)
 	files.update(

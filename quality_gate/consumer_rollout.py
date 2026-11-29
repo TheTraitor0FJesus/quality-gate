@@ -12,10 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from .integrity_workflow_parser import _permission_entries, _workflow_jobs, _workflow_keys
 from .publication import PublicationError
 from .publication_github import GitHubCLI
-from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
 from .release_rollout import (
 	LOGGER,
 	GitHub,
@@ -30,8 +28,6 @@ from .release_rollout import (
 	_version,
 	update_policy_release,
 )
-
-_PERMISSIONS_KEY = r"""(?:permissions|'permissions'|"permissions")"""
 
 
 @dataclass(frozen=True)
@@ -111,163 +107,13 @@ def load_consumers(path: Path) -> tuple[str, tuple[Consumer, ...]]:
 
 
 def update_workflow_references(content: str, provider: str, provider_sha: str, version: str) -> str:
-	"""Pin every reusable Quality Gate workflow reference in one configured file."""
-	sha = _sha(provider_sha)
-	policy_version = f"v{_version(version)}"
-	pattern = re.compile(
-		r"^(?P<prefix>[ \t]*uses:[ \t]*)(?P<quote>['\"]?)(?P<workflow>"
-		+ re.escape(provider)
-		+ r"/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@)"
-		r"(?:[A-Za-z0-9_./-]+|<40-character-commit-sha>)(?P=quote)"
-		r"[ \t]*(?P<comment>#[^\r\n]*)?(?P<cr>\r?)$",
-		re.IGNORECASE | re.MULTILINE,
-	)
-	all_references = len(_workflow_reference_pattern(provider).findall(content))
+	"""Pin and migrate a complete workflow before any external writes."""
+	from .consumer_workflow import update_document
 
-	def replace_reference(item: re.Match[str]) -> str:
-		comment = item.group("comment") or ""
-		if not comment or re.fullmatch(
-			r"#[ \t]*(?:(?:quality-gate[ \t]+)?v[0-9]+\.[0-9]+\.[0-9]+|<release-tag>)",
-			comment,
-		):
-			comment = f"# {policy_version}"
-		return (
-			f"{item.group('prefix')}{item.group('quote')}{item.group('workflow')}"
-			f"{sha}{item.group('quote')} {comment}{item.group('cr')}"
-		)
-
-	updated, count = pattern.subn(replace_reference, content)
-	if count != all_references:
-		raise RolloutError("a Quality Gate workflow reference has an unsupported format")
-	if int(_version(version).split(".")[0]) >= QUALITY_ONLY_ENGINE_MAJOR and re.search(
-		re.escape(provider) + r"/\.github/workflows/quality\.yml@", updated, re.IGNORECASE
-	):
-		updated = _include_retarget_event(updated)
-		updated = _include_pr_permissions(updated, provider)
-	return updated
-
-
-def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
-	prefix = " " * indent
-	matches = list(re.finditer(rf"(?m)^{prefix}{_PERMISSIONS_KEY}:([^\r\n]*)(?:\r?\n|$)", block))
-	if len(matches) > 1:
-		raise RolloutError("Quality Gate caller permissions mapping must be unique")
-	match = matches[0] if matches else None
-	if match is None:
-		return (
-			block + f"{prefix}permissions:{newline}{prefix}  contents: read{newline}"
-			f"{prefix}  pull-requests: read{newline}"
-		)
-	if match[1].strip() and not match[1].lstrip().startswith("#"):
-		raise RolloutError("Quality Gate caller permissions require a block-style mapping")
-	end = re.search(rf"(?m)^ {{0,{indent}}}[^ \t#\r\n]", block[match.end() :])
-	stop = match.end() + end.start() if end else len(block)
-	body = block[match.end() : stop]
-	_validate_permission_body(body, prefix)
-	for scope in ("contents", "pull-requests"):
-		key = rf"(?:{scope}|'{scope}'|\"{scope}\")"
-		entry = re.search(rf"(?m)^{prefix}  {key}:([^\r\n]*)", body)
-		if entry:
-			value = entry[1].split("#", 1)[0].strip().strip("\"'")
-			if value != "read":
-				raise RolloutError(f"Quality Gate caller requires {scope}: read")
-		else:
-			if body and not body.endswith("\n"):
-				body += newline
-			body += f"{prefix}  {scope}: read{newline}"
-	return block[: match.end()] + body + block[stop:]
-
-
-def _validate_permission_body(body: str, prefix: str) -> None:
-	"""Reject every unsupported child instead of overlooking it while adding grants."""
-	entry = re.compile(
-		rf"{prefix}  (?P<keyquote>['\"]?)(?P<scope>[a-z-]+)(?P=keyquote):[ \t]*"
-		r"(?P<valuequote>['\"]?)(?:read|write|none)(?P=valuequote)[ \t]*(?:#[^\r\n]*)?"
-	)
-	seen: set[str] = set()
-	for line in body.splitlines():
-		if not line.strip() or line.lstrip().startswith("#"):
-			continue
-		match = entry.fullmatch(line)
-		if match is None or match["scope"] in seen:
-			raise RolloutError("Quality Gate caller permissions mapping has unsupported children")
-		seen.add(match["scope"])
-
-
-def _include_pr_permissions(content: str, provider: str) -> str:
-	"""Upgrade block-style caller permissions, rejecting ambiguous permission syntax."""
-	newline = "\r\n" if "\r\n" in content else "\n"
-
-	# Only the workflow header and jobs calling Quality Gate are changed.
-	jobs = re.search(r"(?m)^jobs:[ \t]*(?:#[^\r\n]*)?\r?\n", content)
-	if jobs is None:
-		raise RolloutError("Quality Gate caller requires block-style jobs")
-	header = _grant_read_permissions(content[: jobs.start()], 0, newline)
-	body = content[jobs.end() :]
-	pattern = re.compile(
-		r"(?m)^  (?:[A-Za-z0-9_-]+|'[A-Za-z0-9_-]+'|"
-		r'"[A-Za-z0-9_-]+"):[^\n]*\n'
-		r"(?:[ ]{4,}[^\n]*\n?|[ \t]*#[^\n]*\n?|[ \t]*\r?\n)*"
-	)
-
-	def upgrade_job(match: re.Match[str]) -> str:
-		block = match[0]
-		if re.search(
-			re.escape(provider) + r"/\.github/workflows/quality\.yml@", block, re.IGNORECASE
-		) and re.search(rf"(?m)^    {_PERMISSIONS_KEY}:", block):
-			return _grant_read_permissions(block, 4, newline)
-		return block
-
-	updated = header + jobs[0] + pattern.sub(upgrade_job, body)
-	_validate_quality_callers(updated, provider)
-	return updated
-
-
-def _validate_quality_callers(content: str, provider: str) -> None:
-	"""Require complete parser coverage and effective read grants before rollout writes."""
-	quality = re.escape(provider) + r"/\.github/workflows/quality\.yml@"
-	references = re.findall(r"(?m)^[ \t]*uses:[ \t]*['\"]?" + quality, content, re.IGNORECASE)
 	try:
-		keys = _workflow_keys(content)
-		jobs = _workflow_jobs(keys, content.splitlines())
+		return update_document(content, provider, _sha(provider_sha), _version(version))
 	except ValueError as error:
-		raise RolloutError("Quality Gate caller layout is unsupported") from error
-	callers = [job for job in jobs if job.uses and re.match(quality, job.uses, re.IGNORECASE)]
-	if not callers or len(callers) != len(references):
-		raise RolloutError("Quality Gate caller layout is unsupported; not every call was verified")
-	inherited = _permission_entries(keys, 0, len(keys), 0)
-	for job in callers:
-		permissions = dict(job.permissions if job.permissions_declared else inherited)
-		if any(permissions.get(scope) != "read" for scope in ("contents", "pull-requests")):
-			raise RolloutError("Quality Gate caller effective permissions require both read grants")
-
-
-def _include_retarget_event(content: str) -> str:
-	"""Preserve caller filters while making default-target PR retargets observable."""
-	match = re.search(
-		r"(?m)^  pull_request:[ \t]*(?:#[^\r\n]*)?\r?\n(?P<body>(?:[ ]{4,}[^\n]*\n?|[ \t]*\r?\n)*)",
-		content,
-	)
-	if match is None:
-		raise RolloutError("v5 Quality Gate caller requires a block-style pull_request trigger")
-	body = match["body"]
-	newline = "\r\n" if "\r\n" in content else "\n"
-	types = re.search(r"(?m)^    types:[ \t]*\[([^\]\r\n]*)\]([ \t]*(?:#[^\r\n]*)?)(\r?)$", body)
-	if types is not None:
-		values = [value.strip().strip("\"'") for value in types[1].split(",") if value.strip()]
-		if "edited" in values:
-			return content
-		values.append("edited")
-		body = (
-			body[: types.start()]
-			+ f"    types: [{', '.join(values)}]{types[2]}{types[3]}"
-			+ body[types.end() :]
-		)
-	elif re.search(r"(?m)^    types:", body):
-		raise RolloutError("v5 Quality Gate caller types require an inline activity list")
-	else:
-		body = f"    types: [opened, synchronize, reopened, edited]{newline}" + body
-	return content[: match.start("body")] + body + content[match.end("body") :]
+		raise RolloutError(str(error)) from error
 
 
 def _workflow_reference_pattern(provider: str) -> re.Pattern[str]:

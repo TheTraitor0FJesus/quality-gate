@@ -274,7 +274,7 @@ class RuntimeManager:
 			if path.name.startswith("requirements") and path.suffix in {".txt", ".in"}:
 				command = [str(python), "-m", "pip", "install", "-r", str(path)]
 			elif path.name == "pyproject.toml":
-				command = [str(python), "-m", "pip", "install", "--no-deps", str(root)]
+				command = [str(python), "-m", "pip", "install", str(root)]
 			else:
 				continue
 			result = run_probe(command, cwd=root)

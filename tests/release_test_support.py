@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 from quality_gate.release_contract import (
-	UNIFIED_RELEASE_DEPENDENCIES,
+	release_dependencies,
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
@@ -239,7 +239,7 @@ def make_artifact(
 				"dependency",
 				f"dependency:{name}".encode(),
 			)
-			for name, dependency_version in UNIFIED_RELEASE_DEPENDENCIES.items()
+			for name, dependency_version in release_dependencies(version).items()
 		)
 		files.extend(
 			(path, "policy", f"policy:{path}".encode()) for path in UNIFIED_RELEASE_POLICY_FILES

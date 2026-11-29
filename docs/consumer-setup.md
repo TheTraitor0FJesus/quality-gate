@@ -54,14 +54,19 @@ Update the policy and workflow pins together to the published v5 pair. The new r
 rejects a pre-v5 consumer engine. Published older workflow/policy pairs retain their behavior.
 Keep the caller's `pull_request` trigger reachable for `opened`, `synchronize`, `reopened` and
 `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
-The rollout adds the required activity list or extends an existing inline list. Unsupported caller
+The rollout adds the required activity list or extends an existing activity list. Unsupported caller
 syntax stops rollout for an explicit repair instead of silently omitting retarget checks.
 
 For the v5.0.1 repair, grant `contents: read` and `pull-requests: read` in the caller's
 top-level permissions. If the Quality Gate calling job has its own permissions mapping, grant
-both there too. No write permission is needed. The rollout upgrades block-style permission
-mappings and stops on unsupported syntax or conflicting grants for manual repair. It updates
-registered additional templates too, including `skills/setup-repo/assets/quality-workflow.yml`.
+both there too. No write permission is needed. The rollout parses the complete document as
+YAML 1.2, updates existing permission mappings regardless of key order or indentation,
+and preserves unrelated settings and comments.
+Duplicate keys, anchors, aliases, merge keys, explicit tags and conflicting grants stop rollout
+before GitHub writes. The serialized result must preserve all fields outside the migration
+allowlist and remain unchanged on a second migration. Integrity uses the same strict parser
+for caller permission validation and rejects layouts its bounded workflow analysis cannot read.
+It updates registered additional templates too, including `skills/setup-repo/assets/quality-workflow.yml`.
 
 After v5.0.1 is published and its release record is verified, set `quality.policy_release` to
 `v5.0.1` and every Quality Gate workflow reference to that release's full provider commit SHA in

@@ -47,6 +47,7 @@ UNIFIED_RELEASE_TOOLS = {
 	"biome": "2.2.6",
 }
 UNIFIED_RELEASE_DEPENDENCIES = {
+	"ruamel_yaml": "0.19.1",
 	"ast_serialize": "0.10.0",
 	"click": "8.5.0",
 	"colorama": "0.4.6",
@@ -73,6 +74,15 @@ UNIFIED_RELEASE_PLATFORM_TOOL_PATHS = {
 	"linux": {"gitleaks": "gitleaks", "biome": "biome-linux-x64"},
 	"windows": {"gitleaks": "gitleaks.exe", "biome": "biome-win32-x64.exe"},
 }
+
+
+def release_dependencies(package_version: str) -> dict[str, str]:
+	"""Keep published inventories immutable when adding candidate dependencies."""
+	return {
+		name: version
+		for name, version in UNIFIED_RELEASE_DEPENDENCIES.items()
+		if name != "ruamel_yaml" or tuple(map(int, package_version.split("."))) >= (5, 0, 1)
+	}
 
 
 class ReleaseInventoryError(ValueError):
@@ -149,7 +159,7 @@ def _validate_files(files: Sequence[tuple[str, str]], package_version: str) -> N
 		raise ReleaseInventoryError("release must contain exactly one unified policy wheel")
 	expected = {
 		*(("policy", path) for path in UNIFIED_RELEASE_POLICY_FILES),
-		*(("dependency", name) for name in UNIFIED_RELEASE_DEPENDENCIES),
+		*(("dependency", name) for name in release_dependencies(package_version)),
 		("wheel", policy_wheels[0]),
 	}
 	_validate_identity_set(seen, expected, "file inventory")

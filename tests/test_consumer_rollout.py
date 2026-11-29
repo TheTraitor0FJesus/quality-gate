@@ -138,7 +138,7 @@ def test_rollout_migrates_skills_caller_and_additional_template_together() -> No
 
 @pytest.mark.parametrize(
 	"permissions",
-	["permissions: read-all\n", "permissions: {}\n", "permissions:\n  contents: write\n"],
+	["permissions: read-all\n", "permissions:\n  contents: write\n"],
 )
 def test_rollout_rejects_ambiguous_or_conflicting_grants(permissions: str) -> None:
 	workflow = f"on:\n  pull_request:\n  push:\n{permissions}jobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
@@ -485,6 +485,7 @@ def test_static_refs_preserve_quotes_comments_and_commented_examples(
 	quote: str, comment_prefix: str
 ) -> None:
 	content = (
+		"jobs:\r\n  quality:\r\n"
 		f"    uses: {quote}{PROVIDER}/.github/workflows/quality.yml@main{quote} # keep detail\r\n"
 		f"{comment_prefix} uses: {PROVIDER}/.github/workflows/quality.yml@main\r\n"
 	)
@@ -492,6 +493,7 @@ def test_static_refs_preserve_quotes_comments_and_commented_examples(
 	updated = update_workflow_references(content, PROVIDER, PROVIDER_SHA, "4.2.1")
 
 	assert updated == (
+		"jobs:\r\n  quality:\r\n"
 		f"    uses: {quote}{PROVIDER}/.github/workflows/quality.yml@{PROVIDER_SHA}{quote} "
 		"# keep detail\r\n"
 		f"{comment_prefix} uses: {PROVIDER}/.github/workflows/quality.yml@main\r\n"

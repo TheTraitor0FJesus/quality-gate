@@ -7,6 +7,7 @@ name = "quality-gate"
 version = "5.0.1"
 description = "One quality contract for local Git hooks and GitHub CI."
 requires-python = ">=3.11"
+dependencies = ["ruamel.yaml==0.19.1"]
 
 [project.optional-dependencies]
 pytest-ci = ["pytest==9.2.0"]
