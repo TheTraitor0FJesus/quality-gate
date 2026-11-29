@@ -9,6 +9,7 @@ from typing import Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from .integrity_workflow_parser import parse_workflow_source
 from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
 from .workflow_yaml import dump_workflow, permission_mapping, workflow_document
 
@@ -46,7 +47,10 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> tupl
 				)
 	if not _allowed_changes(before, document, (), allowed):
 		raise ValueError("workflow migration changed an unrelated field")
-	return len(references), dump_workflow(document, source)
+	result = dump_workflow(document, source)
+	if callers and v5:
+		parse_workflow_source(result, ".github/workflows/quality.yml")
+	return len(references), result
 
 
 def _references(

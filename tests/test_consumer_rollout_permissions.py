@@ -11,6 +11,49 @@ from quality_gate.release_rollout import RolloutError, _update_rollout
 from quality_gate.workflow_yaml import workflow_document
 
 
+@pytest.mark.parametrize("layout", ["block", "job-flow", "on-flow", "push-flow", "concurrency-flow"])
+@pytest.mark.parametrize("quote", ["", "'", '"'])
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_consumer_rollout_result_passes_real_workflow_integrity_or_refuses_writes(
+	tmp_path: Path, layout: str, quote: str, newline: str,
+) -> None:
+	from test_integrity import _manifest
+	from quality_gate.integrity import workflow_result
+
+	on = "on:\n  pull_request:\n  push:\n"
+	concurrency = "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
+	uses = f"{PROVIDER}/.github/workflows/quality.yml@main"
+	job = f'jobs:\n  {quote}quality-gate{quote}:\n    {quote}uses{quote}: {uses}\n'
+	if layout == "job-flow":
+		job = f'jobs:\n  {quote}quality-gate{quote}: {{{quote}uses{quote}: {uses}}}\n'
+	elif layout == "on-flow":
+		on = "on: {pull_request: null, push: null}\n"
+	elif layout == "push-flow":
+		on = "on:\n  pull_request:\n  push: {branches: [main]}\n"
+	elif layout == "concurrency-flow":
+		concurrency = "concurrency: {group: quality, cancel-in-progress: true}\n"
+	client = FakeGitHub({
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+		".github/workflows/quality.yml": (on + concurrency + "permissions: {contents: read}\n" + job).replace("\n", newline),
+	})
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", ())
+	def update(api, tree):
+		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+	if layout != "block":
+		with pytest.raises(RolloutError, match="unsupported by integrity"):
+			_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
+		assert not client.mutations
+		return
+	_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
+	for path, content in _branch_contents(client).items():
+		if path.endswith(".yml"):
+			destination = tmp_path / path
+			destination.parent.mkdir(parents=True, exist_ok=True)
+			destination.write_text(content, encoding="utf-8")
+	result = workflow_result(tmp_path, _manifest(tmp_path))
+	assert result.status.value == "passed", result
+
+
 @pytest.mark.parametrize("quote", ["'", '"'])
 @pytest.mark.parametrize("flow", [False, True])
 @pytest.mark.parametrize("additional", [False, True])
@@ -19,7 +62,7 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 ) -> None:
 	first = f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	uses = f"{quote}uses{quote}: {PROVIDER}/.github/workflows/quality.yml@main"
-	second = "on: {pull_request: null}\njobs:\n  quality: " + (
+	second = "on:\n  pull_request:\njobs:\n  quality: " + (
 		"{" + uses + ", permissions: {contents: read}}\n" if flow
 		else "\n    " + uses + "\n    permissions: {contents: read}\n"
 	)
@@ -34,6 +77,11 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 	client = FakeGitHub(files)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (path,) if additional else ())
 	update = lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+	if flow:
+		with pytest.raises(RolloutError, match="unsupported by integrity"):
+			_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
+		assert not client.mutations
+		return
 	assert _update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update) == "created pull request #1"
 	updated = _branch_contents(client)
 	assert 'policy_release = "v5.0.1"' in updated["quality-gate.toml"]

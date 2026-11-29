@@ -69,6 +69,9 @@ Duplicate keys, anchors, aliases, merge keys, explicit tags and conflicting gran
 before GitHub writes. The serialized result must preserve all fields outside the migration
 allowlist and remain unchanged on a second migration. Integrity uses the same strict parser
 for caller permission validation and rejects layouts its bounded workflow analysis cannot read.
+Rollout also applies that integrity layout check to the serialized v5 caller before publishing.
+Flow-style caller jobs, `on`, `push` and `concurrency` mappings require a manual conversion
+to block mappings; rollout rejects them before writes rather than publishing an incompatible caller.
 It updates registered additional templates too, including `skills/setup-repo/assets/quality-workflow.yml`.
 
 After v5.0.1 is published and its release record is verified, set `quality.policy_release` to

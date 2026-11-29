@@ -342,6 +342,11 @@ def _parse_workflow(path: Path, relative: str) -> _Workflow:
 		text = path.read_text(encoding="utf-8-sig")
 	except (OSError, UnicodeError) as error:
 		raise ValueError("workflow is unreadable") from error
+	return parse_workflow_source(text, relative)
+
+
+def parse_workflow_source(text: str, relative: str) -> _Workflow:
+	"""Apply the same bounded integrity contract to disk and generated workflows."""
 	lines = text.splitlines()
 	keys = _workflow_keys(text)
 	on_text = _workflow_on_text([line.split("#", 1)[0] for line in lines], keys)
@@ -371,9 +376,17 @@ def _parse_workflow(path: Path, relative: str) -> _Workflow:
 def _validate_caller_document(
 	text: str, jobs: list[_WorkflowJob], permissions: tuple[tuple[str | None, str], ...]
 ) -> None:
+	from ruamel.yaml.comments import CommentedMap
+
 	from .workflow_yaml import permission_mapping, workflow_document
 
 	document = workflow_document(text)
+	on = document.get("on")
+	layouts = [on, document.get("concurrency")]
+	if isinstance(on, dict):
+		layouts.append(on.get("push"))
+	if any(isinstance(value, CommentedMap) and value.fa.flow_style() for value in layouts):
+		raise ValueError("workflow trigger or concurrency layout is unsupported by integrity")
 	strict_jobs = document.get("jobs")
 	if not isinstance(strict_jobs, dict) or set(strict_jobs) != {job.id for job in jobs}:
 		raise ValueError("workflow caller layout is unsupported by integrity")
