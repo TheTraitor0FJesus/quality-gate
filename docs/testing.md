@@ -64,6 +64,11 @@ matching the existing product build seams. Coverage itself requires Python 3.11 
 An incompatible interpreter or artifact fails existing offline policy/tool installation.
 Setup does not substitute a downloaded coverage version.
 
+For a policy that supplies coverage, setup checks the installed distribution version after
+consumer dependencies and before publishing a ready runtime. A conflicting dependency input
+fails preparation with the required version and a recovery action. Repeat setup also checks
+the pin in an existing runtime. Policies without coverage retain their existing setup behavior.
+
 To qualify a candidate, retain its source SHA, platform archive SHA-256 and version.
 Use an isolated manifest-backed project and a separate cache under the repository's `temp/`.
 Select `v5.1.0` in that project's manifest, sync its platform archive, then run `setup` and
