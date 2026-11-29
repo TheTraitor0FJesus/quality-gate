@@ -20,7 +20,8 @@ from pathlib import Path
 from .contracts import Manifest, Status, ValidationError, load_manifest
 from .distribution import DistributionError, PolicyCache, ReleaseManifest
 from .lessons import ReleaseBlockedError, ensure_release_ready
-from .release_diagnostics import pytest_failure_diagnostic
+from .release_audit import ReleaseCacheError, audit_script, release_cache_environment
+from .release_diagnostics import audit_failure_diagnostic, pytest_failure_diagnostic
 from .runner import required_documents_result
 from .temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
@@ -319,8 +320,8 @@ def _run_release_command(
 			command,
 			cwd=cwd,
 			env=environment,
-			stdout=None if stage == "audit" else subprocess.PIPE,
-			stderr=subprocess.PIPE,
+			stdout=subprocess.DEVNULL if stage == "audit" else subprocess.PIPE,
+			stderr=subprocess.DEVNULL if stage == "audit" else subprocess.PIPE,
 			text=True,
 			encoding="utf-8",
 			errors="replace",
@@ -343,6 +344,10 @@ def _run_release_command(
 			)
 			if diagnostic:
 				message += f":\n{diagnostic}"
+		elif stage == "audit":
+			diagnostic = audit_failure_diagnostic(failure_evidence)
+			if diagnostic:
+				message += f":\n{diagnostic}"
 		raise ReleaseControllerError(message)
 	_LOGGER.debug("release self-host stage=%s completed", stage)
 
@@ -354,6 +359,7 @@ def _execute_artifact_gate(
 	workspace: Path,
 	timeout_seconds: int,
 	*,
+	environment: dict[str, str],
 	product_only: bool = False,
 ) -> None:
 	wheel = release_manifest.wheel
@@ -363,14 +369,6 @@ def _execute_artifact_gate(
 	gate_root = workspace
 	venv_root = workspace / "venv"
 	deadline = time.monotonic() + timeout_seconds
-	environment = os.environ.copy()
-	environment.pop("PYTHONHOME", None)
-	environment.pop("PYTHONPATH", None)
-	environment.pop("VIRTUAL_ENV", None)
-	if os.name == "nt":
-		environment["LOCALAPPDATA"] = str(workspace)
-	else:
-		environment["XDG_CACHE_HOME"] = str(workspace)
 	pytest_evidence = workspace / "pytest-evidence"
 	_run_release_command(
 		[sys.executable, "-m", "venv", "--without-pip", str(venv_root)],
@@ -435,28 +433,22 @@ def _execute_artifact_gate(
 		stage="runtime setup",
 	)
 	audit_entry = "bootstrap_product_audit" if product_only else "bootstrap_audit"
-	audit_script = (
-		"import sys\n"
-		"from pathlib import Path\n"
-		f"from quality_gate.runner import {audit_entry}\n"
-		f"verdict = {audit_entry}(\n"
-		"    Path(sys.argv[1]),\n"
-		"    policy_release=sys.argv[2],\n"
-		")\n"
-		"raise SystemExit(verdict.exit_code)\n"
-	)
+	audit_evidence = workspace / "audit-diagnostic.json"
+	audit_command = audit_script(audit_entry)
 	_run_release_command(
 		[
 			str(python),
 			"-c",
-			audit_script,
+			audit_command,
 			str(root),
 			release_manifest.version,
+			str(audit_evidence),
 		],
 		cwd=gate_root,
 		environment=environment,
 		deadline=deadline,
 		stage="audit",
+		failure_evidence=audit_evidence,
 	)
 	try:
 		source_sha = subprocess.check_output(
@@ -536,16 +528,32 @@ def _verify_candidate(
 	try:
 		with temporary_workspace(actual_root):
 			with _release_workspace(workspace_parent) as workspace:
-				cache = PolicyCache(workspace / "quality-gate")
-				checked = cache.sync(artifact_path, version=release_version)
-				_execute_artifact_gate(
-					actual_root,
-					cache,
-					checked,
-					workspace,
-					manifest.repository.gate_timeout_seconds,
-					product_only=product_only,
-				)
+				environment = os.environ.copy()
+				environment.pop("PYTHONHOME", None)
+				environment.pop("PYTHONPATH", None)
+				environment.pop("VIRTUAL_ENV", None)
+				try:
+					with release_cache_environment(
+						actual_root,
+						environment,
+						cache_parent=workspace_parent,
+					) as (
+						cache_root,
+						release_environment,
+					):
+						cache = PolicyCache(cache_root / "quality-gate")
+						checked = cache.sync(artifact_path, version=release_version)
+						_execute_artifact_gate(
+							actual_root,
+							cache,
+							checked,
+							workspace,
+							manifest.repository.gate_timeout_seconds,
+							environment=release_environment,
+							product_only=product_only,
+						)
+				except ReleaseCacheError as error:
+					raise ReleaseControllerError(str(error)) from error
 	except TemporaryWorkspaceError as error:
 		raise ReleaseControllerError(f"release workspace is unavailable: {error}") from error
 	except DistributionError as error:

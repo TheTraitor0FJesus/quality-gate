@@ -218,7 +218,7 @@ def _allowed_managed_pth(name: str, content: bytes) -> bool:
 def _verify_installed_wheel(
 	wheel: Path, site: Path, deadline: float, file_identities: dict[Path, tuple[str, int]]
 ) -> set[Path]:
-	"""Bind executable package bytes to the integrity-verified release RECORD."""
+	"""Validate installed wheel bytes against its release record and full environment."""
 	verified: set[Path] = set()
 	with zipfile.ZipFile(wheel) as archive:
 		records = [name for name in archive.namelist() if name.endswith(".dist-info/RECORD")]
@@ -233,8 +233,6 @@ def _verify_installed_wheel(
 				raise EditError("tool")
 			path = site.joinpath(*parts)
 			expected = base64.urlsafe_b64decode(row[1][7:] + "=").hex()
-			# The certificate's file bytes are checked again against the full environment
-			# before returning; the installation record remains authoritative.
 			if file_identities.get(path) != (expected, int(row[2])):
 				raise EditError("tool")
 			verified.add(path)
