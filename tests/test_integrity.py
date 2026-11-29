@@ -246,6 +246,7 @@ on:
   push:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

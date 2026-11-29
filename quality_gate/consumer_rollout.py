@@ -30,6 +30,8 @@ from .release_rollout import (
 	update_policy_release,
 )
 
+_PERMISSIONS_KEY = r"""(?:permissions|'permissions'|"permissions")"""
+
 
 @dataclass(frozen=True)
 class Consumer:
@@ -146,7 +148,7 @@ def update_workflow_references(content: str, provider: str, provider_sha: str, v
 
 def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
 	prefix = " " * indent
-	match = re.search(rf"(?m)^{prefix}permissions:([^\r\n]*)(?:\r?\n|$)", block)
+	match = re.search(rf"(?m)^{prefix}{_PERMISSIONS_KEY}:([^\r\n]*)(?:\r?\n|$)", block)
 	if match is None:
 		return (
 			block + f"{prefix}permissions:{newline}{prefix}  contents: read{newline}"
@@ -154,11 +156,12 @@ def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
 		)
 	if match[1].strip() and not match[1].lstrip().startswith("#"):
 		raise RolloutError("Quality Gate caller permissions require a block-style mapping")
-	end = re.search(rf"(?m)^\S|^ {{0,{indent}}}\S", block[match.end() :])
+	end = re.search(rf"(?m)^ {{0,{indent}}}[^ \t#\r\n]", block[match.end() :])
 	stop = match.end() + end.start() if end else len(block)
 	body = block[match.end() : stop]
 	for scope in ("contents", "pull-requests"):
-		entry = re.search(rf"(?m)^{prefix}  {scope}:([^\r\n]*)", body)
+		key = rf"(?:{scope}|'{scope}'|\"{scope}\")"
+		entry = re.search(rf"(?m)^{prefix}  {key}:([^\r\n]*)", body)
 		if entry:
 			value = entry[1].split("#", 1)[0].strip().strip("\"'")
 			if value != "read":
@@ -180,13 +183,16 @@ def _include_pr_permissions(content: str, provider: str) -> str:
 		raise RolloutError("Quality Gate caller requires block-style jobs")
 	header = _grant_read_permissions(content[: jobs.start()], 0, newline)
 	body = content[jobs.end() :]
-	pattern = re.compile(r"(?m)^  [A-Za-z0-9_-]+:[^\n]*\n(?:[ ]{4,}[^\n]*\n?|[ \t]*\r?\n)*")
+	pattern = re.compile(
+		r"(?m)^  [A-Za-z0-9_-]+:[^\n]*\n"
+		r"(?:[ ]{4,}[^\n]*\n?|[ \t]*#[^\n]*\n?|[ \t]*\r?\n)*"
+	)
 
 	def upgrade_job(match: re.Match[str]) -> str:
 		block = match[0]
 		if re.search(
 			re.escape(provider) + r"/\.github/workflows/quality\.yml@", block, re.IGNORECASE
-		) and re.search(r"(?m)^    permissions:", block):
+		) and re.search(rf"(?m)^    {_PERMISSIONS_KEY}:", block):
 			return _grant_read_permissions(block, 4, newline)
 		return block
 
