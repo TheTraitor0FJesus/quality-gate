@@ -27,7 +27,8 @@ The core workflow parser dependency is declared in `pyproject.toml` and hash-loc
 `.release/requirements-runtime.txt`; the release requirements include that lock. The release
 inventory selects dependencies by product version, preserving published inventories. CI and
 installed-artifact verification resolve candidate dependencies from the verified archive with
-`--no-index --find-links`; rollout jobs install the runtime lock before loading workflows. Component setup installs declared `pyproject.toml` runtime
+`--no-index --find-links`. Provider bootstrap and rollout jobs install the runtime lock in
+the host interpreter before loading candidate workflow checks. Component setup installs declared `pyproject.toml` runtime
 dependencies; the provider bootstrap uses the candidate runtime implementation while the
 manifest stays on its published policy.
 
