@@ -54,6 +54,25 @@ def _dependabot_app_findings(workflow: _Workflow, is_quality_gate_provider: bool
 
 def _single_workflow_findings(workflow: _Workflow, is_quality_gate_provider: bool) -> list[Finding]:
 	findings = _workflow_reference_findings(workflow)
+	for job in workflow.jobs:
+		if job.uses and re.fullmatch(
+			r"(?:TheTraitor0FJesus/quality-gate/|\./)\.github/workflows/quality\.yml(?:@[a-z0-9]+)?",
+			job.uses,
+			re.IGNORECASE,
+		):
+			permissions = dict(
+				job.permissions if job.permissions_declared else workflow.permissions
+			)
+			if any(permissions.get(scope) != "read" for scope in ("contents", "pull-requests")):
+				findings.append(
+					_workflow_finding(
+						workflow.path,
+						f"Quality Gate caller job {job.id!r} lacks contents "
+						"and pull-requests read permissions",
+						"grant contents: read and pull-requests: read "
+						"in the effective caller permissions",
+					)
+				)
 	findings.extend(_dependabot_app_findings(workflow, is_quality_gate_provider))
 	is_pull_request = bool({"pull_request", "pull_request_target"} & workflow.events)
 	findings.extend(

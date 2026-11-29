@@ -54,8 +54,34 @@ Update the policy and workflow pins together to the published v5 pair. The new r
 rejects a pre-v5 consumer engine. Published older workflow/policy pairs retain their behavior.
 Keep the caller's `pull_request` trigger reachable for `opened`, `synchronize`, `reopened` and
 `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
-The rollout adds the required activity list or extends an existing inline list. Unsupported caller
+The rollout adds the required activity list or extends an existing activity list. Unsupported caller
 syntax stops rollout for an explicit repair instead of silently omitting retarget checks.
+
+For the v5.0.1 repair, grant `contents: read` and `pull-requests: read` in the caller's
+top-level permissions. If the Quality Gate calling job has its own permissions mapping, grant
+both there too. No write permission is needed. The rollout parses the complete document as
+YAML 1.2, updates existing permission mappings regardless of key order or indentation,
+and preserves unrelated settings and comments.
+Every workflow and registered template is parsed before selecting callers from `jobs.*.uses`;
+quoted keys and flow mappings use the same discovery and migration path. An unclassifiable
+document stops the consumer update before any GitHub writes or policy pin changes.
+Duplicate keys, anchors, aliases, merge keys, explicit tags and conflicting grants stop rollout
+before GitHub writes. The serialized result must preserve all fields outside the migration
+allowlist and remain unchanged on a second migration. Integrity uses the same strict parser
+for caller permission validation and rejects layouts its bounded workflow analysis cannot read.
+Rollout also applies that integrity layout check to the serialized v5 caller before publishing.
+Flow-style caller jobs, `on`, `push` and `concurrency` mappings require a manual conversion
+to block mappings; rollout rejects them before writes rather than publishing an incompatible caller.
+It updates registered additional templates too, including `skills/setup-repo/assets/quality-workflow.yml`.
+
+After v5.0.1 is published and its release record is verified, set `quality.policy_release` to
+`v5.0.1` and every Quality Gate workflow reference to that release's full provider commit SHA in
+one consumer PR. Keep existing runner selection, inputs, filters and PR activities. Verify both
+execution jobs and the aggregate on the current default-target PR, including metadata access
+with the built-in token for a private consumer. Publication alone does not establish that result.
+For rollback, restore the previous policy/workflow pair together in a new change. The added read
+permission can remain for older workflows. The v5.0.0 pair retains the incident's known defects;
+choose the last qualified pair when restoring service. Local cache rollback does not change CI.
 
 The shared workflow runs separate `Quality checks` and `Full pytest` jobs with independent setup.
 The existing required `Quality Gate` aggregate includes full pytest for PRs targeting the default

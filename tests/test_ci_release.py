@@ -12,7 +12,7 @@ import pytest
 
 from quality_gate import ci_release, runner
 from quality_gate.release_contract import (
-	UNIFIED_RELEASE_DEPENDENCIES,
+	release_dependencies,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
 )
@@ -92,7 +92,7 @@ def _unified_archive(
 		("quality_gate-2.0.6-py3-none-any.whl", "artifact"),
 		*(
 			(f"{name}-{dependency_version}-py3-none-any.whl", "dependency")
-			for name, dependency_version in UNIFIED_RELEASE_DEPENDENCIES.items()
+			for name, dependency_version in release_dependencies(version.removeprefix("v")).items()
 		),
 		*((policy_path, "policy") for policy_path in UNIFIED_RELEASE_POLICY_FILES),
 	]

@@ -14,7 +14,6 @@ from pathlib import Path, PurePosixPath
 
 from .publication import PublicationError
 from .publication_github import GitHubCLI
-from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
 from .release_rollout import (
 	LOGGER,
 	GitHub,
@@ -108,74 +107,13 @@ def load_consumers(path: Path) -> tuple[str, tuple[Consumer, ...]]:
 
 
 def update_workflow_references(content: str, provider: str, provider_sha: str, version: str) -> str:
-	"""Pin every reusable Quality Gate workflow reference in one configured file."""
-	sha = _sha(provider_sha)
-	policy_version = f"v{_version(version)}"
-	pattern = re.compile(
-		r"^(?P<prefix>[ \t]*uses:[ \t]*)(?P<quote>['\"]?)(?P<workflow>"
-		+ re.escape(provider)
-		+ r"/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@)"
-		r"(?:[A-Za-z0-9_./-]+|<40-character-commit-sha>)(?P=quote)"
-		r"[ \t]*(?P<comment>#[^\r\n]*)?(?P<cr>\r?)$",
-		re.IGNORECASE | re.MULTILINE,
-	)
-	all_references = len(_workflow_reference_pattern(provider).findall(content))
+	"""Pin and migrate a complete workflow before any external writes."""
+	from .consumer_workflow import update_document
 
-	def replace_reference(item: re.Match[str]) -> str:
-		comment = item.group("comment") or ""
-		if not comment or re.fullmatch(
-			r"#[ \t]*(?:(?:quality-gate[ \t]+)?v[0-9]+\.[0-9]+\.[0-9]+|<release-tag>)",
-			comment,
-		):
-			comment = f"# {policy_version}"
-		return (
-			f"{item.group('prefix')}{item.group('quote')}{item.group('workflow')}"
-			f"{sha}{item.group('quote')} {comment}{item.group('cr')}"
-		)
-
-	updated, count = pattern.subn(replace_reference, content)
-	if count != all_references:
-		raise RolloutError("a Quality Gate workflow reference has an unsupported format")
-	if int(_version(version).split(".")[0]) >= QUALITY_ONLY_ENGINE_MAJOR and re.search(
-		re.escape(provider) + r"/\.github/workflows/quality\.yml@", updated, re.IGNORECASE
-	):
-		updated = _include_retarget_event(updated)
-	return updated
-
-
-def _include_retarget_event(content: str) -> str:
-	"""Preserve caller filters while making default-target PR retargets observable."""
-	match = re.search(
-		r"(?m)^  pull_request:[ \t]*(?:#[^\r\n]*)?\r?\n(?P<body>(?:[ ]{4,}[^\n]*\n?|[ \t]*\r?\n)*)",
-		content,
-	)
-	if match is None:
-		raise RolloutError("v5 Quality Gate caller requires a block-style pull_request trigger")
-	body = match["body"]
-	newline = "\r\n" if "\r\n" in content else "\n"
-	types = re.search(r"(?m)^    types:[ \t]*\[([^\]\r\n]*)\]([ \t]*(?:#[^\r\n]*)?)(\r?)$", body)
-	if types is not None:
-		values = [value.strip().strip("\"'") for value in types[1].split(",") if value.strip()]
-		if "edited" in values:
-			return content
-		values.append("edited")
-		body = (
-			body[: types.start()]
-			+ f"    types: [{', '.join(values)}]{types[2]}{types[3]}"
-			+ body[types.end() :]
-		)
-	elif re.search(r"(?m)^    types:", body):
-		raise RolloutError("v5 Quality Gate caller types require an inline activity list")
-	else:
-		body = f"    types: [opened, synchronize, reopened, edited]{newline}" + body
-	return content[: match.start("body")] + body + content[match.end("body") :]
-
-
-def _workflow_reference_pattern(provider: str) -> re.Pattern[str]:
-	return re.compile(
-		r"^[^\r\n#]*\buses:[ \t]*['\"]?" + re.escape(provider) + r"/\.github/workflows/",
-		re.IGNORECASE | re.MULTILINE,
-	)
+	try:
+		return update_document(content, provider, _sha(provider_sha), _version(version))
+	except ValueError as error:
+		raise RolloutError(str(error)) from error
 
 
 def _consumer_updates(
@@ -186,6 +124,10 @@ def _consumer_updates(
 	version: str,
 	provider_sha: str,
 ) -> dict[str, str]:
+	from .consumer_workflow import migrate_document
+
+	provider_sha = _sha(provider_sha)
+	version = _version(version)
 	paths = {
 		path
 		for path in tree
@@ -199,13 +141,14 @@ def _consumer_updates(
 	reference_count = 0
 	for path in sorted(paths):
 		content = _mapping_file(client, tree, path)
-		reference_pattern = _workflow_reference_pattern(provider)
-		found = len(reference_pattern.findall(content))
+		try:
+			found, updated = migrate_document(content, provider, provider_sha, version)
+		except ValueError as error:
+			raise RolloutError(f"{path}: {error}") from error
 		if path in target.additional_workflow_files and not found:
 			raise RolloutError(f"configured workflow reference is missing: {path}")
 		if found:
 			reference_count += found
-			updated = update_workflow_references(content, provider, provider_sha, version)
 			if updated != content:
 				updates[path] = updated
 	if reference_count == 0:

@@ -42,6 +42,9 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert "release-tools.toml" in workflow
 	assert "GITHUB_REPOSITORY" in workflow
 	assert '["bootstrap"]["policy_release"]' in workflow
+	bootstrap = workflow.split('if [[ "$policy_bootstrap" == "true" ]]; then', 1)[1].split("else", 1)[0]
+	assert bootstrap.index("pip install -r .release/requirements-runtime.txt") < bootstrap.index("bootstrap-setup")
+	assert 'pip install --no-index --find-links "$QUALITY_GATE_RELEASE_DIR" "$QUALITY_GATE_WHEEL"' in workflow
 	assert "scripts/release_adapter.py bootstrap-setup" in workflow
 	assert "scripts/release_adapter.py bootstrap-check" in workflow
 	assert "quality_gate" in workflow

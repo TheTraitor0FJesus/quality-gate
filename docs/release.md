@@ -23,6 +23,15 @@ declaration and evidence formats.
    Internal-only changes need an explicit no-release decision. The owner authorizes publication by
    merging the final default-target PR.
 
+The core workflow parser dependency is declared in `pyproject.toml` and hash-locked in
+`.release/requirements-runtime.txt`; the release requirements include that lock. The release
+inventory selects dependencies by product version, preserving published inventories. CI and
+installed-artifact verification resolve candidate dependencies from the verified archive with
+`--no-index --find-links`. Provider bootstrap and rollout jobs install the runtime lock in
+the host interpreter before loading candidate workflow checks. Component setup installs declared `pyproject.toml` runtime
+dependencies; the provider bootstrap uses the candidate runtime implementation while the
+manifest stays on its published policy.
+
 ## Product verification
 
 `.github/workflows/release.yml` calls preparation, builds and verifies the exact merged source on

@@ -11,7 +11,7 @@ import quality_gate.distribution as distribution
 from quality_gate.distribution import DistributionError, verify_release
 from quality_gate.release_contract import (
 	UNIFIED_RELEASE,
-	UNIFIED_RELEASE_DEPENDENCIES,
+	release_dependencies,
 	UNIFIED_RELEASE_PACKAGE_VERSION,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
@@ -25,7 +25,7 @@ def _files(package_version: str = "2.0.6") -> list[tuple[str, str]]:
 		(f"quality_gate-{package_version}-py3-none-any.whl", "artifact"),
 		*(
 			(f"{name}-{version}-py3-none-any.whl", "dependency")
-			for name, version in UNIFIED_RELEASE_DEPENDENCIES.items()
+			for name, version in release_dependencies(package_version).items()
 		),
 		*((path, "policy") for path in UNIFIED_RELEASE_POLICY_FILES),
 	]

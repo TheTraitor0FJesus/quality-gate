@@ -15,7 +15,9 @@ REQUIRED = "github.event_name == 'pull_request' && github.event.pull_request.bas
 
 def _job(name: str) -> str:
 	workflow = (ROOT / ".github/workflows/quality.yml").read_text(encoding="utf-8")
-	match = re.search(rf"^  {name}:\n(.*?)(?=^  [a-z][a-z_-]*:|\Z)", workflow, re.MULTILINE | re.DOTALL)
+	match = re.search(
+		rf"^  {name}:\n(.*?)(?=^  [a-z][a-z_-]*:|\Z)", workflow, re.MULTILINE | re.DOTALL
+	)
 	assert match is not None, f"missing job {name}"
 	return match[1]
 
@@ -34,6 +36,15 @@ def test_pytest_has_its_own_setup_and_only_runs_for_default_target_prs() -> None
 
 
 @pytest.mark.parametrize(
+	"path",
+	[".github/workflows/quality.yml", ".github/workflows/parity.yml", "templates/quality.yml"],
+)
+def test_ci_callers_allow_builtin_token_pr_metadata_reads(path: str) -> None:
+	workflow = (ROOT / path).read_text(encoding="utf-8")
+	assert "permissions:\n  contents: read\n  pull-requests: read\n" in workflow
+
+
+@pytest.mark.parametrize(
 	("quality", "tests", "required", "passed"),
 	[
 		("success", "success", "true", True),
@@ -47,7 +58,10 @@ def test_pytest_has_its_own_setup_and_only_runs_for_default_target_prs() -> None
 	],
 )
 def test_required_gate_fails_closed_for_missing_or_failed_tests(
-	quality: str, tests: str, required: str, passed: bool,
+	quality: str,
+	tests: str,
+	required: str,
+	passed: bool,
 ) -> None:
 	job = _job("quality-gate")
 	assert "name: Quality Gate" in job
@@ -56,13 +70,21 @@ def test_required_gate_fails_closed_for_missing_or_failed_tests(
 	assert REQUIRED in job
 	assert "needs.pytest.result" in job
 	assert "needs.quality-checks.result" in job
-	job = job[job.index("      - name: Require complete quality and applicable test results"):]
+	job = job[job.index("      - name: Require complete quality and applicable test results") :]
 	match = re.search(r"run: \|\n(.*)", job, re.DOTALL)
 	assert match is not None
 	script = textwrap.dedent(match[1])
 	result = subprocess.run(
-		[sys.executable, "-c", script], capture_output=True, timeout=10, check=False,
-		env={**os.environ, "QUALITY_RESULT": quality, "TEST_RESULT": tests, "TESTS_REQUIRED": required},
+		[sys.executable, "-c", script],
+		capture_output=True,
+		timeout=10,
+		check=False,
+		env={
+			**os.environ,
+			"QUALITY_RESULT": quality,
+			"TEST_RESULT": tests,
+			"TESTS_REQUIRED": required,
+		},
 	)
 	assert (result.returncode == 0) is passed, result.stderr
 
@@ -96,7 +118,9 @@ def test_parity_expectations_follow_executing_engine_not_the_policy_pin(version:
 
 
 def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	capsys: pytest.CaptureFixture[str],
 ) -> None:
 	from cli_feature_support72 import _disposable_repository, _git
 	from scripts import release_adapter
@@ -105,8 +129,7 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 
 	configured = os.environ.get("QUALITY_GATE_POLICY_ROOT")
 	policy_root = (
-		Path(configured) if configured
-		else PolicyCache().select(load_manifest(ROOT).policy_release)
+		Path(configured) if configured else PolicyCache().select(load_manifest(ROOT).policy_release)
 	)
 	policy = verify_release(policy_root)
 	cache_parent = tmp_path / "prepared-cache"
@@ -117,7 +140,8 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	root = _disposable_repository(tmp_path, "valid")
 	manifest = root / "quality-gate.toml"
 	manifest.write_text(
-		manifest.read_text(encoding="utf-8").split("[[python]]")[0]
+		manifest.read_text(encoding="utf-8")
+		.split("[[python]]")[0]
 		.replace('["repository", "python"]', '["repository"]'),
 		encoding="utf-8",
 	)

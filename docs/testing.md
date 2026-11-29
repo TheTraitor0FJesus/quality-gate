@@ -36,6 +36,18 @@ engine version, policy release, manifest digest, component arguments, exit codes
 changes during testing invalidate the result. These records explain the test job; they do not replace
 the required job's actual Actions conclusion or authorize publication.
 
+`pytest_junit.py` gives each subtest report a distinct identity before pytest's JUnit writer
+processes it. This retains individual subtest records as well as their parent test and lets the
+verifier compare suite totals with complete records, including under pytest 9.2. The verifier
+keeps `reason: junit_unavailable` for unusable evidence and adds `junit_error` identifying
+`read`, `parse`, `size`, `dtd`, `write` or `validation`. Its bounded `detail` gives a recovery action
+without XML content, paths or underlying exception text. Only redacted reports enter CI artifacts.
+
+Both the reusable workflow and its callers require `contents: read` and `pull-requests: read`.
+The latter lets the built-in token recheck current PR metadata on private same-repository PRs.
+An explicit job-level permissions mapping replaces the workflow mapping and must grant both.
+Unavailable metadata remains blocking.
+
 For local development, agents choose focused, expanded or full tests under the global instructions
 and use the existing test-runner CLI. A successful Gate alone does not prove behavior. See
 [operations](operations.md) for Gate commands and [release verification](release.md) for product tests.

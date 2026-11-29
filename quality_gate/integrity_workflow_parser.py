@@ -27,6 +27,7 @@ class _WorkflowJob:
 	is_reusable: bool
 	has_matrix: bool
 	permissions: tuple[tuple[str | None, str], ...]
+	permissions_declared: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +276,7 @@ def _workflow_jobs(keys: list[tuple[int, str, str] | None], lines: list[str]) ->
 				)
 				or _flow_mapping_has_key(raw_properties.get("strategy", ""), "matrix"),
 				_permission_entries(keys, start + 1, end, _PROPERTY_LEVEL),
+				"permissions" in properties,
 			)
 		)
 	return jobs
@@ -340,6 +342,11 @@ def _parse_workflow(path: Path, relative: str) -> _Workflow:
 		text = path.read_text(encoding="utf-8-sig")
 	except (OSError, UnicodeError) as error:
 		raise ValueError("workflow is unreadable") from error
+	return parse_workflow_source(text, relative)
+
+
+def parse_workflow_source(text: str, relative: str) -> _Workflow:
+	"""Apply the same bounded integrity contract to disk and generated workflows."""
 	lines = text.splitlines()
 	keys = _workflow_keys(text)
 	on_text = _workflow_on_text([line.split("#", 1)[0] for line in lines], keys)
@@ -351,6 +358,8 @@ def _parse_workflow(path: Path, relative: str) -> _Workflow:
 	jobs = _workflow_jobs(keys, lines)
 	permissions = _permission_entries(keys, 0, len(keys), _TOP_LEVEL)
 	concurrency_group, concurrency_cancel = _workflow_concurrency(keys)
+	if re.search(r"(?:quality-gate/|\./)\.github/workflows/quality\.yml", text, re.IGNORECASE):
+		_validate_caller_document(text, jobs, permissions)
 	return _Workflow(
 		relative,
 		text,
@@ -362,3 +371,34 @@ def _parse_workflow(path: Path, relative: str) -> _Workflow:
 		concurrency_group,
 		concurrency_cancel,
 	)
+
+
+def _validate_caller_document(
+	text: str, jobs: list[_WorkflowJob], permissions: tuple[tuple[str | None, str], ...]
+) -> None:
+	from ruamel.yaml.comments import CommentedMap
+
+	from .workflow_yaml import permission_mapping, workflow_document
+
+	document = workflow_document(text)
+	on = document.get("on")
+	layouts = [on, document.get("concurrency")]
+	if isinstance(on, dict):
+		layouts.append(on.get("push"))
+	if any(isinstance(value, CommentedMap) and value.fa.flow_style() for value in layouts):
+		raise ValueError("workflow trigger or concurrency layout is unsupported by integrity")
+	strict_jobs = document.get("jobs")
+	if not isinstance(strict_jobs, dict) or set(strict_jobs) != {job.id for job in jobs}:
+		raise ValueError("workflow caller layout is unsupported by integrity")
+	if "permissions" in document:
+		if dict(permissions) != permission_mapping(document["permissions"]):
+			raise ValueError("workflow permissions layout is unsupported by integrity")
+	for job in jobs:
+		strict_job = strict_jobs[job.id]
+		if not isinstance(strict_job, dict) or job.uses != strict_job.get("uses"):
+			raise ValueError("workflow caller layout is unsupported by integrity")
+		if "permissions" in strict_job:
+			if not job.permissions_declared or dict(job.permissions) != permission_mapping(
+				strict_job["permissions"]
+			):
+				raise ValueError("workflow job permissions layout is unsupported by integrity")
