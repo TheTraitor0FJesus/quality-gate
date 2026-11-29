@@ -63,6 +63,16 @@ def test_release_audit_cache_uses_a_short_external_directory(
 			assert all(len(str(path)) <= release_audit.WINDOWS_RUNTIME_PATH_LIMIT_CHARS for path in paths)
 
 
+def test_runtime_path_preflight_does_not_read_missing_dependency_input(tmp_path: Path) -> None:
+	(tmp_path / "quality-gate.toml").write_bytes(
+		(Path(__file__).parents[1] / "quality-gate.toml").read_bytes()
+	)
+	assert not (tmp_path / "pyproject.toml").exists()
+	paths = release_audit._runtime_tool_paths(tmp_path, tmp_path / "cache")
+	assert paths
+	assert all(len(path.parts[-3]) == 64 for path in paths if path.name == "python.exe")
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows runtime paths use the MAX_PATH budget")
 def test_release_audit_rejects_runtime_path_over_budget_before_preparation(
 	tmp_path: Path,

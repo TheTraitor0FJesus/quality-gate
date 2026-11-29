@@ -48,14 +48,14 @@ def enable_mypy_traceback_diagnostics(runner: ModuleType) -> None:
 def _runtime_tool_paths(root: Path, cache_root: Path) -> tuple[Path, ...]:
 	"""Return runtime executables and a conservative longest Mypy extension path."""
 	from .contracts import load_manifest
-	from .runtime import RuntimeManager, runtime_identity
+	from .runtime import RuntimeIdentity, RuntimeManager
 
 	manifest = load_manifest(root)
 	manager = RuntimeManager(cache_root / "quality-gate")
 	paths: list[Path] = []
 	filename = "x" * (WINDOWS_MYPY_EXTENSION_FILENAME_CHARS - len(".pyd")) + ".pyd"
 	for component in manifest.python:
-		identity = runtime_identity(root, manifest, component)
+		identity = RuntimeIdentity("", "", "", "", {}, ())
 		runtime_path = manager.path_for(root, identity)
 		paths.append(runtime_path / "Scripts" / "python.exe")
 		if component.typecheck:
