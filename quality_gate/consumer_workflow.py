@@ -14,18 +14,26 @@ from .workflow_yaml import dump_workflow, permission_mapping, workflow_document
 
 
 def update_document(source: str, provider: str, sha: str, version: str) -> str:
-	result = _update_document(source, provider, sha, version)
-	if _update_document(result, provider, sha, version) != result:
+	return migrate_document(source, provider, sha, version)[1]
+
+
+def migrate_document(source: str, provider: str, sha: str, version: str) -> tuple[int, str]:
+	"""Discover and migrate all caller references from the same parsed document."""
+	count, result = _update_document(source, provider, sha, version)
+	if _update_document(result, provider, sha, version) != (count, result):
 		raise ValueError("workflow migration is not idempotent")
-	return result
+	return count, result
 
 
-def _update_document(source: str, provider: str, sha: str, version: str) -> str:
+def _update_document(source: str, provider: str, sha: str, version: str) -> tuple[int, str]:
 	document = workflow_document(source)
+	references = _references(document, provider)
+	if not references:
+		return 0, source
 	before = copy.deepcopy(document)
 	allowed: set[tuple[str, ...]] = set()
 	v5 = int(version.split(".")[0]) >= QUALITY_ONLY_ENGINE_MAJOR
-	callers = _pin_jobs(document, provider, sha, version, allowed, v5)
+	callers = _pin_jobs(references, sha, version, allowed, v5)
 	if callers and v5:
 		_grant(document, (), allowed)
 		_retarget(document)
@@ -38,21 +46,16 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> str:
 				)
 	if not _allowed_changes(before, document, (), allowed):
 		raise ValueError("workflow migration changed an unrelated field")
-	return dump_workflow(document, source)
+	return len(references), dump_workflow(document, source)
 
 
-def _pin_jobs(
-	document: MutableMapping[str, Any],
-	provider: str,
-	sha: str,
-	version: str,
-	allowed: set[tuple[str, ...]],
-	v5: bool,
-) -> list[MutableMapping[str, Any]]:
+def _references(
+	document: MutableMapping[str, Any], provider: str
+) -> list[tuple[str, MutableMapping[str, Any], str]]:
 	jobs = document.get("jobs")
 	if not isinstance(jobs, MutableMapping):
 		raise ValueError("workflow jobs have an unsupported format; expected a mapping")
-	callers: list[MutableMapping[str, Any]] = []
+	references: list[tuple[str, MutableMapping[str, Any], str]] = []
 	pattern = re.compile(
 		re.escape(provider) + r"/\.github/workflows/([A-Za-z0-9_.-]+\.ya?ml)@"
 		r"([A-Za-z0-9_./-]+|<40-character-commit-sha>)",
@@ -63,16 +66,31 @@ def _pin_jobs(
 			raise ValueError("workflow job must be a mapping")
 		uses = job.get("uses")
 		if not isinstance(uses, str):
+			if "uses" in job:
+				raise ValueError("workflow job uses must be a string")
 			continue
 		match = pattern.fullmatch(uses)
 		if match is None:
 			if uses.casefold().startswith(provider.casefold() + "/.github/workflows/"):
 				raise ValueError("a Quality Gate workflow reference has an unsupported format")
 			continue
-		job["uses"] = uses.rsplit("@", 1)[0] + "@" + sha
+		references.append((job_id, job, match[1]))
+	return references
+
+
+def _pin_jobs(
+	references: list[tuple[str, MutableMapping[str, Any], str]],
+	sha: str,
+	version: str,
+	allowed: set[tuple[str, ...]],
+	v5: bool,
+) -> list[MutableMapping[str, Any]]:
+	callers: list[MutableMapping[str, Any]] = []
+	for job_id, job, workflow in references:
+		job["uses"] = job["uses"].rsplit("@", 1)[0] + "@" + sha
 		allowed.add(("jobs", job_id, "uses"))
 		_update_comment(job, version)
-		if match[1].casefold() == "quality.yml":
+		if workflow.casefold() == "quality.yml":
 			callers.append(job)
 			if v5 and "permissions" in job:
 				_grant(job, ("jobs", job_id), allowed)

@@ -116,13 +116,6 @@ def update_workflow_references(content: str, provider: str, provider_sha: str, v
 		raise RolloutError(str(error)) from error
 
 
-def _workflow_reference_pattern(provider: str) -> re.Pattern[str]:
-	return re.compile(
-		r"^[^\r\n#]*\buses:[ \t]*['\"]?" + re.escape(provider) + r"/\.github/workflows/",
-		re.IGNORECASE | re.MULTILINE,
-	)
-
-
 def _consumer_updates(
 	client: GitHub,
 	tree: Mapping[str, str],
@@ -131,6 +124,10 @@ def _consumer_updates(
 	version: str,
 	provider_sha: str,
 ) -> dict[str, str]:
+	from .consumer_workflow import migrate_document
+
+	provider_sha = _sha(provider_sha)
+	version = _version(version)
 	paths = {
 		path
 		for path in tree
@@ -144,13 +141,14 @@ def _consumer_updates(
 	reference_count = 0
 	for path in sorted(paths):
 		content = _mapping_file(client, tree, path)
-		reference_pattern = _workflow_reference_pattern(provider)
-		found = len(reference_pattern.findall(content))
+		try:
+			found, updated = migrate_document(content, provider, provider_sha, version)
+		except ValueError as error:
+			raise RolloutError(f"{path}: {error}") from error
 		if path in target.additional_workflow_files and not found:
 			raise RolloutError(f"configured workflow reference is missing: {path}")
 		if found:
 			reference_count += found
-			updated = update_workflow_references(content, provider, provider_sha, version)
 			if updated != content:
 				updates[path] = updated
 	if reference_count == 0:

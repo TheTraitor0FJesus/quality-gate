@@ -3,12 +3,70 @@
 from pathlib import Path
 
 import pytest
-from test_consumer_rollout import _workflow_update
+from test_consumer_rollout import _branch_contents, _workflow_update
 from test_release_rollout import PROVIDER, PROVIDER_SHA, FakeGitHub
 
-from quality_gate.consumer_rollout import update_workflow_references
+from quality_gate.consumer_rollout import Consumer, _consumer_updates, update_workflow_references
 from quality_gate.release_rollout import RolloutError, _update_rollout
 from quality_gate.workflow_yaml import workflow_document
+
+
+@pytest.mark.parametrize("quote", ["'", '"'])
+@pytest.mark.parametrize("flow", [False, True])
+@pytest.mark.parametrize("additional", [False, True])
+def test_consumer_rollout_discovers_all_callers_before_switching_policy(
+	quote: str, flow: bool, additional: bool,
+) -> None:
+	first = f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	uses = f"{quote}uses{quote}: {PROVIDER}/.github/workflows/quality.yml@main"
+	second = "on: {pull_request: null}\njobs:\n  quality: " + (
+		"{" + uses + ", permissions: {contents: read}}\n" if flow
+		else "\n    " + uses + "\n    permissions: {contents: read}\n"
+	)
+	path = "templates/quality.yml" if additional else ".github/workflows/second.yml"
+	files = {
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+		".github/workflows/first.yml": first,
+		path: second,
+		".github/workflows/unrelated.yml": "on: push\njobs: {other: {uses: elsewhere/repo/.github/workflows/ci.yml@main}}\n"
+			+ f"# uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+	}
+	client = FakeGitHub(files)
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (path,) if additional else ())
+	update = lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+	assert _update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update) == "created pull request #1"
+	updated = _branch_contents(client)
+	assert 'policy_release = "v5.0.1"' in updated["quality-gate.toml"]
+	assert updated[".github/workflows/unrelated.yml"] == files[".github/workflows/unrelated.yml"]
+	for caller in (".github/workflows/first.yml", path):
+		document = workflow_document(updated[caller])
+		job = document["jobs"]["quality"]
+		assert job["uses"] == f"{PROVIDER}/.github/workflows/quality.yml@{PROVIDER_SHA}"
+		assert job.get("permissions", document["permissions"]) == {"contents": "read", "pull-requests": "read"}
+		assert "edited" in document["on"]["pull_request"]["types"]
+	client.mutations.clear()
+	_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
+	assert not client.mutations
+
+
+@pytest.mark.parametrize("second", [
+	f'jobs:\n  quality:\n    "uses": "{PROVIDER}/.github/workflows/quality.yml@${{{{ vars.SHA }}}}"\n',
+	f'jobs:\n  quality:\n    "uses": {PROVIDER}/.github/workflows/quality.yml@main\n    "uses": elsewhere/repo/.github/workflows/ci.yml@main\n',
+	"jobs: &jobs {other: {runs-on: ubuntu-latest}}\n",
+	"jobs: {other: [unsupported]}\n",
+	"jobs: {quality: {uses: null}}\n",
+])
+def test_consumer_rollout_cannot_skip_unclassifiable_workflow_before_writes(second: str) -> None:
+	client = FakeGitHub({
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+		".github/workflows/first.yml": f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+		".github/workflows/second.yml": second,
+	})
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", ())
+	with pytest.raises(RolloutError):
+		_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA,
+			lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA))
+	assert not client.mutations
 
 
 @pytest.mark.parametrize("quote", ["", "'", '"'])

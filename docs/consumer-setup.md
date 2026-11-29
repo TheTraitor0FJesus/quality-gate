@@ -62,6 +62,9 @@ top-level permissions. If the Quality Gate calling job has its own permissions m
 both there too. No write permission is needed. The rollout parses the complete document as
 YAML 1.2, updates existing permission mappings regardless of key order or indentation,
 and preserves unrelated settings and comments.
+Every workflow and registered template is parsed before selecting callers from `jobs.*.uses`;
+quoted keys and flow mappings use the same discovery and migration path. An unclassifiable
+document stops the consumer update before any GitHub writes or policy pin changes.
 Duplicate keys, anchors, aliases, merge keys, explicit tags and conflicting grants stop rollout
 before GitHub writes. The serialized result must preserve all fields outside the migration
 allowlist and remain unchanged on a second migration. Integrity uses the same strict parser
