@@ -27,6 +27,7 @@ class _WorkflowJob:
 	is_reusable: bool
 	has_matrix: bool
 	permissions: tuple[tuple[str | None, str], ...]
+	permissions_declared: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,6 +276,7 @@ def _workflow_jobs(keys: list[tuple[int, str, str] | None], lines: list[str]) ->
 				)
 				or _flow_mapping_has_key(raw_properties.get("strategy", ""), "matrix"),
 				_permission_entries(keys, start + 1, end, _PROPERTY_LEVEL),
+				"permissions" in properties,
 			)
 		)
 	return jobs

@@ -140,7 +140,57 @@ def update_workflow_references(content: str, provider: str, provider_sha: str, v
 		re.escape(provider) + r"/\.github/workflows/quality\.yml@", updated, re.IGNORECASE
 	):
 		updated = _include_retarget_event(updated)
+		updated = _include_pr_permissions(updated, provider)
 	return updated
+
+
+def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
+	prefix = " " * indent
+	match = re.search(rf"(?m)^{prefix}permissions:([^\r\n]*)(?:\r?\n|$)", block)
+	if match is None:
+		return (
+			block + f"{prefix}permissions:{newline}{prefix}  contents: read{newline}"
+			f"{prefix}  pull-requests: read{newline}"
+		)
+	if match[1].strip() and not match[1].lstrip().startswith("#"):
+		raise RolloutError("Quality Gate caller permissions require a block-style mapping")
+	end = re.search(rf"(?m)^\S|^ {{0,{indent}}}\S", block[match.end() :])
+	stop = match.end() + end.start() if end else len(block)
+	body = block[match.end() : stop]
+	for scope in ("contents", "pull-requests"):
+		entry = re.search(rf"(?m)^{prefix}  {scope}:([^\r\n]*)", body)
+		if entry:
+			value = entry[1].split("#", 1)[0].strip().strip("\"'")
+			if value != "read":
+				raise RolloutError(f"Quality Gate caller requires {scope}: read")
+		else:
+			if body and not body.endswith("\n"):
+				body += newline
+			body += f"{prefix}  {scope}: read{newline}"
+	return block[: match.end()] + body + block[stop:]
+
+
+def _include_pr_permissions(content: str, provider: str) -> str:
+	"""Upgrade block-style caller permissions, rejecting ambiguous permission syntax."""
+	newline = "\r\n" if "\r\n" in content else "\n"
+
+	# Only the workflow header and jobs calling Quality Gate are changed.
+	jobs = re.search(r"(?m)^jobs:[ \t]*(?:#[^\r\n]*)?\r?\n", content)
+	if jobs is None:
+		raise RolloutError("Quality Gate caller requires block-style jobs")
+	header = _grant_read_permissions(content[: jobs.start()], 0, newline)
+	body = content[jobs.end() :]
+	pattern = re.compile(r"(?m)^  [A-Za-z0-9_-]+:[^\n]*\n(?:[ ]{4,}[^\n]*\n?|[ \t]*\r?\n)*")
+
+	def upgrade_job(match: re.Match[str]) -> str:
+		block = match[0]
+		if re.search(
+			re.escape(provider) + r"/\.github/workflows/quality\.yml@", block, re.IGNORECASE
+		) and re.search(r"(?m)^    permissions:", block):
+			return _grant_read_permissions(block, 4, newline)
+		return block
+
+	return header + jobs[0] + pattern.sub(upgrade_job, body)
 
 
 def _include_retarget_event(content: str) -> str:

@@ -28,6 +28,25 @@ def test_workflow_hygiene_accepts_quality_gate_and_tracker_deployment(tmp_path: 
 
 
 @pytest.mark.parametrize(
+	"override", ["", "    permissions: {}\n", "    permissions:\n      contents: read\n"]
+)
+def test_quality_caller_requires_effective_pr_metadata_permissions(
+	tmp_path: Path, override: str
+) -> None:
+	workflow = tmp_path / ".github/workflows/quality.yml"
+	workflow.parent.mkdir(parents=True)
+	workflow.write_text(
+		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		+ ("  pull-requests: read\n" if override else "")
+		+ "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
+		+ f"jobs:\n  quality-gate:\n{override}    uses: TheTraitor0FJesus/quality-gate/.github/workflows/quality.yml@{PROVIDER_SHA}\n"
+	)
+	result = workflow_result(tmp_path, _manifest(tmp_path))
+	assert result.status.value == "failed"
+	assert any("pull-requests read permissions" in finding.message for finding in result.findings)
+
+
+@pytest.mark.parametrize(
 	"condition",
 	[
 		"needs.prepare.outputs.status == 'build-required'",

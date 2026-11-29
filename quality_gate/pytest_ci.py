@@ -14,6 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from contextlib import contextmanager
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -35,21 +36,44 @@ class _JUnitBuilder(ET.TreeBuilder):
 		raise ValueError("JUnit document types are forbidden")
 
 
+class _JUnitError(ValueError):
+	def __init__(self, category: str, detail: str) -> None:
+		super().__init__(detail)
+		self.category = category
+
+
 def _public_report(path: Path, target: Path) -> ET.Element:
-	with path.open("rb") as stream:
-		data = stream.read(MAX_JUNIT_BYTES + 1)
+	try:
+		with path.open("rb") as stream:
+			data = stream.read(MAX_JUNIT_BYTES + 1)
+	except OSError as error:
+		raise _JUnitError(
+			"read", "Cannot read JUnit; check pytest output and report access."
+		) from error
 	if len(data) > MAX_JUNIT_BYTES:
-		raise ValueError("JUnit exceeds its evidence limit")
+		raise _JUnitError("size", "JUnit exceeds its evidence limit; reduce report output.")
 	# The bounded input uses a builder that rejects every DTD before entity expansion.
 	parser = ET.XMLParser(target=_JUnitBuilder())  # noqa: S314
-	parser.feed(data)
-	root = parser.close()
+	try:
+		parser.feed(data)
+		root = parser.close()
+	except ET.ParseError as error:
+		raise _JUnitError("parse", "Malformed JUnit; check the pytest report producer.") from error
+	except ValueError as error:
+		raise _JUnitError(
+			"dtd", "JUnit document types are forbidden; remove DTD declarations."
+		) from error
 	for element in root.iter():
 		element.text = redact(element.text) if element.text else element.text
 		element.tail = redact(element.tail) if element.tail else element.tail
 		for key, value in element.attrib.items():
 			element.set(key, redact(value))
-	ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
+	try:
+		ET.ElementTree(root).write(target, encoding="utf-8", xml_declaration=True)
+	except OSError as error:
+		raise _JUnitError(
+			"write", "Cannot publish redacted JUnit; check evidence directory access."
+		) from error
 	return root
 
 
@@ -165,8 +189,20 @@ def _totals(root: ET.Element) -> dict[str, int]:
 def _pytest_outcome(code: int, junit: Path, public: Path) -> dict[str, Any]:
 	try:
 		totals = _totals(_public_report(junit, public))
-	except (OSError, ValueError, ET.ParseError):
-		return {"status": "error", "reason": "junit_unavailable"}
+	except _JUnitError as error:
+		return {
+			"status": "error",
+			"reason": "junit_unavailable",
+			"junit_error": error.category,
+			"detail": str(error),
+		}
+	except ValueError:
+		return {
+			"status": "error",
+			"reason": "junit_unavailable",
+			"junit_error": "validation",
+			"detail": "JUnit totals or records are invalid; check the pytest report producer.",
+		}
 	if (
 		code == 0
 		and totals["tests"] > totals["skipped"]
@@ -204,8 +240,8 @@ def _run_component(
 	command = [
 		str(runtime.python),
 		"-B",
-		"-m",
-		"pytest",
+		"-c",
+		files("quality_gate").joinpath("pytest_junit.py").read_text(encoding="utf-8"),
 		"-p",
 		"no:cacheprovider",
 		"-q",

@@ -68,7 +68,14 @@ def test_workflow_pin_updates_gate_helpers_and_preserves_other_workflows() -> No
 		)
 
 
-@pytest.mark.parametrize("trigger", ["", "    types: [opened, synchronize, reopened]\n", "    types: [opened, synchronize, reopened, edited]\n"])
+@pytest.mark.parametrize(
+	"trigger",
+	[
+		"",
+		"    types: [opened, synchronize, reopened]\n",
+		"    types: [opened, synchronize, reopened, edited]\n",
+	],
+)
 def test_v5_rollout_keeps_retargeted_prs_reachable_without_duplicate_events(trigger: str) -> None:
 	workflow = (
 		"on:\n  pull_request:\n" + trigger + "    branches: [main]\n  push:\n    branches: [main]\n"
@@ -87,6 +94,56 @@ def test_v5_rollout_rejects_unhandled_event_syntax_instead_of_silently_missing_t
 	workflow = f"on: [pull_request, push]\njobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	with pytest.raises(RolloutError, match="block-style pull_request"):
 		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.0")
+
+
+@pytest.mark.parametrize("job_permissions", ["", "    permissions:\n      contents: read\n"])
+def test_rollout_grants_pr_metadata_read_to_legacy_callers(job_permissions: str) -> None:
+	workflow = (
+		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		f"jobs:\n  quality-gate:\n{job_permissions}    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		"    with:\n      runner-os: windows-latest\n"
+	)
+	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
+	assert "permissions:\n  contents: read\n  pull-requests: read\n" in updated
+	if job_permissions:
+		assert "    permissions:\n      contents: read\n      pull-requests: read\n" in updated
+	assert "write" not in updated
+	assert "runner-os: windows-latest" in updated
+	assert f"@{PROVIDER_SHA} # v5.0.1" in updated
+	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
+
+
+def test_rollout_migrates_skills_caller_and_additional_template_together() -> None:
+	_, consumers = load_consumers(Path(".github/quality-gate-consumers.json"))
+	target = next(consumer for consumer in consumers if consumer.name == "skills")
+	workflow = f"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\njobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n    with:\n      runner-os: windows-latest\n"
+	client = FakeGitHub(
+		{
+			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+			".github/workflows/quality-gate.yml": workflow,
+			target.additional_workflow_files[0]: workflow,
+		}
+	)
+	tree = client.trees[client.commits[client.refs["main"]]]
+	updated = consumer_rollout._consumer_updates(
+		client, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA
+	)
+	assert 'policy_release = "v5.0.1"' in updated["quality-gate.toml"]
+	for path in (".github/workflows/quality-gate.yml", target.additional_workflow_files[0]):
+		assert "pull-requests: read" in updated[path]
+		assert "types: [opened, synchronize, reopened, edited]" in updated[path]
+		assert "runner-os: windows-latest" in updated[path]
+		assert f"@{PROVIDER_SHA} # v5.0.1" in updated[path]
+
+
+@pytest.mark.parametrize(
+	"permissions",
+	["permissions: read-all\n", "permissions: {}\n", "permissions:\n  contents: write\n"],
+)
+def test_rollout_rejects_ambiguous_or_conflicting_grants(permissions: str) -> None:
+	workflow = f"on:\n  pull_request:\n  push:\n{permissions}jobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	with pytest.raises(RolloutError, match="permissions|requires contents"):
+		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 
 
 def test_newer_release_refreshes_same_open_pull_request_without_touching_main() -> None:
