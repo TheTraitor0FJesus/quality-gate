@@ -56,8 +56,21 @@ _AUDIT_MYPY_EXCEPTION_TYPE = re.compile(
 	r"^(?P<type>(?:[A-Za-z_][A-Za-z0-9_]*\.)*"
 	r"[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Interrupt|Exit|StopIteration))(?::|$)"
 )
+_AUDIT_MYPY_COMMAND = re.compile(r"(?:^|\s)-m\s+mypy(?:\s|$)", re.IGNORECASE)
 _AUDIT_MYPY_CATEGORY_PATTERNS = (
 	("timeout", re.compile(r"timed out")),
+	("tool-crash", re.compile(r"internal error|traceback\s+\(most recent call last\)\s*:")),
+	(
+		"cache-error",
+		re.compile(
+			r"\b(?:error(?:\s+(?:when|while))?|failed|unable(?:\s+to)?|cannot|could not)\s+"
+			r"(?:to\s+)?(?:read(?:ing)?|writ(?:e|ing)|load(?:ing)?|sav(?:e|ing)|"
+			r"creat(?:e|ing)|open(?:ing)?|updat(?:e|ing)|access(?:ing)?)\s+"
+			r"(?:the\s+)?(?:mypy\s+)?cache\b"
+			r"|\b(?:mypy\s+)?cache(?:\s+file|\s+directory)?\s+(?:is\s+)?"
+			r"(?:corrupt|invalid|unavailable|not writable)\b"
+		),
+	),
 	("invalid-invocation", re.compile(r"unrecognized arguments|invalid option")),
 	("no-source-files", re.compile(r"no source files")),
 	(
@@ -65,7 +78,6 @@ _AUDIT_MYPY_CATEGORY_PATTERNS = (
 		re.compile(r"no module named|cannot find implementation|cannot find library stub"),
 	),
 	("bad-config", re.compile(r"config file|configuration error")),
-	("tool-crash", re.compile(r"internal error|traceback\s+\(most recent call last\)\s*:")),
 )
 _AUDIT_STATIC_LOCATION_RECORD = re.compile(
 	r"quality_gate/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*"
@@ -142,6 +154,14 @@ def _static_finding_fields(finding: object) -> tuple[object, object, object]:
 	)
 
 
+def _mypy_diagnostic_output(check_id: str, message: str) -> str:
+	"""Remove the runner's argv prefix before classifying tool output."""
+	if _AUDIT_MYPY_CHECK_ID.fullmatch(check_id) is None:
+		return message
+	command, separator, output = message.partition("\n\n")
+	return output if separator and _AUDIT_MYPY_COMMAND.search(command) is not None else message
+
+
 def _static_message_details(
 	message: str,
 	location_pattern: re.Pattern[str],
@@ -182,6 +202,7 @@ def _static_finding_details(findings: object, check_id: str) -> tuple[list[str],
 			break
 		if not isinstance(message, str):
 			continue
+		message = _mypy_diagnostic_output(check_id, message)
 		message_locations, message_codes = _static_message_details(
 			message, location_pattern, code_pattern
 		)
@@ -231,7 +252,7 @@ def _static_finding_markers(findings: object, check_id: str) -> list[str]:
 		if not isinstance(message, str) or not message:
 			continue
 		has_message = True
-		normalized_message = _AUDIT_ANSI_ESCAPE.sub("", message)
+		normalized_message = _AUDIT_ANSI_ESCAPE.sub("", _mypy_diagnostic_output(check_id, message))
 		markers.update(_static_message_markers(normalized_message))
 		if _has_unparsed_mypy_traceback_frame(check_id, normalized_message):
 			markers.add("traceback-unparsed-frame")
@@ -244,20 +265,18 @@ def _mypy_failure_category(findings: object) -> str:
 	if not isinstance(findings, (tuple, list)):
 		return "no-message"
 	messages = [
-		message
+		_mypy_diagnostic_output("python.component_1.mypy", message)
 		for _, _, message in (_static_finding_fields(finding) for finding in findings)
 		if isinstance(message, str) and message
 	]
 	if not messages:
 		return "no-message"
 	text = "\n".join(messages).casefold()
-	if "cache" in text and "error" in text:
-		return "cache-error"
-	if _AUDIT_STATIC_SOURCE_FILE.search(text) is not None and "error:" in text:
-		return "source-error"
 	for category, pattern in _AUDIT_MYPY_CATEGORY_PATTERNS:
 		if pattern.search(text) is not None:
 			return category
+	if _AUDIT_STATIC_SOURCE_FILE.search(text) is not None and "error:" in text:
+		return "source-error"
 	return "other-error"
 
 
@@ -269,7 +288,9 @@ def _mypy_traceback_frames(findings: object) -> list[str]:
 		_, _, message = _static_finding_fields(finding)
 		if not isinstance(message, str):
 			continue
-		normalized_message = _AUDIT_ANSI_ESCAPE.sub("", message)
+		normalized_message = _AUDIT_ANSI_ESCAPE.sub(
+			"", _mypy_diagnostic_output("python.component_1.mypy", message)
+		)
 		for line in normalized_message.splitlines():
 			match = _AUDIT_STATIC_TRACEBACK_FRAME.fullmatch(line)
 			if match is None:
@@ -292,7 +313,9 @@ def _mypy_traceback_exception_type(findings: object) -> str | None:
 		_, _, message = _static_finding_fields(finding)
 		if not isinstance(message, str):
 			continue
-		normalized_message = _AUDIT_ANSI_ESCAPE.sub("", message)
+		normalized_message = _AUDIT_ANSI_ESCAPE.sub(
+			"", _mypy_diagnostic_output("python.component_1.mypy", message)
+		)
 		in_traceback = False
 		for line in normalized_message.splitlines():
 			if re.search(r"traceback\s+\(most recent call last\)\s*:", line, re.IGNORECASE):

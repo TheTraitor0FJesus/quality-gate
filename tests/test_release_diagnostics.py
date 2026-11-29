@@ -172,6 +172,69 @@ def test_mypy_traceback_hint_does_not_misclassify_error_as_tool_crash(
 	assert "markers=error-marker,traceback-hint" in diagnostic
 
 
+def test_mypy_source_error_in_native_cache_is_not_a_cache_failure(tmp_path: Path) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="python.component_1.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"python.exe -m mypy --cache-dir C:\\qg\\mypy_cache "
+							"quality_gate/native_cache.py\n\n"
+							"quality_gate/native_cache.py:17: error: "
+							"Incompatible types in assignment [assignment]"
+						),
+					),
+				),
+				omitted_findings=0,
+			),
+		),
+	)
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "category=source-error" in diagnostic
+	assert "category=cache-error" not in diagnostic
+	assert "C:\\qg\\mypy_cache" not in diagnostic
+
+
+def test_mypy_internal_error_with_source_path_is_classified_as_tool_crash(
+	tmp_path: Path,
+) -> None:
+	evidence = tmp_path / "audit-diagnostic.json"
+	verdict = SimpleNamespace(
+		exit_code=1,
+		results=(
+			SimpleNamespace(
+				check_id="python.component_1.mypy",
+				status=SimpleNamespace(value="failed"),
+				findings=(
+					SimpleNamespace(
+						message=(
+							"python.exe -m mypy quality_gate/foo.py\n\n"
+							"Traceback (most recent call last):\n"
+							'  File "C:\\source\\quality_gate\\foo.py", '
+							"line 17, in check\nRuntimeError: INTERNAL ERROR"
+						),
+					),
+				),
+				omitted_findings=0,
+			),
+		),
+	)
+
+	write_audit_diagnostic(evidence, verdict=verdict)
+	diagnostic = audit_failure_diagnostic(evidence)
+
+	assert "category=tool-crash" in diagnostic
+	assert "category=source-error" not in diagnostic
+
+
 def test_mypy_diagnostic_reports_truncated_unparsed_traceback_safely(
 	tmp_path: Path,
 ) -> None:

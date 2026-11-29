@@ -533,7 +533,11 @@ def _verify_candidate(
 				environment.pop("PYTHONPATH", None)
 				environment.pop("VIRTUAL_ENV", None)
 				try:
-					with release_cache_environment(actual_root, environment) as (
+					with release_cache_environment(
+						actual_root,
+						environment,
+						cache_parent=workspace_parent,
+					) as (
 						cache_root,
 						release_environment,
 					):

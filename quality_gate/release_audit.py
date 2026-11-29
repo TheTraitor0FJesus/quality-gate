@@ -10,6 +10,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
+WINDOWS_RUNTIME_PATH_LIMIT_CHARS = 259
+WINDOWS_MYPY_EXTENSION_FILENAME_CHARS = 56
+
 
 class ReleaseCacheError(RuntimeError):
 	"""Release verification cannot use a cache safely outside its source repository."""
@@ -42,23 +45,60 @@ def enable_mypy_traceback_diagnostics(runner: ModuleType) -> None:
 	runner.__dict__["_release_mypy_tracebacks"] = True
 
 
+def _runtime_tool_paths(root: Path, cache_root: Path) -> tuple[Path, ...]:
+	"""Return runtime executables and a conservative longest Mypy extension path."""
+	from .contracts import load_manifest
+	from .runtime import RuntimeManager, runtime_identity
+
+	manifest = load_manifest(root)
+	manager = RuntimeManager(cache_root / "quality-gate")
+	paths: list[Path] = []
+	filename = "x" * (WINDOWS_MYPY_EXTENSION_FILENAME_CHARS - len(".pyd")) + ".pyd"
+	for component in manifest.python:
+		identity = runtime_identity(root, manifest, component)
+		runtime_path = manager.path_for(root, identity)
+		paths.append(runtime_path / "Scripts" / "python.exe")
+		if component.typecheck:
+			paths.append(runtime_path / "Lib" / "site-packages" / "mypy" / filename)
+	return tuple(paths)
+
+
+def _validate_windows_runtime_path_budget(root: Path, cache_root: Path) -> None:
+	"""Reject a cache whose prepared Mypy runtime would exceed Windows MAX_PATH."""
+	if os.name != "nt":
+		return
+	for runtime_path in _runtime_tool_paths(root, cache_root):
+		actual_length = len(str(runtime_path))
+		if actual_length > WINDOWS_RUNTIME_PATH_LIMIT_CHARS:
+			raise ReleaseCacheError(
+				"release runtime cache path is too long: the longest runtime tool path "
+				f"would be {actual_length} characters, Windows limit is "
+				f"{WINDOWS_RUNTIME_PATH_LIMIT_CHARS}; use a shorter --workspace-parent "
+				"or QUALITY_GATE_SYSTEM_TEMP"
+			)
+
+
 @contextmanager
 def release_cache_environment(
 	root: Path,
 	environment: dict[str, str],
+	*,
+	cache_parent: Path | str | None = None,
 ) -> Iterator[tuple[Path, dict[str, str]]]:
-	"""Share one external policy and native-tool cache root across verification stages."""
+	"""Share one external cache; an explicit workspace parent also shortens its paths."""
 	from .temp_workspace import SYSTEM_TEMP_DIRECTORY
 
+	parent = SYSTEM_TEMP_DIRECTORY if cache_parent is None else Path(cache_parent).expanduser()
 	try:
 		with tempfile.TemporaryDirectory(
 			prefix="qg-",
-			dir=SYSTEM_TEMP_DIRECTORY,
+			dir=parent,
 		) as cache_root_text:
 			cache_root = Path(cache_root_text).resolve()
 			actual_root = root.resolve()
 			if cache_root == actual_root or actual_root in cache_root.parents:
 				raise ReleaseCacheError("release cache overlaps the source repository")
+			_validate_windows_runtime_path_budget(actual_root, cache_root)
 			audit_environment = environment.copy()
 			audit_environment["LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"] = str(
 				cache_root
@@ -76,13 +116,9 @@ def audit_script(entry: str) -> str:
 		"import sys\n"
 		"from contextlib import redirect_stdout\n"
 		"from pathlib import Path\n"
-		"from quality_gate import runner as gate_runner\n"
 		"from quality_gate.release_diagnostics import (\n"
 		"    audit_exception_frames, write_audit_diagnostic\n"
 		")\n"
-		"from quality_gate.release_audit import enable_mypy_traceback_diagnostics\n"
-		"enable_mypy_traceback_diagnostics(gate_runner)\n"
-		f"from quality_gate.runner import {entry}\n"
 		"class _AuditOutputMarker:\n"
 		"    rendered = False\n"
 		"    def write(self, value):\n"
@@ -95,6 +131,10 @@ def audit_script(entry: str) -> str:
 		"audit_output = _AuditOutputMarker()\n"
 		"diagnostic_path = Path(sys.argv[3])\n"
 		"try:\n"
+		"    from quality_gate import runner as gate_runner\n"
+		"    from quality_gate.release_audit import enable_mypy_traceback_diagnostics\n"
+		"    enable_mypy_traceback_diagnostics(gate_runner)\n"
+		f"    from quality_gate.runner import {entry}\n"
 		"    with redirect_stdout(audit_output):\n"
 		f"        verdict = {entry}(\n"
 		"            Path(sys.argv[1]),\n"

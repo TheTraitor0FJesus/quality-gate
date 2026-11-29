@@ -75,7 +75,10 @@ verification from depending on the candidate's unpublished policy asset.
 
 On Windows, `quality_gate.release` checks the resolved final release workspace path before syncing
 artifacts or auditing. If it exceeds 180 characters, shorten or move the worktree, or pass an existing
-shorter directory with `--workspace-parent`. This limit applies only to release workspaces.
+shorter directory with `--workspace-parent`. That option also selects the parent for the external
+policy and runtime caches. Before syncing the artifact or preparing runtimes, release verification
+checks the full expected Mypy extension path against Windows' 259-character `MAX_PATH` budget. If it
+does not fit, choose a shorter `--workspace-parent` or configure a shorter `QUALITY_GATE_SYSTEM_TEMP`.
 
 ## Working-tree interface verification
 
