@@ -20,7 +20,12 @@ from pathlib import Path
 from .contracts import Manifest, Status, ValidationError, load_manifest
 from .distribution import DistributionError, PolicyCache, ReleaseManifest
 from .lessons import ReleaseBlockedError, ensure_release_ready
-from .release_audit import ReleaseCacheError, audit_script, release_cache_environment
+from .release_audit import (
+	ReleaseCacheError,
+	audit_script,
+	release_cache_environment,
+	runtime_tooling_script,
+)
 from .release_diagnostics import audit_failure_diagnostic, pytest_failure_diagnostic
 from .runner import required_documents_result
 from .temp_workspace import TemporaryWorkspaceError, temporary_workspace
@@ -349,6 +354,8 @@ def _run_release_command(
 			if diagnostic:
 				message += f":\n{diagnostic}"
 		raise ReleaseControllerError(message)
+	if stage == "runtime tooling":
+		sys.stderr.write(result.stdout)
 	_LOGGER.debug("release self-host stage=%s completed", stage)
 
 
@@ -434,6 +441,21 @@ def _execute_artifact_gate(
 		deadline=deadline,
 		stage="runtime setup",
 	)
+	if any(tool.name == "coverage" for tool in release_manifest.tools):
+		_run_release_command(
+			[
+				str(python),
+				"-c",
+				runtime_tooling_script(),
+				str(root),
+				release_manifest.version,
+				str(cache.root),
+			],
+			cwd=gate_root,
+			environment=environment,
+			deadline=deadline,
+			stage="runtime tooling",
+		)
 	audit_entry = "bootstrap_product_audit" if product_only else "bootstrap_audit"
 	audit_evidence = workspace / "audit-diagnostic.json"
 	audit_command = audit_script(audit_entry)

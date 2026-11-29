@@ -11,11 +11,12 @@ import quality_gate.distribution as distribution
 from quality_gate.distribution import DistributionError, verify_release
 from quality_gate.release_contract import (
 	UNIFIED_RELEASE,
-	release_dependencies,
 	UNIFIED_RELEASE_PACKAGE_VERSION,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
 	ReleaseInventoryError,
+	release_dependencies,
+	release_tools,
 	validate_release_inventory,
 )
 
@@ -31,7 +32,7 @@ def _files(package_version: str = "2.0.6") -> list[tuple[str, str]]:
 	]
 
 
-def _tools(platform: str = "linux") -> list[tuple[str, str, str]]:
+def _tools(platform: str = "linux", package_version: str = "2.0.6") -> list[tuple[str, str, str]]:
 	platform_paths = {
 		"linux": {"gitleaks": "gitleaks", "biome": "biome-linux-x64"},
 		"windows": {"gitleaks": "gitleaks.exe", "biome": "biome-win32-x64.exe"},
@@ -39,7 +40,7 @@ def _tools(platform: str = "linux") -> list[tuple[str, str, str]]:
 	return [
 		*(
 			(name, version, f"{name}-{version}-py3-none-any.whl")
-			for name, version in UNIFIED_RELEASE_TOOLS.items()
+			for name, version in release_tools(package_version).items()
 			if name not in {"gitleaks", "biome"}
 		),
 		("gitleaks", UNIFIED_RELEASE_TOOLS["gitleaks"], platform_paths["gitleaks"]),
@@ -51,13 +52,13 @@ def _actual_paths(platform: str, package_version: str = "2.0.6") -> list[str]:
 	return [
 		"release.toml",
 		*(path for path, _kind in _files(package_version)),
-		*(path for _name, _version, path in _tools(platform)),
+		*(path for _name, _version, path in _tools(platform, package_version)),
 	]
 
 
 def _write_complete_release(root: Path, platform: str, package_version: str = "2.0.6") -> None:
 	file_entries = _files(package_version)
-	tool_entries = _tools(platform)
+	tool_entries = _tools(platform, package_version)
 	manifest = ["[release]", f'version = "v{package_version}"', ""]
 	for path, kind in file_entries:
 		content = f"payload:{path}".encode()
@@ -118,7 +119,7 @@ def test_current_unified_release_inventory_is_exact_for_each_platform(platform: 
 	validate_release_inventory(
 		UNIFIED_RELEASE,
 		_files(UNIFIED_RELEASE_PACKAGE_VERSION),
-		_tools(platform),
+		_tools(platform, UNIFIED_RELEASE_PACKAGE_VERSION),
 		platform=platform,
 		actual_paths=_actual_paths(platform, UNIFIED_RELEASE_PACKAGE_VERSION),
 	)
@@ -204,4 +205,39 @@ def test_distribution_rejects_a_release_for_the_wrong_platform(
 	_write_complete_release(tmp_path, artifact_platform)
 
 	with pytest.raises(DistributionError, match="path mismatch"):
+		verify_release(tmp_path)
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_coverage_is_required_only_in_new_release(platform: str) -> None:
+	tools = _tools(platform)
+	# Historical inventories must remain byte-for-byte valid without coverage.
+	validate_release_inventory("v5.0.0", _files("5.0.0"), tools, platform=platform)
+	with pytest.raises(ReleaseInventoryError, match="coverage"):
+		validate_release_inventory("v5.1.0", _files("5.1.0"), tools, platform=platform)
+	coverage = ("coverage", "7.17.5", "coverage-7.17.5-py3-none-any.whl")
+	validate_release_inventory("v5.1.0", _files("5.1.0"), [*tools, coverage], platform=platform)
+	with pytest.raises(ReleaseInventoryError, match="unexpected tool: coverage"):
+		validate_release_inventory("v5.0.0", _files("5.0.0"), [*tools, coverage], platform=platform)
+
+
+@pytest.mark.parametrize(
+	("version", "path", "message"),
+	[
+		("7.17.4", "coverage-7.17.4-py3-none-any.whl", "version mismatch"),
+		("7.17.5", "other-7.17.5-py3-none-any.whl", "path mismatch"),
+	],
+)
+def test_coverage_inventory_rejects_substitution(version: str, path: str, message: str) -> None:
+	with pytest.raises(ReleaseInventoryError, match=message):
+		validate_release_inventory(
+			"v5.1.0", _files("5.1.0"), [*_tools(), ("coverage", version, path)], platform="linux"
+		)
+
+
+def test_distribution_rejects_corrupted_coverage(tmp_path: Path) -> None:
+	platform = "windows" if os.name == "nt" else "linux"
+	_write_complete_release(tmp_path, platform, "5.1.0")
+	(tmp_path / "coverage-7.17.5-py3-none-any.whl").write_bytes(b"corrupted")
+	with pytest.raises(DistributionError, match="checksum mismatch.*coverage"):
 		verify_release(tmp_path)

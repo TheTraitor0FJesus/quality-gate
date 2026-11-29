@@ -1,8 +1,8 @@
 # Independent testing
 
 The v5 Gate checks code quality. Pytest runs independently, using the same manifest test paths and
-prepared component runtimes. `setup` still supplies pytest; `runtimes --json` and test-path dependency
-analysis keep their existing contracts. Coverage execution and reporting are outside Gate.
+prepared component runtimes. `setup` supplies pytest and, with candidate v5.1.0, coverage.py;
+`runtimes --json` and test-path dependency analysis keep their existing contracts. Coverage execution and reporting are outside Gate.
 
 | Event | Quality checks | Full pytest |
 | --- | --- | --- |
@@ -51,3 +51,37 @@ Unavailable metadata remains blocking.
 For local development, agents choose focused, expanded or full tests under the global instructions
 and use the existing test-runner CLI. A successful Gate alone does not prove behavior. See
 [operations](operations.md) for Gate commands and [release verification](release.md) for product tests.
+
+## Coverage provider handoff
+
+Candidate v5.1.0 adds coverage.py 7.17.5 to the immutable tool inventory. Publication remains
+pending owner merge and successful Windows/Linux product jobs. Earlier inventories, including
+v5.0.0 and v5.0.1, do not supply coverage. Runtime identity and readiness retain their existing
+meaning; readiness alone does not prove coverage availability under an older policy.
+
+The release lock supplies Windows x64 and Linux x64 coverage wheels for CPython 3.12,
+matching the existing product build seams. Coverage itself requires Python 3.11 or newer.
+An incompatible interpreter or artifact fails existing offline policy/tool installation.
+Setup does not substitute a downloaded coverage version.
+
+To qualify a candidate, retain its source SHA, platform archive SHA-256 and version.
+Use an isolated manifest-backed project and a separate cache under the repository's `temp/`.
+Select `v5.1.0` in that project's manifest, sync its platform archive, then run `setup` and
+`doctor` with the same `--cache-dir`. Use `runtimes --json --cache-dir <cache>` to obtain the
+exact selected interpreter. Invoke that executable directly:
+
+```text
+<python_executable> -m coverage --version
+<python_executable> -m pytest --version
+```
+
+Record both versions, the executable path and the candidate identities for local runner
+integration. Product verification performs these probes before audit and independent full pytest.
+Version probes do not measure coverage or execute tests. The independent local runner owns
+future coverage flags, measurement and reporting.
+
+Sync rejects missing or corrupt inventory; setup reports incompatible tooling. Restore the
+matching archive and interpreter and repeat explicit preparation. After publication, adopt
+the verified policy/workflow pair through [consumer setup](consumer-setup.md). Candidate
+verification does not authorize consumer updates. Rollback restores both pins together;
+historical release caches remain unchanged.

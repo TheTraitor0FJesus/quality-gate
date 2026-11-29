@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-UNIFIED_RELEASE = "v5.0.1"
-UNIFIED_RELEASE_PACKAGE_VERSION = "5.0.1"
+UNIFIED_RELEASE = "v5.1.0"
+UNIFIED_RELEASE_PACKAGE_VERSION = "5.1.0"
 QUALITY_ONLY_ENGINE_MAJOR = 5
 UNIFIED_RELEASE_PACKAGE_VERSIONS = {
 	"v2.0.5": "2.0.5",
@@ -36,6 +36,7 @@ UNIFIED_RELEASE_PACKAGE_VERSIONS = {
 	"v4.9.0": "4.9.0",
 	"v5.0.0": "5.0.0",
 	"v5.0.1": "5.0.1",
+	"v5.1.0": "5.1.0",
 }
 WHEEL_IDENTITY_PARTS = 3
 UNIFIED_RELEASE_TOOLS = {
@@ -74,6 +75,13 @@ UNIFIED_RELEASE_PLATFORM_TOOL_PATHS = {
 	"linux": {"gitleaks": "gitleaks", "biome": "biome-linux-x64"},
 	"windows": {"gitleaks": "gitleaks.exe", "biome": "biome-win32-x64.exe"},
 }
+
+
+def release_tools(package_version: str) -> dict[str, str]:
+	"""Select tools without adding candidate capabilities to historical releases."""
+	return UNIFIED_RELEASE_TOOLS | (
+		{"coverage": "7.17.5"} if tuple(map(int, package_version.split("."))) >= (5, 1, 0) else {}
+	)
 
 
 def release_dependencies(package_version: str) -> dict[str, str]:
@@ -166,7 +174,7 @@ def _validate_files(files: Sequence[tuple[str, str]], package_version: str) -> N
 
 
 def _validate_tool_path(name: str, version: str, path: str, platform: str | None) -> None:
-	if name in {"deptry", "mypy", "pytest", "ruff"}:
+	if name in {"coverage", "deptry", "mypy", "pytest", "ruff"}:
 		if _wheel_identity(path) != (name, version):
 			raise ReleaseInventoryError(f"release tool path mismatch: {name}")
 		return
@@ -183,19 +191,22 @@ def _validate_tool_path(name: str, version: str, path: str, platform: str | None
 		raise ReleaseInventoryError(f"release tool path mismatch: {name}")
 
 
-def _validate_tools(tools: Sequence[tuple[str, str, str]], platform: str | None) -> None:
+def _validate_tools(
+	tools: Sequence[tuple[str, str, str]], platform: str | None, package_version: str
+) -> None:
+	expected_tools = release_tools(package_version)
 	seen: set[str] = set()
 	for name, version, path in tools:
-		if name not in UNIFIED_RELEASE_TOOLS:
+		if name not in expected_tools:
 			raise ReleaseInventoryError(f"release contains an unexpected tool: {name}")
 		if name in seen:
 			raise ReleaseInventoryError(f"release contains duplicate tool: {name}")
-		expected_version = UNIFIED_RELEASE_TOOLS[name]
+		expected_version = expected_tools[name]
 		if version != expected_version:
 			raise ReleaseInventoryError(f"release tool version mismatch: {name} {version}")
 		_validate_tool_path(name, version, path, platform)
 		seen.add(name)
-	missing = set(UNIFIED_RELEASE_TOOLS) - seen
+	missing = set(expected_tools) - seen
 	if missing:
 		raise ReleaseInventoryError(f"release tool inventory is incomplete: {sorted(missing)}")
 
@@ -238,7 +249,7 @@ def validate_release_inventory(
 	if package_version is None:
 		return
 	_validate_files(files, package_version)
-	_validate_tools(tools, platform)
+	_validate_tools(tools, platform, package_version)
 	if actual_paths is not None:
 		_validate_paths(files, tools, actual_paths)
 

@@ -33,6 +33,7 @@ from quality_gate.release_contract import (
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
+	release_tools,
 	validate_release_inventory,
 )
 from quality_gate.runner import bootstrap_check as run_bootstrap_check
@@ -276,7 +277,7 @@ def _write_manifest(output: Path, version: str, platform: str) -> None:
 	tag = f"v{version}"
 	tool_paths = dict(UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform])
 	tool_entries: list[tuple[str, str, str]] = []
-	for name, tool_version in UNIFIED_RELEASE_TOOLS.items():
+	for name, tool_version in release_tools(version).items():
 		path = tool_paths.get(name, f"{name}-{tool_version}-py3-none-any.whl")
 		if not (output / path).is_file():
 			path = _find_wheel(name, tool_version, output).name

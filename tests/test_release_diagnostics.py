@@ -2,15 +2,66 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
-from quality_gate.release_audit import enable_mypy_traceback_diagnostics
+import pytest
+
+from quality_gate.release_audit import enable_mypy_traceback_diagnostics, runtime_tooling_script
 from quality_gate.release_diagnostics import (
 	MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES,
 	audit_failure_diagnostic,
 	write_audit_diagnostic,
 )
+
+
+@pytest.mark.parametrize("outcome", ["success", "wrong-version", "command-error", "unavailable"])
+def test_runtime_tooling_probe_uses_selected_interpreter_and_rejects_failures(
+	tmp_path: Path, outcome: str
+) -> None:
+	# Preparation and tool packages are controlled prerequisites; execute the real
+	# release probe and its child Python processes. This is not artifact qualification.
+	package = tmp_path / "quality_gate"
+	package.mkdir()
+	(package / "__init__.py").write_text("", encoding="utf-8")
+	(package / "launcher.py").write_text(
+		"import sys\nfrom types import SimpleNamespace as State\n"
+		"def prepare_bootstrap(*args, **kwargs):\n"
+		"    return State(release_manifest=State(tools=(\n"
+		"        State(name='coverage', version='7.17.5'),\n"
+		"        State(name='pytest', version='9.1.1'))),\n"
+		f"        runtimes=(State(current={outcome != 'unavailable'}, python=sys.executable),))\n",
+		encoding="utf-8",
+	)
+	version = "7.17.4" if outcome == "wrong-version" else "7.17.5"
+	(tmp_path / "coverage.py").write_text(
+		f"print('Coverage.py, version {version}')\n"
+		f"raise SystemExit({2 if outcome == 'command-error' else 0})\n",
+		encoding="utf-8",
+	)
+	(tmp_path / "pytest.py").write_text("print('pytest 9.1.1')\n", encoding="utf-8")
+	result = subprocess.run(
+		[sys.executable, "-c", runtime_tooling_script(), str(tmp_path), "v5.1.0", str(tmp_path)],
+		cwd=tmp_path,
+		capture_output=True,
+		text=True,
+		check=False,
+		timeout=30,
+	)
+	assert result.returncode == (0 if outcome == "success" else 1), result.stderr
+	if outcome == "success":
+		assert sys.executable in result.stdout
+		assert "exit=0 Coverage.py, version 7.17.5" in result.stdout
+		assert "exit=0 pytest 9.1.1" in result.stdout
+	else:
+		message = {
+			"wrong-version": "coverage version differs from release inventory",
+			"command-error": "returned non-zero exit status 2",
+			"unavailable": "prepared component runtime is unavailable",
+		}[outcome]
+		assert message in result.stderr
 
 
 def test_audit_failure_diagnostic_contains_only_bounded_verdict_metadata(

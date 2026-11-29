@@ -28,10 +28,10 @@ from quality_gate.edit_protocol import (
 	SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES,
 )
 from quality_gate.release_contract import (
-	release_dependencies,
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
-	UNIFIED_RELEASE_TOOLS,
+	release_dependencies,
+	release_tools,
 )
 from quality_gate.runtime import RuntimeManager
 
@@ -65,6 +65,7 @@ RELEASED_EDIT_POLICIES = frozenset(
 		"v4.8.0",
 		"v4.9.0",
 		"v5.0.0",
+		"v5.0.1",
 	}
 )
 
@@ -189,7 +190,7 @@ def prepare_edit_cache(cache: Path, version: str = "v2.4.2") -> Path:
 			]
 		)
 	platform = "windows" if os.name == "nt" else "linux"
-	for name, tool_version in UNIFIED_RELEASE_TOOLS.items():
+	for name, tool_version in release_tools(version.removeprefix("v")).items():
 		source_tool = ruff_tool if name == "ruff" else None
 		path = (
 			source_tool.path

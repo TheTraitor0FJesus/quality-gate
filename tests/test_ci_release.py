@@ -12,9 +12,9 @@ import pytest
 
 from quality_gate import ci_release, runner
 from quality_gate.release_contract import (
-	release_dependencies,
 	UNIFIED_RELEASE_POLICY_FILES,
-	UNIFIED_RELEASE_TOOLS,
+	release_dependencies,
+	release_tools,
 )
 
 RELEASE = "v2.0.0"
@@ -97,7 +97,7 @@ def _unified_archive(
 		*((policy_path, "policy") for policy_path in UNIFIED_RELEASE_POLICY_FILES),
 	]
 	tools = []
-	for name, tool_version in UNIFIED_RELEASE_TOOLS.items():
+	for name, tool_version in release_tools(version.removeprefix("v")).items():
 		tool_path = (
 			f"{name}-{tool_version}-py3-none-any.whl"
 			if name not in {"gitleaks", "biome"}

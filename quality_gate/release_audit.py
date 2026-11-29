@@ -155,3 +155,26 @@ def audit_script(entry: str) -> str:
 		")\n"
 		"raise SystemExit(verdict.exit_code)\n"
 	)
+
+
+def runtime_tooling_script() -> str:
+	"""Probe candidate coverage and pytest in each exact prepared interpreter."""
+	return (
+		"import subprocess, sys\n"
+		"from pathlib import Path\n"
+		"from quality_gate.launcher import prepare_bootstrap\n"
+		"environment = prepare_bootstrap(Path(sys.argv[1]), policy_release=sys.argv[2], "
+		"cache_dir=Path(sys.argv[3]))\n"
+		"versions = {tool.name: tool.version for tool in environment.release_manifest.tools}\n"
+		"for runtime in environment.runtimes:\n"
+		"    if not runtime.current or runtime.python is None:\n"
+		"        raise SystemExit('prepared component runtime is unavailable')\n"
+		"    print(f'runtime tooling: {runtime.python}', flush=True)\n"
+		"    for tool in ('coverage', 'pytest'):\n"
+		"        command = [str(runtime.python), '-m', tool, '--version']\n"
+		"        result = subprocess.run(command, capture_output=True, text=True, check=True)\n"
+		"        print(f'{command}: exit={result.returncode} "
+		"{result.stdout.strip()}', flush=True)\n"
+		"        if versions[tool] not in result.stdout.split():\n"
+		"            raise SystemExit(f'{tool} version differs from release inventory')\n"
+	)
