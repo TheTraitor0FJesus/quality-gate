@@ -65,3 +65,38 @@ def test_rollout_rejects_partial_coverage_of_multiple_quality_callers() -> None:
 	)
 	with pytest.raises(RolloutError, match="caller layout is unsupported"):
 		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
+
+
+@pytest.mark.parametrize("level", ["workflow", "job"])
+@pytest.mark.parametrize("children", [
+	"    contents: read\n",
+	"  contents: read\n    pull-requests: read\n",
+	"  contents:\n    value: read\n",
+	"  - contents: read\n",
+	"  contents: read\n  contents: read\n",
+	"  contents: read\npermissions:\n  contents: read\n",
+	"\tcontents: read\n",
+])
+def test_consumer_rollout_rejects_unsupported_permission_children_before_writes(
+	level: str, children: str,
+) -> None:
+	from test_consumer_rollout import _workflow_update
+	from test_release_rollout import FakeGitHub
+
+	from quality_gate.release_rollout import _update_rollout
+
+	permissions = "permissions:\n" + children
+	workflow = "on:\n  pull_request:\n  push:\n"
+	if level == "workflow":
+		workflow += permissions
+	workflow += "jobs:\n  quality-gate:\n"
+	if level == "job":
+		workflow += "".join("    " + line for line in permissions.splitlines(keepends=True))
+	workflow += f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	client = FakeGitHub({".github/workflows/quality.yml": workflow})
+	with pytest.raises(RolloutError, match="permissions"):
+		_update_rollout(
+			client, "TheTraitor0FJesus", "ARGUS_TG", "5.0.1", PROVIDER_SHA,
+			lambda api, tree: _workflow_update(api, tree, "5.0.1", PROVIDER_SHA),
+		)
+	assert not client.mutations

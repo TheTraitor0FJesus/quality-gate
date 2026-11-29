@@ -149,7 +149,10 @@ def update_workflow_references(content: str, provider: str, provider_sha: str, v
 
 def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
 	prefix = " " * indent
-	match = re.search(rf"(?m)^{prefix}{_PERMISSIONS_KEY}:([^\r\n]*)(?:\r?\n|$)", block)
+	matches = list(re.finditer(rf"(?m)^{prefix}{_PERMISSIONS_KEY}:([^\r\n]*)(?:\r?\n|$)", block))
+	if len(matches) > 1:
+		raise RolloutError("Quality Gate caller permissions mapping must be unique")
+	match = matches[0] if matches else None
 	if match is None:
 		return (
 			block + f"{prefix}permissions:{newline}{prefix}  contents: read{newline}"
@@ -160,6 +163,7 @@ def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
 	end = re.search(rf"(?m)^ {{0,{indent}}}[^ \t#\r\n]", block[match.end() :])
 	stop = match.end() + end.start() if end else len(block)
 	body = block[match.end() : stop]
+	_validate_permission_body(body, prefix)
 	for scope in ("contents", "pull-requests"):
 		key = rf"(?:{scope}|'{scope}'|\"{scope}\")"
 		entry = re.search(rf"(?m)^{prefix}  {key}:([^\r\n]*)", body)
@@ -172,6 +176,22 @@ def _grant_read_permissions(block: str, indent: int, newline: str) -> str:
 				body += newline
 			body += f"{prefix}  {scope}: read{newline}"
 	return block[: match.end()] + body + block[stop:]
+
+
+def _validate_permission_body(body: str, prefix: str) -> None:
+	"""Reject every unsupported child instead of overlooking it while adding grants."""
+	entry = re.compile(
+		rf"{prefix}  (?P<keyquote>['\"]?)(?P<scope>[a-z-]+)(?P=keyquote):[ \t]*"
+		r"(?P<valuequote>['\"]?)(?:read|write|none)(?P=valuequote)[ \t]*(?:#[^\r\n]*)?"
+	)
+	seen: set[str] = set()
+	for line in body.splitlines():
+		if not line.strip() or line.lstrip().startswith("#"):
+			continue
+		match = entry.fullmatch(line)
+		if match is None or match["scope"] in seen:
+			raise RolloutError("Quality Gate caller permissions mapping has unsupported children")
+		seen.add(match["scope"])
 
 
 def _include_pr_permissions(content: str, provider: str) -> str:
