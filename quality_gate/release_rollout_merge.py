@@ -72,6 +72,18 @@ def _merge_text(path: str, ancestor: str, base: str, head: str) -> str:
 		return result.decode("utf-8")
 
 
+def _merge_blob(virtual: _Overlay, path: str, old: str, base: str, head: str) -> str:
+	try:
+		return cast(str, _merge_value(old, base, head))
+	except RolloutError:
+		contents = [_mapping_file(virtual, {path: sha}, path) for sha in (old, base, head)]
+		try:
+			content = cast(str, _merge_value(*contents))
+		except RolloutError:
+			content = _merge_text(path, *contents)
+		return virtual.add(content)
+
+
 def _merge_entry(
 	path: str,
 	old: tuple[str, str, str] | None,
@@ -98,13 +110,35 @@ def _merge_entry(
 			raise RolloutError(
 				f"{path}: conflicting file modes; rollout branch preserved"
 			) from conflict
-		contents = [_mapping_file(virtual, {path: item[2]}, path) for item in (old, base, head)]
-		try:
-			content = cast(str, _merge_value(*contents))
-		except RolloutError:
-			content = _merge_text(path, *contents)
-		entry = mode, "blob", virtual.add(content)
+		entry = mode, "blob", _merge_blob(virtual, path, old[2], base[2], head[2])
 	return entry
+
+
+def _normalized_tree(
+	virtual: _Overlay,
+	tree: dict[str, tuple[str, str, str]],
+	update: UpdateFunction,
+) -> dict[str, tuple[str, str, str]]:
+	blobs = {path: entry[2] for path, entry in tree.items() if entry[1] == "blob"}
+	result = dict(tree)
+	for path, content in update(virtual, blobs).items():
+		mode, kind, _ = tree[path]
+		if mode not in ("100644", "100755") or kind != "blob":
+			raise RolloutError(f"managed file is not a regular file: {path}")
+		result[path] = mode, kind, virtual.add(content)
+	return result
+
+
+def _historical_tree(
+	virtual: _Overlay,
+	tree: dict[str, tuple[str, str, str]],
+	update: UpdateFunction,
+) -> dict[str, tuple[str, str, str]]:
+	try:
+		return _normalized_tree(virtual, tree, update)
+	except RolloutError:
+		# History is immutable. Unsupported history remains a conservative raw merge input.
+		return tree
 
 
 def _merged_tree(
@@ -117,13 +151,9 @@ def _merged_tree(
 	virtual = _Overlay(client)
 	trees = [_tree_entries(client, sha) for sha in (ancestor_sha, base_sha, head_sha)]
 	original_base = dict(trees[1])
-	for tree in trees:
-		blobs = {path: entry[2] for path, entry in tree.items() if entry[1] == "blob"}
-		for path, content in update(virtual, blobs).items():
-			mode, kind, _ = tree[path]
-			if mode not in ("100644", "100755") or kind != "blob":
-				raise RolloutError(f"managed file is not a regular file: {path}")
-			tree[path] = mode, kind, virtual.add(content)
+	trees[0] = _historical_tree(virtual, trees[0], update)
+	for index in (1, 2):
+		trees[index] = _normalized_tree(virtual, trees[index], update)
 	merged: dict[str, tuple[str, str, str]] = {}
 	for path in sorted(set().union(*trees)):
 		old, base, head = (tree.get(path) for tree in trees)

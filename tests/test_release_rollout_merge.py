@@ -1,5 +1,6 @@
 """Existing PRs survive stale generated pins without losing user work."""
 
+import base64
 from typing import cast
 
 import pytest
@@ -8,6 +9,7 @@ from test_consumer_rollout import _branch_contents
 
 from quality_gate.consumer_rollout import Consumer, _consumer_updates
 from quality_gate.release_rollout import RolloutError, _commit_updates, _update_rollout
+from quality_gate.release_rollout_merge import _Overlay, _merge_entry, _merged_tree
 
 
 TEMPLATE = "skills/setup-repo/assets/quality-workflow.yml"
@@ -17,6 +19,68 @@ WORKFLOW = (
 	f"jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	"    with:\n      runner-os: windows-latest\n"
 )
+
+
+@pytest.mark.parametrize("historic", ["unsupported-trigger", "missing-template"])
+def test_rollout_accepts_repaired_historical_snapshot(historic: str) -> None:
+	files = {
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+		".github/workflows/quality.yml": WORKFLOW,
+	}
+	if historic == "unsupported-trigger":
+		files[TEMPLATE] = WORKFLOW.replace(
+			"on:\n  pull_request:\n  push:\n", "on: [pull_request, push]\n"
+		)
+	client = FakeGitHub(files)
+	ancestor = client.refs["main"]
+	base = _commit_updates(
+		client, ancestor, {TEMPLATE: WORKFLOW, "main.txt": "Main work\n"}, "5.0.1"
+	)
+	head = _commit_updates(
+		client,
+		ancestor,
+		{TEMPLATE: WORKFLOW.replace("@main", "@" + PROVIDER_SHA), "user.txt": "PR work\n"},
+		"5.0.1",
+	)
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (TEMPLATE,))
+
+	def update(api, tree):
+		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", NEXT_PROVIDER_SHA)
+
+	client.mutations.clear()
+	entries = _merged_tree(client, ancestor, base, head, update)
+	assert not client.mutations
+	merged = _commit_updates(client, head, {}, "5.0.1", tree_parent=base, tree_entries=entries)
+	result = client.trees[client.commits[merged]]
+	assert client.blobs[result["main.txt"]] == "Main work\n"
+	assert client.blobs[result["user.txt"]] == "PR work\n"
+	assert "@" + NEXT_PROVIDER_SHA in client.blobs[result[TEMPLATE]]
+	assert update(client, result) == {}
+
+
+def test_rollout_merges_binary_content_and_mode_independently(monkeypatch):
+	client = FakeGitHub({})
+	old_sha, new_sha = "a" * 40, "b" * 40
+	binary = {old_sha: b"\x00\xffold", new_sha: b"\x00\xffnew"}
+	reads = []
+
+	def get(path):
+		reads.append(path)
+		return {
+			"encoding": "base64",
+			"content": base64.b64encode(binary[path.removeprefix("/git/blobs/")]).decode(),
+		}
+
+	monkeypatch.setattr(client, "get", get)
+	entry = _merge_entry(
+		"image.bin",
+		("100644", "blob", old_sha),
+		("100644", "blob", new_sha),
+		("100755", "blob", old_sha),
+		_Overlay(client),
+	)
+	assert entry == ("100755", "blob", new_sha)
+	assert not reads
 
 
 def _fixture(monkeypatch):
