@@ -7,9 +7,11 @@ import pytest
 from test_release_rollout import FakeGitHub, PROVIDER, PROVIDER_SHA, NEXT_PROVIDER_SHA
 from test_consumer_rollout import _branch_contents
 
+from quality_gate import consumer_rollout
 from quality_gate.consumer_rollout import Consumer, _consumer_updates
+from quality_gate.publication import PublicationError
 from quality_gate.release_rollout import RolloutError, _commit_updates, _update_rollout
-from quality_gate.release_rollout_merge import _Overlay, _merge_entry, _merged_tree
+from quality_gate.release_rollout_merge import _Overlay, _merge_entry
 
 
 TEMPLATE = "skills/setup-repo/assets/quality-workflow.yml"
@@ -22,7 +24,7 @@ WORKFLOW = (
 
 
 @pytest.mark.parametrize("historic", ["unsupported-trigger", "missing-template"])
-def test_rollout_accepts_repaired_historical_snapshot(historic: str) -> None:
+def test_rollout_accepts_repaired_historical_snapshot(monkeypatch, historic: str) -> None:
 	files = {
 		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
 		".github/workflows/quality.yml": WORKFLOW,
@@ -34,28 +36,69 @@ def test_rollout_accepts_repaired_historical_snapshot(historic: str) -> None:
 	client = FakeGitHub(files)
 	ancestor = client.refs["main"]
 	base = _commit_updates(
-		client, ancestor, {TEMPLATE: WORKFLOW, "main.txt": "Main work\n"}, "5.0.1"
+		client,
+		ancestor,
+		{
+			TEMPLATE: WORKFLOW,
+			"main.txt": "Main work\n",
+			"quality-gate.toml": '[quality]\n# Main comment\npolicy_release = "v5.0.0"\n',
+		},
+		"5.0.1",
 	)
 	head = _commit_updates(
 		client,
 		ancestor,
-		{TEMPLATE: WORKFLOW.replace("@main", "@" + PROVIDER_SHA), "user.txt": "PR work\n"},
+		{
+			TEMPLATE: WORKFLOW.replace("@main", "@" + PROVIDER_SHA),
+			"user.txt": "PR work\n",
+			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n# PR comment\n',
+		},
 		"5.0.1",
 	)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (TEMPLATE,))
 
-	def update(api, tree):
-		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", NEXT_PROVIDER_SHA)
-
+	branch = "quality-gate-rollout/old"
+	client.refs["main"] = base
+	client.refs[branch] = head
+	client.post(
+		"/pulls",
+		{
+			"head": branch,
+			"base": "main",
+			"title": "Old rollout",
+			"body": (
+				"<!-- quality-gate-rollout:target=TheTraitor0FJesus/ARGUS_TG -->\n"
+				"<!-- quality-gate-rollout:release=v5.0.0 -->"
+			),
+		},
+	)
+	original_get = client.get
+	monkeypatch.setattr(
+		client,
+		"get",
+		lambda path: (
+			{"behind_by": 1, "merge_base_commit": {"sha": ancestor}}
+			if path.startswith("/compare/")
+			else original_get(path)
+		),
+	)
+	monkeypatch.setattr(consumer_rollout, "GitHubCLI", lambda *args, **kwargs: client)
 	client.mutations.clear()
-	entries = _merged_tree(client, ancestor, base, head, update)
-	assert not client.mutations
-	merged = _commit_updates(client, head, {}, "5.0.1", tree_parent=base, tree_entries=entries)
+	assert (
+		consumer_rollout._run_target(target.owner, target, "5.0.1", NEXT_PROVIDER_SHA, PROVIDER)
+		== "updated pull request #1"
+	)
+	assert len(client.pull_requests) == 1
+	assert client.refs["main"] == base
+	merged = client.refs[branch]
 	result = client.trees[client.commits[merged]]
 	assert client.blobs[result["main.txt"]] == "Main work\n"
 	assert client.blobs[result["user.txt"]] == "PR work\n"
+	assert client.blobs[result["quality-gate.toml"]] == (
+		'[quality]\n# Main comment\npolicy_release = "v5.0.1"\n# PR comment\n'
+	)
 	assert "@" + NEXT_PROVIDER_SHA in client.blobs[result[TEMPLATE]]
-	assert update(client, result) == {}
+	assert _consumer_updates(client, result, target, PROVIDER, "5.0.1", NEXT_PROVIDER_SHA) == {}
 
 
 def test_rollout_merges_binary_content_and_mode_independently(monkeypatch):
@@ -81,6 +124,59 @@ def test_rollout_merges_binary_content_and_mode_independently(monkeypatch):
 	)
 	assert entry == ("100755", "blob", new_sha)
 	assert not reads
+
+
+@pytest.mark.parametrize("snapshot", ["main", "rollout"])
+@pytest.mark.parametrize("defect", ["unsupported-trigger", "missing-template"])
+def test_rollout_rejects_incompatible_current_snapshot(monkeypatch, snapshot, defect):
+	client, branch, _ = _fixture(monkeypatch)
+	changed = "main" if snapshot == "main" else branch
+	updates = {}
+	entries = []
+	if defect == "missing-template":
+		entries.append({"path": TEMPLATE, "mode": "100644", "type": "blob", "sha": None})
+	else:
+		updates[TEMPLATE] = WORKFLOW.replace(
+			"on:\n  pull_request:\n  push:\n", "on: [pull_request, push]\n"
+		)
+	client.refs[changed] = _commit_updates(
+		client, client.refs[changed], updates, "5.0.1", tree_entries=entries
+	)
+	monkeypatch.setattr(consumer_rollout, "GitHubCLI", lambda *args, **kwargs: client)
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (TEMPLATE,))
+	refs = dict(client.refs)
+	client.mutations.clear()
+	with pytest.raises(
+		RolloutError, match="configured workflow file is missing|block-style pull_request"
+	):
+		consumer_rollout._run_target(target.owner, target, "5.0.1", NEXT_PROVIDER_SHA, PROVIDER)
+	assert client.refs == refs
+	assert not client.mutations
+
+
+def test_rollout_propagates_historical_transport_failure(monkeypatch):
+	client, _, _ = _fixture(monkeypatch)
+	ancestor_tree = client.trees[client.commits[client.refs["main"]]]
+	old_workflow = ancestor_tree[TEMPLATE]
+	client.refs["main"] = _commit_updates(
+		client, client.refs["main"], {TEMPLATE: WORKFLOW + "# Main comment\n"}, "5.0.1"
+	)
+	original_get = client.get
+
+	def get(path):
+		if path == f"/git/blobs/{old_workflow}":
+			raise PublicationError("historical blob unavailable")
+		return original_get(path)
+
+	monkeypatch.setattr(client, "get", get)
+	monkeypatch.setattr(consumer_rollout, "GitHubCLI", lambda *args, **kwargs: client)
+	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (TEMPLATE,))
+	refs = dict(client.refs)
+	client.mutations.clear()
+	with pytest.raises(PublicationError, match="historical blob unavailable"):
+		consumer_rollout._run_target(target.owner, target, "5.0.1", NEXT_PROVIDER_SHA, PROVIDER)
+	assert client.refs == refs
+	assert not client.mutations
 
 
 def _fixture(monkeypatch):

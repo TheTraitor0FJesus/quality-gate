@@ -147,11 +147,13 @@ def _merged_tree(
 	base_sha: str,
 	head_sha: str,
 	update: UpdateFunction,
+	*,
+	historical_update: UpdateFunction | None = None,
 ) -> list[dict[str, object]]:
 	virtual = _Overlay(client)
 	trees = [_tree_entries(client, sha) for sha in (ancestor_sha, base_sha, head_sha)]
 	original_base = dict(trees[1])
-	trees[0] = _historical_tree(virtual, trees[0], update)
+	trees[0] = _historical_tree(virtual, trees[0], historical_update or update)
 	for index in (1, 2):
 		trees[index] = _normalized_tree(virtual, trees[index], update)
 	merged: dict[str, tuple[str, str, str]] = {}

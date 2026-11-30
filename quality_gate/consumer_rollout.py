@@ -116,18 +116,18 @@ def update_workflow_references(content: str, provider: str, provider_sha: str, v
 		raise RolloutError(str(error)) from error
 
 
-def _consumer_updates(
+def _consumer_workflow_updates(
 	client: GitHub,
 	tree: Mapping[str, str],
 	target: Consumer,
 	provider: str,
 	version: str,
 	provider_sha: str,
-) -> dict[str, str]:
+	*,
+	historical: bool = False,
+) -> tuple[dict[str, str], int]:
 	from .consumer_workflow import migrate_document
 
-	provider_sha = _sha(provider_sha)
-	version = _version(version)
 	paths = {
 		path
 		for path in tree
@@ -135,29 +135,57 @@ def _consumer_updates(
 	}
 	paths.update(target.additional_workflow_files)
 	missing = sorted(path for path in paths if path not in tree)
-	if missing:
+	if missing and not historical:
 		raise RolloutError(f"configured workflow file is missing: {missing[0]}")
 	updates: dict[str, str] = {}
 	reference_count = 0
 	for path in sorted(paths):
-		content = _mapping_file(client, tree, path)
 		try:
+			content = _mapping_file(client, tree, path)
 			found, updated = migrate_document(content, provider, provider_sha, version)
+			if path in target.additional_workflow_files and not found:
+				raise RolloutError("configured workflow reference is missing")
+		except PublicationError:
+			raise
 		except ValueError as error:
+			if historical:
+				continue
 			raise RolloutError(f"{path}: {error}") from error
-		if path in target.additional_workflow_files and not found:
-			raise RolloutError(f"configured workflow reference is missing: {path}")
 		if found:
 			reference_count += found
 			if updated != content:
 				updates[path] = updated
-	if reference_count == 0:
+	return updates, reference_count
+
+
+def _consumer_updates(
+	client: GitHub,
+	tree: Mapping[str, str],
+	target: Consumer,
+	provider: str,
+	version: str,
+	provider_sha: str,
+	*,
+	historical: bool = False,
+) -> dict[str, str]:
+	"""Plan current migration, or normalize independently supported historical files."""
+	provider_sha = _sha(provider_sha)
+	version = _version(version)
+	updates, reference_count = _consumer_workflow_updates(
+		client, tree, target, provider, version, provider_sha, historical=historical
+	)
+	if reference_count == 0 and not historical:
 		raise RolloutError("no active Quality Gate reusable-workflow references were found")
 	if target.policy_manifest is not None:
-		manifest = _mapping_file(client, tree, target.policy_manifest)
-		updated = update_policy_release(manifest, version)
-		if updated != manifest:
-			updates[target.policy_manifest] = updated
+		try:
+			manifest = _mapping_file(client, tree, target.policy_manifest)
+			updated = update_policy_release(manifest, version)
+		except RolloutError:
+			if not historical:
+				raise
+		else:
+			if updated != manifest:
+				updates[target.policy_manifest] = updated
 	return updates
 
 
@@ -177,6 +205,9 @@ def _run_target(
 		provider_sha,
 		lambda api, tree: _consumer_updates(
 			api, tree, target, provider_repository, version, provider_sha
+		),
+		historical_updates=lambda api, tree: _consumer_updates(
+			api, tree, target, provider_repository, version, provider_sha, historical=True
 		),
 	)
 

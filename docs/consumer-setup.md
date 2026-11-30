@@ -41,8 +41,9 @@ After a published release, the consumer rollout workflow can open or refresh a p
 registered consumers. An existing managed PR retains its number and branch when refreshed to the
 newest release. Rollout normalizes managed settings in the common ancestor, current default branch
 and PR head before merging user changes. It publishes a merge commit without force-push or a
-GitHub merge of the old pins. Historical snapshots that cannot be migrated remain raw merge
-inputs; current branches and the merged result must pass migration. Unrelated files and file modes
+GitHub merge of the old pins. Consumer history is normalized one managed file at a time: an absent
+or incompatible historical file remains raw without blocking normalization of the other files.
+Current branches and the merged result must pass the complete migration. Unrelated files and file modes
 are preserved. Conflicting user
 changes stop the update with the affected path before changing the branch. Resolve those changes
 in the existing PR and retry rollout. Branch movement during planning requires a fresh retry.

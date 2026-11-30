@@ -326,6 +326,7 @@ def _refresh_behind_branch(
 	version: str,
 	provider_sha: str,
 	updates_for_tree: UpdateFunction,
+	historical_updates: UpdateFunction | None,
 ) -> str | None:
 	comparison = _mapping(client.get(f"/compare/{base_sha}...{parent_sha}"), "branch comparison")
 	behind = comparison.get("behind_by")
@@ -336,7 +337,14 @@ def _refresh_behind_branch(
 	from .release_rollout_merge import _merged_tree
 
 	ancestor = _sha(_mapping(comparison.get("merge_base_commit"), "merge base").get("sha"))
-	entries = _merged_tree(client, ancestor, base_sha, parent_sha, updates_for_tree)
+	entries = _merged_tree(
+		client,
+		ancestor,
+		base_sha,
+		parent_sha,
+		updates_for_tree,
+		historical_update=historical_updates,
+	)
 	commit_sha = _commit_updates(
 		client, parent_sha, {}, version, tree_parent=base_sha, tree_entries=entries
 	)
@@ -361,6 +369,8 @@ def _update_rollout(
 	version: str,
 	provider_sha: str,
 	updates_for_tree: UpdateFunction,
+	*,
+	historical_updates: UpdateFunction | None = None,
 ) -> str:
 	info = _mapping(client.get("/"), "repository metadata")
 	base_branch = _text(info.get("default_branch"), "default branch")
@@ -406,6 +416,7 @@ def _update_rollout(
 			version,
 			provider_sha,
 			updates_for_tree,
+			historical_updates,
 		)
 		if refreshed is not None:
 			return refreshed
