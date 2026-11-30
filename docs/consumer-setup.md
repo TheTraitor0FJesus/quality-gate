@@ -38,7 +38,16 @@ Gate workflow SHA together in one reviewed consumer change. A policy change alon
 the CI workflow, and a workflow change alone does not select a new policy.
 
 After a published release, the consumer rollout workflow can open or refresh a pull request for
-registered consumers. Review the complete diff and checks, then merge it as a human-reviewed change.
+registered consumers. An existing managed PR retains its number and branch when refreshed to the
+newest release. Rollout normalizes managed settings in the common ancestor, current default branch
+and PR head before merging user changes. It publishes a merge commit without force-push or a
+GitHub merge of the old pins. Consumer history is normalized one managed file at a time: an absent
+or incompatible historical file remains raw without blocking normalization of the other files.
+Current branches and the merged result must pass the complete migration. Unrelated files and file modes
+are preserved. Conflicting user
+changes stop the update with the affected path before changing the branch. Resolve those changes
+in the existing PR and retry rollout. Branch movement during planning requires a fresh retry.
+Review the complete diff and checks, then merge it as a human-reviewed change.
 If rollout automation missed the release, the provider's `consumer-release-rollout.yml` can be run
 with the published version and verified helper SHA. See [rollout behavior](../.github/workflows/consumer-release-rollout.yml)
 and [the consumer registry](../.github/quality-gate-consumers.json) for the configured targets.
@@ -52,9 +61,11 @@ repository pin.
 
 Update the policy and workflow pins together to the published v5 pair. The new reusable workflow
 rejects a pre-v5 consumer engine. Published older workflow/policy pairs retain their behavior.
-Keep the caller's `pull_request` trigger reachable for `opened`, `synchronize`, `reopened` and
-`edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
-The rollout adds the required activity list or extends an existing activity list. Unsupported caller
+For callers that already handle PRs, keep the caller's `pull_request` trigger reachable for
+`opened`, `synchronize`, `reopened` and `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
+The rollout adds the required activity list or extends an existing activity list only for an
+existing `pull_request` event. Deployment callers using `push` and `workflow_dispatch` keep their
+events and filters; rollout never adds a PR trigger. Unsupported caller
 syntax stops rollout for an explicit repair instead of silently omitting retarget checks.
 
 For the v5.0.1 repair, grant `contents: read` and `pull-requests: read` in the caller's
