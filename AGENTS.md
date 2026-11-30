@@ -4,6 +4,8 @@ Python 3.11+ CLI providing a shared quality contract for local Git hooks and Git
 
 ## Project map
 
+`quality_gate/` contains the CLI, runner, release machinery, and shared `policy/`; `tests/` contains Quality Gate tests; `codex_hooks/` contains the checkout-only Codex Python Quality hook and its tests, which are not included in the published wheel; `templates/` contains consumer configuration; `.github/workflows/` contains CI; `docs/` contains project and hook operating guides.
+
 At the start of a task, from the Quality Gate repository root, run `quality-gate --help` once.
 Before first using a command, read its `--help`. When applicable, locate existing Python
 environments with `quality-gate --root <repository> runtimes --json`.
@@ -27,6 +29,8 @@ The hook runs the pinned released Quality Gate against staged changes. The v5 en
 quality without executing pytest or Coverage. Behavioral verification uses the independent test
 runner under the global test-selection rules. Shared CI and product test routes are documented in
 [testing guidance](docs/testing.md).
+
+Before full-suite, audit or release verification, size test, Gate, runner, hook and CI timeout budgets for the operation, allowing outer budgets to cover inner work and cleanup; edit-hook deadlines retain their separate contract.
 
 ## Release and public contract changes
 
