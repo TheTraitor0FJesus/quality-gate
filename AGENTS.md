@@ -14,6 +14,9 @@ environments with `quality-gate --root <repository> runtimes --json`.
 
 When adding, moving, or removing a Python component, its test directory, or its development requirements file, update `quality-gate.toml` in the same change. Keep shared Ruff and mypy policy and quality CI in Quality Gate; do not add project-local overrides or duplicate quality CI jobs.
 
+Before changing Python ownership declarations or analyzer selection, read
+[the Python scope contract](docs/consumer-setup.md#account-for-python-analysis-files).
+
 ### Architecture map maintenance
 
 Update [the architecture map](docs/architecture.md) when code changes make its navigation facts inaccurate.

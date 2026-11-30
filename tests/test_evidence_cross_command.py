@@ -90,7 +90,9 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 		if boundary == "format-exit":
 			assert any("format" in command and "--output-format" in command for command in commands)
 			assert any(
-				"format" in command and "src" in command and "--output-format" not in command
+				"format" in command
+				and "src/example.py" in command
+				and "--output-format" not in command
 				for command in commands
 			)
 		monkeypatch.setenv("CI", "true")
@@ -104,7 +106,7 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	assert any("--show-files" in command for command in commands)
 	assert any(
 		"check" in command
-		and "src" in command
+		and "src/example.py" in command
 		and "--output-format" not in command
 		and "--show-files" not in command
 		for command in commands

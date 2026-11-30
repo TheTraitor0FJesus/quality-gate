@@ -37,15 +37,22 @@ def native_hook_root() -> Iterator[Path]:
 @pytest.mark.parametrize("lint_failure", [False, True])
 @pytest.mark.parametrize("released_engine", [False, True], ids=["candidate-v5", "released-v4"])
 def test_native_bridge_keeps_quality_checks_independent_of_tests(
-	native_hook_root: Path, monkeypatch: pytest.MonkeyPatch, lint_failure: bool,
+	native_hook_root: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	lint_failure: bool,
 	released_engine: bool,
 ) -> None:
 	if released_engine:
+
 		def use_released_wheel(
-			_project: Path, wheel: Path, target: Path, _version: str,
+			_project: Path,
+			wheel: Path,
+			target: Path,
+			_version: str,
 		) -> Path:
 			shutil.copytree(wheel.parent, target)
 			return target / wheel.name
+
 		monkeypatch.setattr(test_native_gate_queue, "_write_candidate_wheel", use_released_wheel)
 	bridge, _ = _load_native_bridge()
 	project_root = Path(__file__).resolve().parents[1]
@@ -77,10 +84,12 @@ tests_applicable = true
 		encoding="utf-8",
 	)
 	(repository / "app").mkdir()
-	(repository / "app" / "app.py").write_text(("import os\n" if lint_failure else "VALUE = 1\n"), encoding="utf-8")
+	(repository / "app" / "app.py").write_text(
+		("import os\n" if lint_failure else "VALUE = 1\n"), encoding="utf-8"
+	)
 	(repository / "tests").mkdir()
 	(repository / "tests" / "test_app.py").write_text(
-		"def test_app():\n    assert False\n", encoding="utf-8"
+		"def test_app() -> None:\n\traise AssertionError\n", encoding="utf-8"
 	)
 	subprocess.run(["git", "add", "--", "."], cwd=repository, check=True, capture_output=True)
 	# The hook must inspect the staged lint finding, not this repaired working file.
@@ -115,7 +124,9 @@ tests_applicable = true
 		manifest=staged,
 		capture_output=True,
 	)
-	assert result.returncode == (1 if lint_failure or released_engine else _SUCCESS_EXIT), result.stdout + result.stderr
+	assert result.returncode == (1 if lint_failure or released_engine else _SUCCESS_EXIT), (
+		result.stdout + result.stderr
+	)
 	if released_engine:
 		assert "python.component_1.pytest: failed" in result.stdout
 		assert "python.component_1.coverage:" in result.stdout

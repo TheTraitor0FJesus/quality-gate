@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Literal
 
 from . import runner as _runner
+from .edit_inputs import SourceFile
+from .edit_type_imports import _source_module_targets
+from .python_scope import import_roots
 from .verification_evidence import engine_identity
 
 
@@ -17,7 +20,11 @@ def _component_commands(
 	python_executable: _runner.Path,
 ) -> list[tuple[str, list[str], int]]:
 	prefix = f"python.component_{component_index}"
-	arguments = [str(component.path.relative_to(actual_root))]
+	arguments = (
+		list(component.analysis_targets)
+		if component.analysis_targets is not None
+		else [str(component.path.relative_to(actual_root))]
+	)
 	commands: list[tuple[str, list[str], int]] = [
 		(
 			f"{prefix}.ruff",
@@ -44,6 +51,16 @@ def _component_commands(
 		),
 	]
 	if component.typecheck:
+		declaration = manifest.python[component_index - 1]
+		roots = import_roots(declaration)
+		mypy_arguments = arguments
+		if (roots or declaration.stub_roots) and component.analysis_targets is not None:
+			sources = [
+				SourceFile(path, (actual_root / path).read_bytes(), "") for path in arguments
+			]
+			stubs = tuple(f"{declaration.path}/{root}" for root in declaration.stub_roots)
+			modules = _source_module_targets(sources, (declaration.path, *roots), stubs)
+			mypy_arguments = [f"--module={module}" for module in modules]
 		commands.append(
 			(
 				f"{prefix}.mypy",
@@ -51,12 +68,35 @@ def _component_commands(
 					*_runner._tool_command(prepared, python_executable, "mypy"),
 					"--config-file",
 					str(prepared.policy_root / "quality_gate" / "policy" / "mypy.ini"),
-					*arguments,
+					*mypy_arguments,
 				],
 				manifest.repository.command_timeout_seconds,
 			)
 		)
 	return commands
+
+
+def _mypy_import_environment(
+	environment: dict[str, str],
+	check_id: str,
+	root: _runner.Path,
+	manifest: _runner.Manifest | None,
+	component_index: int | None,
+) -> None:
+	if not check_id.endswith(".mypy") or manifest is None or component_index is None:
+		return
+	declaration = manifest.python[component_index - 1]
+	roots = import_roots(declaration)
+	if roots or declaration.stub_roots:
+		environment["MYPYPATH"] = _runner.os.pathsep.join(
+			str(root / path)
+			for path in (
+				".",
+				declaration.path,
+				*roots,
+				*(f"{declaration.path}/{stub}" for stub in declaration.stub_roots),
+			)
+		)
 
 
 def _native_tool_configuration(
@@ -319,6 +359,13 @@ def _execute_commands(
 								if tool_configuration is not None
 								and tool_configuration[0] == "ruff"
 								else command_base_environment
+							)
+							_mypy_import_environment(
+								command_environment,
+								check_id,
+								command_root,
+								manifest,
+								component_index,
 							)
 							_runner.run(
 								command,

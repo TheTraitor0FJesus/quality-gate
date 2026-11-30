@@ -65,6 +65,7 @@ gate_timeout_seconds = 2400
 [[python]]
 name = "quality-gate"
 path = "quality_gate"
+source_roots = ["scripts"]
 python_version = "3.12"
 dependency_inputs = ["pyproject.toml"]
 test_paths = ["tests"]

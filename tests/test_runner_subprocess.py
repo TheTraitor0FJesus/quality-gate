@@ -295,6 +295,7 @@ def test_check_sets_a_writable_temporary_directory(
 ) -> None:
 	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
+	(root / "app/main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	calls: list[tuple[list[str], dict[str, str]]] = []
 	expected_call_count = 3
 

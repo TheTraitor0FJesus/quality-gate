@@ -107,6 +107,7 @@ def test_missing_external_tool_is_unchecked(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
+	(root / "app/main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	missing_tool = root / "missing-ruff"
 	prepared = SimpleNamespace(
 		policy_root=runner.POLICY_DIR.parent.parent,

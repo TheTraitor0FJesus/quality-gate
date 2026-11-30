@@ -10,12 +10,8 @@ from pathlib import Path
 from typing import cast
 
 from .contract_inputs import (
-	MAX_COMPONENT_SOURCE_ROOTS as MAX_COMPONENT_SOURCE_ROOTS,
-)
-from .contract_inputs import (
-	MAX_COMPONENT_STUB_ROOTS as MAX_COMPONENT_STUB_ROOTS,
-)
-from .contract_inputs import (
+	ASCII_C0_END,
+	ASCII_DELETE,
 	_component_source_roots,
 	_component_stub_roots,
 	_date,
@@ -28,10 +24,17 @@ from .contract_inputs import (
 	_table,
 	_type,
 )
+from .contract_inputs import (
+	MAX_COMPONENT_SOURCE_ROOTS as MAX_COMPONENT_SOURCE_ROOTS,
+)
+from .contract_inputs import (
+	MAX_COMPONENT_STUB_ROOTS as MAX_COMPONENT_STUB_ROOTS,
+)
 from .contract_models import (
 	_CHECK_ID,
 	Manifest,
 	PythonComponent,
+	PythonScopeExclusion,
 	RepositoryContract,
 	SupplementalTest,
 	Waiver,
@@ -118,6 +121,7 @@ def _parse_component(value: object, index: int) -> PythonComponent:
 			"typecheck",
 			"stub_roots",
 			"source_roots",
+			"analysis_paths",
 		},
 		path,
 	)
@@ -161,6 +165,9 @@ def _parse_component(value: object, index: int) -> PythonComponent:
 		timeout_seconds=_positive_int(table.get("timeout_seconds", 300), f"{path}.timeout_seconds"),
 		typecheck=cast(bool, _type(table.get("typecheck", True), bool, f"{path}.typecheck")),
 		stub_roots=_component_stub_roots(table.get("stub_roots", []), f"{path}.stub_roots"),
+		analysis_paths=_test_target_list(table["analysis_paths"], f"{path}.analysis_paths")
+		if "analysis_paths" in table
+		else (),
 		source_roots=_component_source_roots(
 			table.get("source_roots", []), f"{path}.source_roots", component_path
 		),
@@ -201,6 +208,8 @@ def _test_target(value: object, path: str) -> str:
 		)
 	if target.startswith("-"):
 		raise ValidationError(path, "must not begin with a command-line option")
+	if any(ord(character) < ASCII_C0_END or ord(character) == ASCII_DELETE for character in target):
+		raise ValidationError(path, "must not contain control characters")
 	return target
 
 
@@ -284,6 +293,20 @@ def _parse_web_component(value: object, index: int) -> WebComponent:
 	)
 
 
+def _validate_scope_waiver(check_id: str, target: str, path: str) -> None:
+	if check_id == "repository.python_analysis_scope":
+		relative, separator, finding_kind = target.rpartition("::")
+		if not separator or finding_kind not in {
+			"missing_owner",
+			"ambiguous_owner",
+			"ambiguous_exclusion",
+		}:
+			raise ValidationError(f"{path}.target", "must be relative Python path::finding_kind")
+		_relative_path(relative, f"{path}.target")
+		if not relative.endswith((".py", ".pyi")):
+			raise ValidationError(f"{path}.target", "must target a Python file")
+
+
 def _parse_waiver(value: object, index: int) -> Waiver:
 	path = f"waivers[{index}]"
 	table = _table(value, path)
@@ -310,6 +333,7 @@ def _parse_waiver(value: object, index: int) -> Waiver:
 	target = _string(table.get("target"), f"{path}.target")
 	if _WILDCARD.search(target):
 		raise ValidationError(f"{path}.target", "must identify one exact target")
+	_validate_scope_waiver(check_id, target, path)
 	approved_by = _string(table.get("approved_by"), f"{path}.approved_by")
 	approver = approved_by.casefold().split("@", 1)[0]
 	if approved_by.casefold() in _HUMAN_BLOCKLIST or any(
@@ -362,11 +386,47 @@ def _parse_supplemental_tests(root: Mapping[str, object]) -> tuple[SupplementalT
 	return supplemental_tests
 
 
+def _parse_scope_exclusions(root: Mapping[str, object]) -> tuple[PythonScopeExclusion, ...]:
+	exclusions = []
+	for index, value in enumerate(
+		_list(root.get("python_scope_exclusions", []), "python_scope_exclusions")
+	):
+		path = f"python_scope_exclusions[{index}]"
+		table = _table(value, path)
+		_keys(table, {"name", "paths", "reason"}, path)
+		name = _string(table.get("name"), f"{path}.name")
+		if not _CHECK_ID.fullmatch(name):
+			raise ValidationError(f"{path}.name", "must be a stable lowercase identifier")
+		exclusions.append(
+			PythonScopeExclusion(
+				name,
+				_test_target_list(table.get("paths"), f"{path}.paths"),
+				_string(table.get("reason"), f"{path}.reason"),
+			)
+		)
+	if len(exclusions) > MAX_SUPPLEMENTAL_TESTS:
+		raise ValidationError("python_scope_exclusions", "too many declarations")
+	_ensure_unique(
+		(item.name.casefold() for item in exclusions),
+		"python_scope_exclusions",
+		"duplicate exclusion name",
+	)
+	return tuple(exclusions)
+
+
 def _load_table(raw: Mapping[str, object]) -> Manifest:
 	root = _table(raw, "manifest")
 	_keys(
 		root,
-		{"quality", "repository", "python", "web", "supplemental_tests", "waivers"},
+		{
+			"quality",
+			"repository",
+			"python",
+			"web",
+			"supplemental_tests",
+			"waivers",
+			"python_scope_exclusions",
+		},
 		"manifest",
 	)
 	quality = _table(root.get("quality"), "quality")
@@ -450,6 +510,7 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 		"duplicate component name",
 	)
 	supplemental_tests = _parse_supplemental_tests(root)
+	exclusions = _parse_scope_exclusions(root)
 	waivers = tuple(
 		_parse_waiver(value, index)
 		for index, value in enumerate(_list(root.get("waivers", []), "waivers"))
@@ -458,7 +519,13 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 	if len(set(keys)) != len(keys):
 		raise ValidationError("waivers", "duplicate waiver")
 	return Manifest(
-		policy_release, contract, components, web_components, supplemental_tests, waivers
+		policy_release,
+		contract,
+		components,
+		web_components,
+		supplemental_tests,
+		waivers,
+		tuple(exclusions),
 	)
 
 
@@ -493,4 +560,13 @@ def load_manifest(root: Path | str = ".", manifest_name: str = MANIFEST_NAME) ->
 	except (OSError, UnicodeError) as exc:
 		raise ValidationError("manifest", "cannot read valid UTF-8 TOML") from exc
 	_validate_supplemental_targets(path.parent, manifest.supplemental_tests)
+	declarations = tuple(
+		SupplementalTest(component.name, "python-scope", component.analysis_paths)
+		for component in manifest.python
+		if component.analysis_paths
+	) + tuple(
+		SupplementalTest(item.name, "python-scope", item.paths)
+		for item in manifest.python_scope_exclusions
+	)
+	_validate_supplemental_targets(path.parent, declarations)
 	return manifest

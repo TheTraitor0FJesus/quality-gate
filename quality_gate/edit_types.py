@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import configparser
-import json
 import os
 import re
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +23,8 @@ from .edit_protocol import (
 	encode,
 )
 from .edit_reuse import identity_digest
+from .edit_scope_inputs import managed_inventory
+from .edit_type_configuration import TypingConfiguration as _TypingConfiguration
 from .edit_type_environment import (
 	TypingEnvironment,
 	assert_environment_current,
@@ -46,6 +45,7 @@ from .edit_type_inputs import (
 	inventory,
 	request_files,
 )
+from .python_scope import import_roots, owns, resolve_scope
 
 DIRECTORY_CONFIGURATION_NAMES = (
 	"pyproject.toml",
@@ -94,45 +94,6 @@ def typing_unchecked(reason: str) -> dict[str, Any]:
 def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[str, Any]:
 	"""Analyze one working-tree request under the caller's remaining deadline."""
 	return _TypingInvocation(request, deadline, workspace).execute()
-
-
-class _TypingConfiguration(Configuration):
-	"""Validate captured settings as data without loading project plugins."""
-
-	def capture(self, relative: str, *, required: bool = False) -> bytes | None:
-		content = super().capture(relative, required=required)
-		if content is None:
-			return None
-		name = Path(relative).name
-		try:
-			if name in {"uv.lock", "poetry.lock", "Pipfile"} or (
-				name.endswith(".toml") and name != "quality-gate.toml"
-			):
-				tomllib.loads(content.decode("utf-8"))
-			elif name == "Pipfile.lock":
-				settings = json.loads(
-					content.decode("utf-8"),
-					object_pairs_hook=self._json_object,
-					parse_constant=self._invalid_json_constant,
-				)
-				if not isinstance(settings, dict):
-					raise EditError("configuration")
-			elif name in {"mypy.ini", ".mypy.ini", "setup.cfg"}:
-				configparser.RawConfigParser().read_string(content.decode("utf-8"))
-		except (ValueError, UnicodeError, configparser.Error) as error:
-			raise EditError("configuration") from error
-		return content
-
-	@staticmethod
-	def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-		settings = dict(pairs)
-		if len(settings) != len(pairs):
-			raise EditError("configuration")
-		return settings
-
-	@staticmethod
-	def _invalid_json_constant(_value: str) -> None:
-		raise EditError("configuration")
 
 
 class _TypingInvocation:
@@ -194,15 +155,28 @@ class _TypingInvocation:
 
 	def _affected(self) -> list[PythonComponent | None]:
 		if self.manifest is not None:
+			excluded = set()
+			for item in self.files:
+				scope = resolve_scope(self.manifest, (item["path"],), validate_patterns=False)
+				if scope.issues:
+					raise EditError("configuration")
+				if scope.excluded:
+					excluded.add(item["path"])
 			return [
 				component
 				for component in self.manifest.python
 				if any(
-					_affects(
-						item["path"],
-						component.path,
-						component.dependency_inputs,
-						component.source_roots,
+					(
+						item["path"] not in excluded
+						and (
+							owns(component, item["path"])
+							or _affects(
+								item["path"],
+								component.path,
+								component.dependency_inputs,
+								component.source_roots,
+							)
+						)
 					)
 					for item in self.files
 				)
@@ -228,14 +202,8 @@ class _TypingInvocation:
 			record["reason"] = "typecheck_disabled"
 			self.result["components"].append(record)
 			return
-		source_roots = component.source_roots if component is not None else ()
-		sources, directories = inventory(
-			self.root,
-			path,
-			managed=managed,
-			deadline=self.deadline,
-			source_roots=source_roots,
-		)
+		source_roots = import_roots(component) if component is not None else ()
+		sources, directories = self._inventory(component)
 		if not sources:
 			raise EditError("configuration")
 		_capture_configuration(self.configuration, directories, path, managed, source_roots)
@@ -263,7 +231,7 @@ class _TypingInvocation:
 		)
 		source_modules = (
 			_source_module_targets(sources, (path, *source_roots), stub_roots)
-			if source_roots
+			if source_roots or stub_roots
 			else ()
 		)
 		started = time.monotonic()
@@ -284,6 +252,15 @@ class _TypingInvocation:
 		self.result["components"].append(record)
 		self.scopes.append((path, managed, source_roots, sources, directories))
 		self._assert_limits()
+
+	def _inventory(
+		self, component: PythonComponent | None
+	) -> tuple[list[SourceFile], list[dict[str, Any]]]:
+		if component is None:
+			return inventory(self.root, ".", managed=False, deadline=self.deadline)
+		if self.manifest is None:
+			raise EditError("manifest")
+		return managed_inventory(self.root, self.manifest, component, self.deadline)
 
 	def _selection_record(
 		self,
@@ -336,15 +313,14 @@ class _TypingInvocation:
 		)
 
 	def _assert_current(self) -> None:
-		for path, managed, source_roots, sources, directories in self.scopes:
+		for path, _managed, _source_roots, sources, directories in self.scopes:
 			try:
-				current_sources, current_directories = inventory(
-					self.root,
-					path,
-					managed=managed,
-					deadline=self.deadline,
-					source_roots=source_roots,
+				component = (
+					next((item for item in self.manifest.python if item.path == path), None)
+					if self.manifest is not None
+					else None
 				)
+				current_sources, current_directories = self._inventory(component)
 			except EditError as error:
 				if error.reason in {"configuration", "dependencies"}:
 					raise EditError("stale_input") from error
@@ -521,14 +497,14 @@ def _analyze(
 		"sys.argv=['mypy',*sys.argv[1:]]\nrunpy.run_module('mypy',run_name='__main__')"
 	)
 	environment = _mypy_environment(workspace, snapshot, stub_roots, source_roots, path)
-	if source_roots and source_modules:
+	if source_modules:
 		targets_file = workspace / "mypy-targets.args"
 		targets_file.write_text(
 			"".join(f"--module={module}\n" for module in source_modules), encoding="utf-8"
 		)
 		targets = (f"@{targets_file}",)
 	else:
-		targets = (path,)
+		targets = tuple(item["path"] for item in inventory_records)
 	code, output, stderr = run_process(
 		[
 			str(selection.python),
@@ -547,11 +523,6 @@ def _analyze(
 			"--no-error-summary",
 			"--cache-dir",
 			str(workspace / "mypy-cache"),
-			*(
-				argument
-				for stub_root in stub_roots
-				for argument in ("--exclude", _stub_root_exclusion(stub_root))
-			),
 			*targets,
 		],
 		root=snapshot,
@@ -602,11 +573,6 @@ def _parse_mypy_output(
 			diagnostic["code"],
 		),
 	)
-
-
-def _stub_root_exclusion(root: str) -> str:
-	relative = re.escape(root)
-	return rf"(?:^|/){relative}(?:/|$)"
 
 
 def _mypy_environment(

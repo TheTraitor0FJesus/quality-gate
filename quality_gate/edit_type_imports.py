@@ -115,6 +115,7 @@ def _module_name(path: Path) -> str | None:
 def _source_module_targets(
 	sources: list[SourceFile], scopes: tuple[str, ...], stub_roots: tuple[str, ...]
 ) -> tuple[str, ...]:
+	scopes = (*scopes, *stub_roots)
 	local_modules = _local_modules(sources, scopes)
 	imports = {
 		name
@@ -125,8 +126,6 @@ def _source_module_targets(
 	module_paths: dict[str, str] = {}
 	for source in sources:
 		path = Path(source.path)
-		if any(path.is_relative_to(root) for root in map(Path, stub_roots)):
-			continue
 		candidates = {name for name in (_module_name(path),) if name is not None}
 		for scope in scopes:
 			root = Path(scope)

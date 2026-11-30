@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from .contracts import Manifest, PythonComponent
 from .edit_inputs import (
 	SourceFile,
+	component_for_path,
 	read_bounded,
 	regular_path,
 )
@@ -105,12 +106,7 @@ def _file_local_identity(
 
 
 def _component(manifest: Manifest | None, path: str) -> PythonComponent | None:
-	if manifest is None:
-		return None
-	return next(
-		(component for component in manifest.python if Path(path).is_relative_to(component.path)),
-		None,
-	)
+	return component_for_path(manifest, path)
 
 
 def _publish(

@@ -102,6 +102,34 @@ See [independent testing](testing.md) for events, evidence and failure behavior.
 pytest workflow or test-path list is needed. Preserve any required runner selection, including
 Windows for the skills repository.
 
+## Account for Python analysis files
+
+An engine implementing `repository.python_analysis_scope` accounts for every staged `.py`
+and `.pyi` when Python components are declared. A file belongs to one component through its
+production path, test paths, source roots or optional `analysis_paths`. These additional paths
+are repository-relative globs. Component-local `stub_roots` remain inside the production path.
+Selections within one component are deduplicated. Different components selecting the same file
+are ambiguous, including when their runtimes match. Ruff lint, formatting and enabled mypy use
+the owned files. Production dependency checks keep their production boundary.
+
+Use top-level `[[python_scope_exclusions]]` with a unique lowercase `name`, nonempty `paths`
+and a `reason` for intentional omissions. Exclusions apply before ownership. Each file may match
+only one exclusion; overlapping patterns within that exclusion are deduplicated. Excluded files
+are visible omissions and provide no analysis evidence. Patterns use the existing supplemental
+declaration, path and expansion budgets. Escaping, unsafe and empty selections are rejected.
+The [manifest template](../templates/quality-gate.toml) shows the declaration placement.
+
+Missing or conflicting owners fail the scope check. An unreadable or incomplete inventory is
+`unchecked`, which blocks the Gate. Exact existing waivers for this check use
+`relative/file.py::missing_owner`, `relative/file.py::ambiguous_owner` or
+`relative/file.py::ambiguous_exclusion`; a waiver for one file and kind cannot cover another.
+Unavailable verification cannot be waived. Existing Ruff and mypy exception contracts are unchanged.
+Explicit `typecheck = false` still means no typing coverage.
+
+Older engines reject the new fields. Adopt them through the reviewed engine/policy update route,
+without changing pins solely to exercise a candidate. Existing `source_roots` can account for a
+whole auxiliary directory when that established import-root contract fits the repository.
+
 ## Migrate a schema 1 manifest
 
 `quality-gate migrate` prints a schema 2 proposal without editing files. Review the proposal and
