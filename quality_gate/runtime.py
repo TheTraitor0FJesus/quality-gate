@@ -185,6 +185,7 @@ class RuntimeManager:
 		identity = runtime_identity(root, manifest, component)
 		current = self.inspect(root, identity)
 		if current.current:
+			_validate_coverage_pin(_python_executable(current.path), release_manifest)
 			return current
 		python = python_executable or _python_for_version(component.python_version)
 		target = current.path
@@ -193,6 +194,7 @@ class RuntimeManager:
 		with locked(lock_path, lock_timeout_seconds):
 			current = self.inspect(root, identity)
 			if current.current:
+				_validate_coverage_pin(_python_executable(current.path), release_manifest)
 				return current
 			with tempfile.TemporaryDirectory(
 				prefix="quality-gate-runtime-", dir=target.parent
@@ -221,6 +223,7 @@ class RuntimeManager:
 					install(staged_python, root, component.dependency_inputs)
 				else:
 					self._install_dependencies(staged_python, root, component.dependency_inputs)
+				_validate_coverage_pin(staged_python, release_manifest)
 				_write_runtime_metadata(staged / "runtime.json", identity)
 				if target.exists():
 					shutil.rmtree(target)
@@ -280,6 +283,31 @@ class RuntimeManager:
 			result = run_probe(command, cwd=root)
 			if result.returncode:
 				raise RuntimeUnavailable(f"dependency installation failed for {relative}")
+
+
+def _validate_coverage_pin(python: Path, release_manifest: ReleaseManifest | None) -> None:
+	if release_manifest is None:
+		return
+	coverage = next((tool for tool in release_manifest.tools if tool.name == "coverage"), None)
+	if coverage is None:
+		return
+	message = (
+		f"coverage {coverage.version} is required by {release_manifest.version}; "
+		"restore this version or correct conflicting dependency inputs and rerun setup"
+	)
+	try:
+		result = run_probe(
+			[
+				str(python),
+				"-I",
+				"-c",
+				"from importlib.metadata import version; print(version('coverage'))",
+			],
+		)
+	except OSError as error:
+		raise RuntimeUnavailable(message) from error
+	if result.returncode or result.stdout.decode("utf-8", "replace").strip() != coverage.version:
+		raise RuntimeUnavailable(message)
 
 
 def _write_runtime_metadata(path: Path, identity: RuntimeIdentity) -> None:

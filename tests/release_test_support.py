@@ -9,10 +9,10 @@ import zipfile
 from pathlib import Path
 
 from quality_gate.release_contract import (
-	release_dependencies,
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
-	UNIFIED_RELEASE_TOOLS,
+	release_dependencies,
+	release_tools,
 	supports_unified_inventory,
 )
 
@@ -245,7 +245,7 @@ def make_artifact(
 			(path, "policy", f"policy:{path}".encode()) for path in UNIFIED_RELEASE_POLICY_FILES
 		)
 		platform = "windows" if os.name == "nt" else "linux"
-		for name, tool_version in UNIFIED_RELEASE_TOOLS.items():
+		for name, tool_version in release_tools(version).items():
 			if name in {"gitleaks", "biome"}:
 				path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform][name]
 			else:
