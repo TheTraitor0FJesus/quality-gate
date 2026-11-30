@@ -101,10 +101,27 @@ def _pin_jobs(
 	return callers
 
 
-def _retarget(document: MutableMapping[str, Any]) -> None:
+def _pr_events(document: MutableMapping[str, Any]) -> MutableMapping[str, Any] | None:
 	on = document.get("on")
-	if not isinstance(on, MutableMapping) or "pull_request" not in on:
+	if isinstance(on, str):
+		events = [on]
+	elif isinstance(on, list) and all(isinstance(event, str) for event in on):
+		events = on
+	elif isinstance(on, MutableMapping):
+		events = list(on)
+	else:
+		raise ValueError("Quality Gate caller requires valid workflow triggers")
+	if "pull_request" not in events:
+		return None
+	if not isinstance(on, MutableMapping):
 		raise ValueError("v5 Quality Gate caller requires a block-style pull_request trigger")
+	return on
+
+
+def _retarget(document: MutableMapping[str, Any]) -> None:
+	on = _pr_events(document)
+	if on is None:
+		return
 	trigger = on["pull_request"]
 	if trigger is None:
 		trigger = CommentedMap()
