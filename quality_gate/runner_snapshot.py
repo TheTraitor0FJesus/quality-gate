@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Literal
 
 from . import runner as _runner
+from .runner_environment_examples import (
+	environment_example_results as _environment_example_results,
+)
 from .runner_python_scope import python_scope as _python_scope
 
 
@@ -266,6 +269,7 @@ def _check_snapshot(
 	manifest = _runner._load_snapshot_manifest(actual_root, results)
 	if manifest is None:
 		return _runner.Verdict(tuple(results))
+	results.extend(_environment_example_results(actual_root, manifest))
 	python_scope = _python_scope(actual_root, manifest, results)
 	_runner._append_snapshot_baseline_checks(
 		actual_root,

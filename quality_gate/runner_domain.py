@@ -75,6 +75,7 @@ def _planned_python_check_scopes(
 	for index, component in enumerate(components, start=1):
 		prefix = f"python.component_{index}"
 		component_scope = component.path.relative_to(root).as_posix()
+		checks.append((f"{prefix}.environment_examples", component_scope))
 		if not component.path_exists:
 			checks.append((f"{prefix}.path", component_scope))
 		for missing_index, path in enumerate(component.missing_test_paths, start=1):

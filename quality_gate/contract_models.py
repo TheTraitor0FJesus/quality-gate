@@ -36,6 +36,14 @@ class RepositoryContract:
 
 
 @dataclass(frozen=True, slots=True)
+class EnvironmentExample:
+	name: str
+	example: str
+	sources: tuple[str, ...]
+	selected_sources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class PythonComponent:
 	name: str
 	path: str
@@ -49,6 +57,7 @@ class PythonComponent:
 	stub_roots: tuple[str, ...] = ()
 	source_roots: tuple[str, ...] = ()
 	analysis_paths: tuple[str, ...] = ()
+	environment_examples: tuple[EnvironmentExample, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

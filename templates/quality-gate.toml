@@ -40,6 +40,11 @@ gate_timeout_seconds = 600
 # timeout_seconds = 300
 # stub_roots = ["stubs"]
 # source_roots = ["scripts", "stubs"]
+# Optional staged-candidate check for environment keys read by this component.
+# [[python.environment_examples]]
+# name = "backend-config"
+# example = ".env.example"
+# sources = ["src/**/*.py"]
 # analysis_paths = ["tools/**/*.py", "migrations/**/*.py", "stubs/**/*.pyi"]
 # Analysis includes production, test_paths and source_roots. Overlapping paths within
 # one component are deduplicated; files selected by different components are ambiguous.
