@@ -75,6 +75,150 @@ def test_full_suite_reports_actual_pytest_outcomes(
 		}
 
 
+@pytest.mark.parametrize(
+	("warning_case", "source"),
+	[
+		(
+			"unhandled-thread",
+			"""import threading
+def test_probe():
+    thread = threading.Thread(target=lambda: (_ for _ in ()).throw(RuntimeError("background")))
+    thread.start()
+    thread.join()
+""",
+		),
+		(
+			"unraisable-exception",
+			"""import gc
+class Broken:
+    def __del__(self):
+        raise RuntimeError("unraisable")
+def test_probe():
+    broken = Broken()
+    del broken
+    gc.collect()
+""",
+		),
+		(
+			"unawaited-coroutine",
+			"""import gc
+async def unused():
+    return None
+def test_probe():
+    coroutine = unused()
+    del coroutine
+    gc.collect()
+""",
+		),
+	],
+)
+def test_selected_background_warning_families_fail_full_suite(
+	tmp_path: Path, warning_case: str, source: str
+) -> None:
+	from quality_gate.pytest_ci import run_tests
+
+	prepared, sha = _candidate(tmp_path, source)
+	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
+	assert result["status"] == "failed", (warning_case, result)
+	assert result["components"][0]["status"] == "failed", (warning_case, result)
+	assert result["components"][0]["totals"] == {
+		"tests": 1,
+		"failures": 1,
+		"errors": 0,
+		"skipped": 0,
+	}
+
+
+@pytest.mark.parametrize(
+	("warning_case", "source"),
+	[
+		(
+			"unhandled-thread",
+			"""import threading
+def test_probe():
+    thread = threading.Thread(target=lambda: None)
+    thread.start()
+    thread.join()
+""",
+		),
+		(
+			"unraisable-exception",
+			"""import gc
+class Repaired:
+    pass
+def test_probe():
+    repaired = Repaired()
+    del repaired
+    gc.collect()
+""",
+		),
+		(
+			"unawaited-coroutine",
+			"""import asyncio
+async def repaired():
+    return 7
+def test_probe():
+    assert asyncio.run(repaired()) == 7
+""",
+		),
+	],
+)
+def test_repairs_for_selected_background_warnings_pass_full_suite(
+	tmp_path: Path, warning_case: str, source: str
+) -> None:
+	from quality_gate.pytest_ci import run_tests
+
+	prepared, sha = _candidate(tmp_path, source)
+	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
+	assert result["status"] == "passed", (warning_case, result)
+	assert result["components"][0]["totals"] == {
+		"tests": 1,
+		"failures": 0,
+		"errors": 0,
+		"skipped": 0,
+	}
+
+
+def test_unrelated_warnings_and_explicit_warning_assertions_remain_valid(
+	tmp_path: Path,
+) -> None:
+	from quality_gate.pytest_ci import run_tests
+
+	prepared, sha = _candidate(
+		tmp_path,
+		"""import warnings
+import pytest
+def test_unrelated_warnings():
+    warnings.warn("unrelated runtime warning", RuntimeWarning)
+    warnings.warn("unrelated deprecation", DeprecationWarning)
+def test_expected_warning():
+    with pytest.warns(RuntimeWarning, match="expected runtime warning"):
+        warnings.warn("expected runtime warning", RuntimeWarning)
+""",
+	)
+	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
+	assert result["status"] == "passed", result
+	assert result["components"][0]["totals"]["tests"] == 2
+
+
+def test_per_test_warning_mark_can_override_global_background_policy(tmp_path: Path) -> None:
+	from quality_gate.pytest_ci import run_tests
+
+	prepared, sha = _candidate(
+		tmp_path,
+		"""import pytest
+import threading
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_deliberate_override():
+    thread = threading.Thread(target=lambda: (_ for _ in ()).throw(RuntimeError("background")))
+    thread.start()
+    thread.join()
+""",
+	)
+	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
+	assert result["status"] == "passed", result
+
+
 def test_full_suite_ignores_inherited_test_selection(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
@@ -166,7 +310,8 @@ def test_unavailable_source_worktree_is_an_error(
 	def reject_worktree(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
 		if command[:3] == ["git", "worktree", "add"]:
 			return subprocess.CompletedProcess(command, 1, stdout="", stderr="unavailable")
-		return original_run(command, **kwargs)
+		result: subprocess.CompletedProcess[str] = original_run(command, **kwargs)
+		return result
 
 	monkeypatch.setattr(pytest_ci.subprocess, "run", reject_worktree)
 	result = pytest_ci.run_tests(prepared, tmp_path / "evidence", source_sha=sha)

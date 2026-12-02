@@ -43,7 +43,7 @@ def _windows_job(process: subprocess.Popen[bytes]) -> tuple[Any, int]:
 			("peak_job", ctypes.c_size_t),
 		]
 
-	kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+	kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 	kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
 	kernel.CreateJobObjectW.restype = wintypes.HANDLE
 	kernel.SetInformationJobObject.argtypes = [
@@ -171,11 +171,11 @@ def _resume_windows(process: subprocess.Popen[bytes]) -> None:
 	import ctypes
 	from ctypes import wintypes
 
-	kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+	kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 	kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 	kernel.OpenProcess.restype = wintypes.HANDLE
 	kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-	ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined]
+	ntdll = ctypes.WinDLL("ntdll")  # type: ignore[attr-defined, unused-ignore]
 	ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
 	ntdll.NtResumeProcess.restype = wintypes.LONG
 	handle = kernel.OpenProcess(0x0800, False, process.pid)  # PROCESS_SUSPEND_RESUME

@@ -26,6 +26,31 @@ inconsistent JUnit evidence prevent success. Explicit `tests_applicable = false`
 `not_applicable` with their declared reason. Supplemental non-pytest runners retain their separate
 execution ownership.
 
+## Background-error warnings
+
+The local test runner and `quality_gate.pytest_ci` apply the same three native pytest `-W` filters
+to each applicable test process:
+
+```text
+error::pytest.PytestUnhandledThreadExceptionWarning
+error::pytest.PytestUnraisableExceptionWarning
+error:coroutine ':RuntimeWarning
+```
+
+The first two filters fail on unhandled thread exceptions and unraisable exceptions. The third uses
+the literal message prefix `coroutine '` to catch Python's unawaited-coroutine `RuntimeWarning`.
+Pytest's [`-W` message field](https://docs.pytest.org/en/stable/how-to/capture-warnings.html) uses a
+case-insensitive literal prefix. The `filterwarnings` configuration uses a regular expression, so
+these forms are not interchangeable. The real pinned runtime tests exercise the emitted coroutine
+warning.
+
+Other `RuntimeWarning` and deprecation warnings keep pytest's existing behavior. Tests may still
+inspect expected warnings with `pytest.warns`. A test's `filterwarnings` mark has priority over the
+command-line filters and can override one for that test; agent instructions prohibit using that
+override to hide these warnings. The policy only acts on warnings pytest observes before its
+process exits. It cannot detect an error that Python or a test suppresses before pytest observes it,
+or a background event that occurs after the test process exits. Fix the underlying cause.
+
 The verifier checks out the requested HEAD into a temporary Git worktree before starting pytest. This
 keeps ignored or other local-only files out of test imports while leaving prepared runtimes and
 published evidence in their separate cache and output locations. The original checkout and the test

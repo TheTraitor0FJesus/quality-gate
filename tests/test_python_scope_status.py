@@ -50,12 +50,13 @@ tests_reason = "Scope contract fixture."
 		subprocess.run(["git", "add", "--", "."], cwd=repository, check=True, capture_output=True)
 		manifest = bridge._staged_manifest(repository)
 		bridge.COMMIT_GATE_TIMEOUT_SECONDS = commit_gate_timeout_seconds(manifest)
-		return bridge.run_released_command(
+		result: subprocess.CompletedProcess[str] = bridge.run_released_command(
 			repository,
 			["--root", str(repository), "check", "--verbose"],
 			manifest=manifest,
 			capture_output=True,
 		)
+		return result
 
 	today = date.today()
 	waived = check(f'''[[waivers]]

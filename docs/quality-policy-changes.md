@@ -96,8 +96,9 @@ Python corpus changes.
   tool launches without evidence of shell expansion or untrusted input. The
   shell and injection rules remain enabled separately.
 
-Preview rules remain disabled and removed rules are not selectable. The
-selected rules and scoped exceptions remain defined by
+Preview rules remain disabled because their contracts are unstable, and removed
+rules are not selectable because Ruff no longer implements them. The selected
+rules and scoped exceptions remain defined by
 `quality_gate/policy/ruff.toml`.
 
 For Issue 218, the candidate policy was calibrated against each valid consumer's
@@ -123,3 +124,21 @@ warm-up, with three runs per policy. Baseline times were 21.534, 23.121, and
 (10.7%) higher on this small, warm-cache corpus. WEB and tracker each had only
 one timing pair, so these measurements do not support a general performance
 claim.
+## Mypy boundaries
+
+`quality_gate/policy/mypy.ini` follows analyzable imports and does not suppress missing-import
+diagnostics globally. A missing or untyped third-party dependency needs a precise, reviewed boundary;
+do not skip first-party modules or use a blanket missing-import exception. The selected checks reject
+Any returned through typed interfaces, unparameterized generics, Any imported from untyped modules,
+open literal/enum matches, and broad or stale suppressions. The policy does not enable blanket strict
+mode.
+
+The unused-awaitable checks only see values whose types Mypy can identify. An explicit `Any` or
+dynamic dependency can hide an unawaited value, so those paths remain review gaps. Intentionally
+scheduled background tasks should be retained and handled explicitly. Exhaustiveness accepts a
+wildcard fallback; where the contract requires distinguishing every variant, use `assert_never` or
+an equivalent closed handling and review the domain meaning.
+
+Platform-specific API ignores keep their exact diagnostic code and include `unused-ignore` only where
+the target platform makes the underlying attribute disappear. This lets Linux and Windows checks
+share the policy without weakening unrelated diagnostics.

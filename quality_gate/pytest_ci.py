@@ -29,6 +29,11 @@ from .runtime import RuntimeUnavailable
 MAX_JUNIT_BYTES = 16 * 1024 * 1024
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024
 CLEANUP_SECONDS = 10
+PYTEST_WARNING_FILTERS = (
+	"error::pytest.PytestUnhandledThreadExceptionWarning",
+	"error::pytest.PytestUnraisableExceptionWarning",
+	"error:coroutine ':RuntimeWarning",
+)
 
 
 class _JUnitBuilder(ET.TreeBuilder):
@@ -247,9 +252,10 @@ def _run_component(
 		"-q",
 		"--junitxml",
 		str(junit),
-		"--",
-		*component.test_paths,
 	]
+	for warning_filter in PYTEST_WARNING_FILTERS:
+		command.extend(("-W", warning_filter))
+	command.extend(("--", *component.test_paths))
 	item.update(arguments=command, junit=junit.name, exit_code=None)
 	environment = dict(os.environ)
 	for key in (
