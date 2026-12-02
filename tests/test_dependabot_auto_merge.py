@@ -13,6 +13,9 @@ from typing import Any
 import pytest
 from test_integrity_dependabot_review import _workflow_result
 
+INJECTED_FAILURE_EXIT = 23
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 PROTECTED_AUTO_MERGE = REPOSITORY / "templates" / "dependabot-auto-merge.yml"
 
@@ -258,7 +261,7 @@ def test_protected_auto_merge_revokes_previous_authorization(tmp_path: Path, cha
 		assert result.returncode != 0
 		assert not (tmp_path / "calls").exists()
 	elif change == "mutation":
-		assert result.returncode == 23
+		assert result.returncode == INJECTED_FAILURE_EXIT
 		assert not (tmp_path / "outputs").exists()
 	else:
 		assert result.returncode == 0, result.stderr

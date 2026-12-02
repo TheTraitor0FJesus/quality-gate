@@ -15,6 +15,8 @@ from typing import cast
 import conftest
 import pytest
 
+MAX_WINDOWS_BASETEMP_CHARS = 180
+
 
 def _config(basetemp: Path | None = None) -> tuple[pytest.Config, list[Callable[[], None]]]:
 	cleanups: list[Callable[[], None]] = []
@@ -100,7 +102,7 @@ def test_pytest_uses_and_cleans_automatic_base_on_windows(short_repository: Path
 	base, final = (repository / "observed.txt").read_text(encoding="utf-8").splitlines()
 	(repository / "observed-auto.txt").write_text(f"{base}\n{final}\n", encoding="utf-8")
 	assert Path(base).is_relative_to(repository / "temp")
-	assert len(final) <= 180
+	assert len(final) <= MAX_WINDOWS_BASETEMP_CHARS
 	assert not Path(base).parent.exists()
 	explicit = repository / "temp" / "chosen"
 	result = subprocess.run(

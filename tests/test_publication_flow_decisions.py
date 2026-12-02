@@ -83,7 +83,10 @@ def test_dependabot_workflow_only_detection_reads_every_file_page() -> None:
 	api = GitHub()
 	event = _open_dependabot_event(
 		api,
-		[{"filename": f".github/workflows/action-{index}.yml"} for index in range(100)]
+		[
+			dict[str, object](filename=f".github/workflows/action-{index}.yml")
+			for index in range(100)
+		]
 		+ [{"filename": ".github/workflows/release.yaml"}],
 	)
 

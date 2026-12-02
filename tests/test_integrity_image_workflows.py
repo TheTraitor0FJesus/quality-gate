@@ -36,10 +36,13 @@ def test_quality_caller_requires_effective_pr_metadata_permissions(
 	workflow = tmp_path / ".github/workflows/quality.yml"
 	workflow.parent.mkdir(parents=True)
 	workflow.write_text(
-		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		("on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n")
 		+ ("  pull-requests: read\n" if override else "")
-		+ "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
-		+ f"jobs:\n  quality-gate:\n{override}    uses: TheTraitor0FJesus/quality-gate/.github/workflows/quality.yml@{PROVIDER_SHA}\n"
+		+ ("concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n")
+		+ (
+			f"jobs:\n  quality-gate:\n{override}    uses: "
+			f"TheTraitor0FJesus/quality-gate/.github/workflows/quality.yml@{PROVIDER_SHA}\n"
+		)
 	)
 	result = workflow_result(tmp_path, _manifest(tmp_path))
 	assert result.status.value == "failed"
@@ -86,7 +89,7 @@ def test_workflow_hygiene_accepts_block_list_image_producer_dependencies(
 	workflow.write_text(
 		workflow.read_text(encoding="utf-8").replace(
 			"needs: [prepare, build-and-verify, build-second]",
-			"needs:\n      - prepare\n      - build-and-verify\n      - build-second",
+			("needs:\n      - prepare\n      - build-and-verify\n      - build-second"),
 			1,
 		),
 		encoding="utf-8",
@@ -153,7 +156,7 @@ image_repository = "ghcr.io/example/product"
 	_image_release_fixture(tmp_path, workflow_text=text, publisher_config=config)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image producer does not map to one local job with a unique literal name",
+		("image producer does not map to one local job with a unique literal name"),
 	)
 
 
@@ -179,7 +182,7 @@ def test_workflow_hygiene_rejects_duplicate_image_producer_names(tmp_path: Path)
 	_image_release_fixture(tmp_path, workflow_text=text)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image producer does not map to one local job with a unique literal name",
+		("image producer does not map to one local job with a unique literal name"),
 	)
 
 
@@ -190,7 +193,7 @@ def test_workflow_hygiene_rejects_dynamic_image_producer_name(tmp_path: Path) ->
 	_image_release_fixture(tmp_path, workflow_text=text)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image producer does not map to one local job with a unique literal name",
+		("image producer does not map to one local job with a unique literal name"),
 	)
 
 
@@ -204,7 +207,7 @@ def test_workflow_hygiene_rejects_matrix_image_producer(tmp_path: Path) -> None:
 	_image_release_fixture(tmp_path, workflow_text=text)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image producer does not map to one local job with a unique literal name",
+		("image producer does not map to one local job with a unique literal name"),
 	)
 
 
@@ -226,7 +229,7 @@ def test_workflow_hygiene_rejects_flow_style_matrix_image_producer(
 	_image_release_fixture(tmp_path, workflow_text=text)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image producer does not map to one local job with a unique literal name",
+		("image producer does not map to one local job with a unique literal name"),
 	)
 
 
@@ -245,7 +248,7 @@ def test_workflow_hygiene_accepts_matrix_text_inside_a_strategy_string(tmp_path:
 def test_workflow_hygiene_rejects_matrix_image_writer(tmp_path: Path) -> None:
 	text = _shared_image_release().replace(
 		"  write-image:\n    name: Write image\n",
-		"  write-image:\n    name: Write image\n    strategy: {matrix: {shard: [one, two]}}\n",
+		("  write-image:\n    name: Write image\n    strategy: {matrix: {shard: [one, two]}}\n"),
 		1,
 	)
 	_image_release_fixture(tmp_path, workflow_text=text)
@@ -261,7 +264,7 @@ def test_workflow_hygiene_requires_image_publisher_configuration(tmp_path: Path)
 	config.unlink()
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image writer route has no valid matching publisher configuration",
+		("image writer route has no valid matching publisher configuration"),
 	)
 
 
@@ -271,7 +274,7 @@ def test_workflow_hygiene_rejects_invalid_image_publisher_toml(tmp_path: Path) -
 	config.write_text("[[producers]", encoding="utf-8")
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image writer route has no valid matching publisher configuration",
+		("image writer route has no valid matching publisher configuration"),
 	)
 
 
@@ -286,7 +289,7 @@ def test_workflow_hygiene_rejects_mismatched_image_publisher_workflow(tmp_path: 
 	)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image writer route has no valid matching publisher configuration",
+		("image writer route has no valid matching publisher configuration"),
 	)
 
 
@@ -301,7 +304,7 @@ def test_workflow_hygiene_requires_image_producer_in_publisher_config(tmp_path: 
 	)
 	_assert_image_workflow_finding(
 		tmp_path,
-		"image writer route has no valid matching publisher configuration",
+		("image writer route has no valid matching publisher configuration"),
 	)
 
 
@@ -314,7 +317,7 @@ def test_workflow_hygiene_requires_each_image_producer_as_a_direct_dependency(
 
 	assert result.status.value == "failed"
 	assert any(
-		"image writer does not directly depend on every configured image producer"
+		("image writer does not directly depend on every configured image producer")
 		in finding.message
 		for finding in result.findings
 	)

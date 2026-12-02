@@ -127,11 +127,11 @@ def _selected_ruff_artifact(
 		except (DistributionError, OSError) as error:
 			last_error = error
 
-	error = last_error or DistributionError(f"pinned release {pinned_release} is unavailable")
+	failure = last_error or DistributionError(f"pinned release {pinned_release} is unavailable")
 	raise AssertionError(
 		f"Prepare the pinned policy release {pinned_release} in the local cache with "
-		f"quality-gate sync and quality-gate setup before running this suite: {error}"
-	) from error
+		f"quality-gate sync and quality-gate setup before running this suite: {failure}"
+	) from failure
 
 
 @pytest.fixture(scope="module")

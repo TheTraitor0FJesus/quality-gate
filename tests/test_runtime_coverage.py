@@ -68,7 +68,9 @@ def _requirements(root: Path, wheels: Path, version: str) -> None:
 	)
 
 
-def test_setup_rejects_consumer_coverage_conflict_without_publishing_runtime(consumer) -> None:
+def test_setup_rejects_consumer_coverage_conflict_without_publishing_runtime(
+	consumer: tuple[Path, Path, Manifest, RuntimeManager, ReleaseManifest],
+) -> None:
 	root, wheels, manifest, manager, release = consumer
 	_requirements(root, wheels, "7.17.4")
 	component = manifest.python[0]
@@ -100,16 +102,21 @@ def test_setup_rejects_consumer_coverage_conflict_without_publishing_runtime(con
 
 
 @pytest.mark.parametrize("tamper", ["unchanged", "downgraded", "missing"])
-def test_repeat_setup_checks_selected_coverage_pin(consumer, tamper: str) -> None:
+def test_repeat_setup_checks_selected_coverage_pin(
+	consumer: tuple[Path, Path, Manifest, RuntimeManager, ReleaseManifest], tamper: str
+) -> None:
 	root, wheels, manifest, manager, release = consumer
 	_requirements(root, wheels, "7.17.5")
 	component = manifest.python[0]
-	options = {
-		"python_executable": Path(sys.executable),
-		"policy_root": wheels,
-		"release_manifest": release,
-	}
-	current = manager.ensure(root, manifest, component, **options)
+
+	current = manager.ensure(
+		root,
+		manifest,
+		component,
+		python_executable=Path(sys.executable),
+		policy_root=wheels,
+		release_manifest=release,
+	)
 	assert current.current
 	assert current.python is not None
 	if tamper != "unchanged":
@@ -125,6 +132,23 @@ def test_repeat_setup_checks_selected_coverage_pin(consumer, tamper: str) -> Non
 			timeout=60,
 		)
 		with pytest.raises(RuntimeUnavailable, match=r"coverage.*7\.17\.5"):
-			manager.ensure(root, manifest, component, **options)
+			manager.ensure(
+				root,
+				manifest,
+				component,
+				python_executable=Path(sys.executable),
+				policy_root=wheels,
+				release_manifest=release,
+			)
 	else:
-		assert manager.ensure(root, manifest, component, **options) == current
+		assert (
+			manager.ensure(
+				root,
+				manifest,
+				component,
+				python_executable=Path(sys.executable),
+				policy_root=wheels,
+				release_manifest=release,
+			)
+			== current
+		)

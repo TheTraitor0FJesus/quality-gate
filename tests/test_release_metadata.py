@@ -14,6 +14,10 @@ from scripts.release_metadata import (
 	validate_version_projections,
 )
 
+EVIDENCE_WAIT_SECONDS = 12.0
+EVIDENCE_POLL_SECONDS = 3.0
+
+
 SOURCE_SHA = "a" * 40
 
 
@@ -107,7 +111,7 @@ def test_release_candidate_keeps_the_published_source_policy_pin(tmp_path: Path)
 def test_release_candidate_rejects_an_invalid_source_policy_pin(tmp_path: Path) -> None:
 	_root(tmp_path, version="2.2.0", source_policy_release="latest")
 
-	with pytest.raises(ReleaseError, match="quality.policy_release"):
+	with pytest.raises(ReleaseError, match=r"quality.policy_release"):
 		validate_version_projections(tmp_path)
 
 
@@ -132,8 +136,8 @@ def test_release_operation_timeouts_are_loaded_from_tracked_configuration(tmp_pa
 
 	expected_timeout = 7.0
 	assert load_release_timeout(tmp_path, "github_api_seconds") == expected_timeout
-	assert load_release_timeout(tmp_path, "actions_evidence_wait_seconds") == 12.0
-	assert load_release_timeout(tmp_path, "actions_evidence_poll_seconds") == 3.0
+	assert load_release_timeout(tmp_path, "actions_evidence_wait_seconds") == EVIDENCE_WAIT_SECONDS
+	assert load_release_timeout(tmp_path, "actions_evidence_poll_seconds") == EVIDENCE_POLL_SECONDS
 	(tmp_path / ".release" / "release-tools.toml").write_text(
 		"[timeouts]\ngithub_api_seconds = nan\nexternal_download_seconds = 8\n"
 		"subprocess_seconds = 9\n",
@@ -176,5 +180,5 @@ def test_policy_projection_follows_the_invoked_preparation_action(
 	if mode == "valid":
 		assert validate_version_projections(tmp_path).version == "2.0.6"
 	else:
-		with pytest.raises(ReleaseError, match="preparation action|project the policy"):
+		with pytest.raises(ReleaseError, match=r"preparation action|project the policy"):
 			validate_version_projections(tmp_path)

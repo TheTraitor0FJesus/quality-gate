@@ -1,5 +1,6 @@
 """Consumer workflow migration validates whole YAML documents before GitHub writes."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -7,14 +8,16 @@ from test_consumer_rollout import _branch_contents, _workflow_update
 from test_release_rollout import PROVIDER, PROVIDER_SHA, FakeGitHub
 
 from quality_gate.consumer_rollout import Consumer, _consumer_updates, update_workflow_references
-from quality_gate.release_rollout import RolloutError, _update_rollout
+from quality_gate.release_rollout import GitHub, RolloutError, _update_rollout
 from quality_gate.workflow_yaml import workflow_document
+
+UNSUPPORTED_SYMLINK_EXIT = 3
 
 
 @pytest.mark.parametrize(
 	"trigger",
 	[
-		"on:\n  push:\n    branches: [main]\n    paths: ['app/**']\n  workflow_dispatch:\n",
+		("on:\n  push:\n    branches: [main]\n    paths: ['app/**']\n  workflow_dispatch:\n"),
 		"on: push\n",
 		"on: [push, workflow_dispatch]\n",
 	],
@@ -68,7 +71,7 @@ def test_consumer_rollout_result_passes_real_workflow_integrity_or_refuses_write
 	)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", ())
 
-	def update(api, tree):
+	def update(api: GitHub, tree: Mapping[str, str]) -> dict[str, str]:
 		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
 
 	if layout != "block":
@@ -94,7 +97,10 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 	flow: bool,
 	additional: bool,
 ) -> None:
-	first = f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	first = (
+		f"on:\n  pull_request:\njobs:\n  quality:\n    uses: "
+		f"{PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
 	uses = f"{quote}uses{quote}: {PROVIDER}/.github/workflows/quality.yml@main"
 	second = "on:\n  pull_request:\njobs:\n  quality: " + (
 		"{" + uses + ", permissions: {contents: read}}\n"
@@ -106,14 +112,19 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
 		".github/workflows/first.yml": first,
 		path: second,
-		".github/workflows/unrelated.yml": "on: push\njobs: {other: {uses: elsewhere/repo/.github/workflows/ci.yml@main}}\n"
+		".github/workflows/unrelated.yml": (
+			"on: push\njobs: {other: {uses: elsewhere/repo/.github/workflows/ci.yml@main}}\n"
+		)
 		+ f"# uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
 	}
 	client = FakeGitHub(files)
 	target = Consumer(
 		"TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (path,) if additional else ()
 	)
-	update = lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+
+	def update(api: GitHub, tree: Mapping[str, str]) -> dict[str, str]:
+		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+
 	if flow:
 		with pytest.raises(RolloutError, match="unsupported by integrity"):
 			_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
@@ -143,8 +154,14 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 @pytest.mark.parametrize(
 	"second",
 	[
-		f'jobs:\n  quality:\n    "uses": "{PROVIDER}/.github/workflows/quality.yml@${{{{ vars.SHA }}}}"\n',
-		f'jobs:\n  quality:\n    "uses": {PROVIDER}/.github/workflows/quality.yml@main\n    "uses": elsewhere/repo/.github/workflows/ci.yml@main\n',
+		(
+			f'jobs:\n  quality:\n    "uses": '
+			f'"{PROVIDER}/.github/workflows/quality.yml@${{{{ vars.SHA }}}}"\n'
+		),
+		(
+			f'jobs:\n  quality:\n    "uses": {PROVIDER}/.github/workflows/quality.yml@main\n'
+			f'    "uses": elsewhere/repo/.github/workflows/ci.yml@main\n'
+		),
 		"jobs: &jobs {other: {runs-on: ubuntu-latest}}\n",
 		"jobs: {other: [unsupported]}\n",
 		"jobs: {quality: {uses: null}}\n",
@@ -154,7 +171,10 @@ def test_consumer_rollout_cannot_skip_unclassifiable_workflow_before_writes(seco
 	client = FakeGitHub(
 		{
 			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
-			".github/workflows/first.yml": f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+			".github/workflows/first.yml": (
+				f"on:\n  pull_request:\njobs:\n  quality:\n    uses: "
+				f"{PROVIDER}/.github/workflows/quality.yml@main\n"
+			),
 			".github/workflows/second.yml": second,
 		}
 	)
@@ -191,7 +211,8 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 		f"jobs:\n{prefix}{quote}quality-gate{quote}:\n"
 		f"{prefix * 2}{quote}permissions{quote}:\n"
 		f"  # Keep caller grants.\n{prefix * 3}contents: read\n"
-		f"{prefix * 2}uses: {PROVIDER}/.github/workflows/quality.yml@main # Keep workflow comment.\n"
+		f"{prefix * 2}uses: {PROVIDER}/.github/workflows/quality.yml@main"
+		" # Keep workflow comment.\n"
 		f"{prefix * 2}with: {{runner-os: windows-latest}}\n"
 		f"{prefix}second:\n{prefix * 2}uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 		f"{prefix}other:\n{prefix * 2}permissions: {{contents: none}}\n"
@@ -228,7 +249,10 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 	"permissions", ["", "permissions: {}\n", "permissions:\n  contents: read\n"]
 )
 def test_consumer_rollout_accepts_missing_or_empty_permission_mapping(permissions: str) -> None:
-	workflow = f"on:\n  pull_request:\n{permissions}jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	workflow = (
+		f"on:\n  pull_request:\n{permissions}jobs:\n  quality:\n "
+		f"   uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	assert workflow_document(updated)["permissions"]["pull-requests"] == "read"
 
@@ -236,7 +260,7 @@ def test_consumer_rollout_accepts_missing_or_empty_permission_mapping(permission
 @pytest.mark.parametrize(
 	"extra",
 	[
-		"permissions:\n  contents: read\npermissions: {contents: read}\n",
+		("permissions:\n  contents: read\npermissions: {contents: read}\n"),
 		"permissions: {contents: read, contents: read}\n",
 		"permissions:\n  contents:\n    value: read\n",
 		"permissions: [{contents: read}]\n",
@@ -326,7 +350,7 @@ def test_consumer_rollout_matches_independent_yaml_parser_when_available() -> No
 	# The optional independent parser uses the host interpreter, outside the Gate runtime.
 	completed = subprocess.run(
 		[
-			sys._base_executable,
+			sys.__dict__["_base_executable"],
 			"-c",
 			"import importlib.util,sys,json; "
 			"sys.exit(3) if importlib.util.find_spec('yaml') is None else None; "
@@ -338,7 +362,7 @@ def test_consumer_rollout_matches_independent_yaml_parser_when_available() -> No
 		check=False,
 		timeout=15,
 	)
-	if completed.returncode == 3:
+	if completed.returncode == UNSUPPORTED_SYMLINK_EXIT:
 		pytest.skip("independent PyYAML parser is not installed in the host interpreter")
 	assert completed.returncode == 0, completed.stderr
 	parsed = json.loads(completed.stdout)

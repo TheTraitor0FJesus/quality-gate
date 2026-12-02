@@ -84,13 +84,11 @@ class _PreviewTempPathFactory:
 def _preflight_release_test_paths(session: pytest.Session) -> None:
 	"""Check release-test temp paths before collection ends."""
 	release_test_file = Path(__file__).with_name("test_release.py").resolve()
-	tmp_path_factory = cast(
-		pytest.TempPathFactory, getattr(session.config, "_tmp_path_factory")
-	)
+	tmp_path_factory = cast(pytest.TempPathFactory, vars(session.config)["_tmp_path_factory"])
 	tmp_factory = _PreviewTempPathFactory(tmp_path_factory.getbasetemp())
 
 	for item in session.items:
-		fixture_names = cast(Sequence[str], getattr(item, "fixturenames"))
+		fixture_names = cast(Sequence[str], vars(item)["fixturenames"])
 		uses_release_candidate_path = "release_candidate_path" in fixture_names
 		if "tmp_path" not in fixture_names and not uses_release_candidate_path:
 			continue

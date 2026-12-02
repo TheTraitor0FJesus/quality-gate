@@ -77,6 +77,9 @@ from distribution_runtime_feature_split72_support import (
 	zipfile as zipfile,
 )
 
+INSPECTION_BUDGET_SECONDS = 0.5
+MAX_INSPECTION_READS = 6
+
 
 def test_sync_installs_verified_release_and_keeps_previous_for_rollback(tmp_path: Path) -> None:
 	source = tmp_path / "source"
@@ -153,10 +156,10 @@ def test_review_policy_validation_is_bounded(
 			completed = True
 	assert gate.timed_out
 	assert not completed
-	assert time.monotonic() - started < 0.5
+	assert time.monotonic() - started < INSPECTION_BUDGET_SECONDS
 	assert selected.is_dir(), "an interrupted validation must not quarantine a valid release"
 	if phase == "hash":
-		assert reads < 6
+		assert reads < MAX_INSPECTION_READS
 
 
 def test_prepare_preserves_lexical_policy_cache_root_for_native_cache(tmp_path: Path) -> None:

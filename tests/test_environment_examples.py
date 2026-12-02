@@ -5,10 +5,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 from pathlib import Path
 from shutil import copytree
+from typing import IO
 
 import pytest
 
-from quality_gate.contract_environment_examples import parse_environment_examples
 from quality_gate.contract_models import Status
 from quality_gate.contract_supplemental import ValidationError
 from quality_gate.contracts import load_manifest
@@ -25,7 +25,7 @@ def _environment_fixture(
 	(root / ".env.example").write_text("TOKEN=\n", encoding="utf-8")
 	(root / "app/settings.py").write_text(source, encoding="utf-8")
 	(root / "quality-gate.toml").write_text(
-		'''waivers = []
+		"""waivers = []
 
 [quality]
 schema = 2
@@ -50,7 +50,7 @@ timeout_seconds = 300
 name = "app-config"
 example = ".env.example"
 sources = ["app/**/*.py"]
-''',
+""",
 		encoding="utf-8",
 	)
 
@@ -69,7 +69,7 @@ def test_manifest_loads_environment_example_declaration(tmp_path: Path) -> None:
 
 def test_dotenv_parser_keeps_only_keys_and_accepts_blank_and_quoted_values() -> None:
 	keys, issues = parse_example_keys(
-		'# comment\nTOKEN=\nexport SECRET="private value" # note\nEMPTY=\'\'\n'
+		"# comment\nTOKEN=\nexport SECRET=\"private value\" # note\nEMPTY=''\n"
 	)
 
 	assert keys == {"TOKEN", "SECRET", "EMPTY"}
@@ -92,7 +92,7 @@ def test_dotenv_parser_reports_duplicate_and_malformed_assignments_without_value
 
 def test_reader_recognizes_supported_import_aliases_in_nested_branches() -> None:
 	analysis = inspect_environment_reads(
-		'''import os as system
+		"""import os as system
 from os import getenv as read_env, environ as environment
 
 def read():
@@ -101,7 +101,7 @@ def read():
 		read_env(key="SECOND")
 		environment["THIRD"]
 		environment.get("FOURTH")
-''',
+""",
 		"app/settings.py",
 		"3.12",
 	)
@@ -112,7 +112,7 @@ def read():
 
 def test_reader_recognizes_unambiguous_assignment_aliases() -> None:
 	analysis = inspect_environment_reads(
-		'''import os
+		"""import os
 from os import environ
 read_env = os.getenv
 environment = os.environ
@@ -120,7 +120,7 @@ imported_environment = environ
 first = read_env("FIRST")
 second = environment["SECOND"]
 third = imported_environment["THIRD"]
-''',
+""",
 		"app/settings.py",
 		"3.12",
 	)
@@ -131,7 +131,7 @@ third = imported_environment["THIRD"]
 
 def test_reader_ignores_environment_writes_and_shadowed_parameters() -> None:
 	analysis = inspect_environment_reads(
-		'''import os
+		"""import os
 os.environ["WRITE"] = "value"
 os.environ.update({"UPDATE": "value"})
 os.environ["READ_MODIFY_WRITE"] += "value"
@@ -140,7 +140,7 @@ def local(os):
 	os.getenv("SHADOWED")
 
 os.environ.get("READ")
-''',
+""",
 		"app/settings.py",
 		"3.12",
 	)
@@ -155,7 +155,7 @@ os.environ.get("READ")
 @pytest.mark.parametrize(
 	("source", "kind"),
 	[
-		('import os\nos.getenv(key_name)\n', "computed_key"),
+		("import os\nos.getenv(key_name)\n", "computed_key"),
 		('if enabled:\n\timport os\nos.getenv("TOKEN")\n', "unresolved_binding"),
 		('from settings import *\ngetenv("TOKEN")\n', "unresolved_binding"),
 		('import os\nfrom settings import *\nos.getenv("TOKEN")\n', "unresolved_binding"),
@@ -183,9 +183,9 @@ def test_manifest_rejects_unknown_fields_and_empty_source_scopes(tmp_path: Path)
 		load_manifest(tmp_path)
 
 	manifest_path.write_text(
-		manifest_path.read_text(encoding="utf-8").replace(
-			'sources = ["app/**/*.py"]', 'sources = []'
-		).replace('unknown = true\n', ''),
+		manifest_path.read_text(encoding="utf-8")
+		.replace('sources = ["app/**/*.py"]', "sources = []")
+		.replace("unknown = true\n", ""),
 		encoding="utf-8",
 	)
 	with pytest.raises(ValidationError, match="at least one target"):
@@ -193,7 +193,7 @@ def test_manifest_rejects_unknown_fields_and_empty_source_scopes(tmp_path: Path)
 
 	manifest_path.write_text(
 		manifest_path.read_text(encoding="utf-8").replace(
-			'sources = []', 'sources = ["../outside.py"]'
+			"sources = []", 'sources = ["../outside.py"]'
 		),
 		encoding="utf-8",
 	)
@@ -206,7 +206,7 @@ def test_manifest_rejects_a_source_owned_by_multiple_components(tmp_path: Path) 
 	manifest_path = tmp_path / "quality-gate.toml"
 	manifest_path.write_text(
 		manifest_path.read_text(encoding="utf-8")
-		+ '''
+		+ """
 [[python]]
 name = "overlapping-component"
 path = "app"
@@ -216,7 +216,7 @@ test_paths = []
 tests_applicable = false
 tests_reason = "fixture has no tests"
 timeout_seconds = 300
-''',
+""",
 		encoding="utf-8",
 	)
 
@@ -229,12 +229,12 @@ def test_manifest_rejects_mapping_one_source_to_multiple_examples(tmp_path: Path
 	manifest_path = tmp_path / "quality-gate.toml"
 	manifest_path.write_text(
 		manifest_path.read_text(encoding="utf-8")
-		+ '''
+		+ """
 [[python.environment_examples]]
 name = "second-example"
 example = ".env.other.example"
 sources = ["app/settings.py"]
-''',
+""",
 		encoding="utf-8",
 	)
 
@@ -245,7 +245,9 @@ sources = ["app/settings.py"]
 def test_missing_environment_key_fails_and_exact_waiver_does_not_hide_another_key(
 	tmp_path: Path,
 ) -> None:
-	_environment_fixture(tmp_path, source='import os\nFIRST = os.getenv("FIRST")\nSECOND = os.getenv("SECOND")\n')
+	_environment_fixture(
+		tmp_path, source='import os\nFIRST = os.getenv("FIRST")\nSECOND = os.getenv("SECOND")\n'
+	)
 	manifest = load_manifest(tmp_path)
 	result = environment_example_result(tmp_path, manifest, 0)
 
@@ -281,7 +283,9 @@ def test_exact_waiver_waives_only_when_all_conclusive_findings_match(tmp_path: P
 
 def test_environment_values_are_not_returned_in_diagnostics(tmp_path: Path) -> None:
 	_environment_fixture(tmp_path, source='import os\nVALUE = os.getenv("TOKEN")\n')
-	(tmp_path / ".env.example").write_text("TOKEN=secret-sentinel\nTOKEN=other-secret\n", encoding="utf-8")
+	(tmp_path / ".env.example").write_text(
+		"TOKEN=secret-sentinel\nTOKEN=other-secret\n", encoding="utf-8"
+	)
 
 	result = environment_example_result(tmp_path, load_manifest(tmp_path), 0)
 
@@ -362,11 +366,18 @@ def test_environment_example_scan_opens_each_input_once_for_many_keys(
 	open_counts = {source_path: 0, example_path: 0}
 	original_open = Path.open
 
-	def tracked_open(path: Path, *args: object, **kwargs: object):
+	def tracked_open(
+		path: Path,
+		mode: str = "r",
+		buffering: int = -1,
+		encoding: str | None = None,
+		errors: str | None = None,
+		newline: str | None = None,
+	) -> IO[str] | IO[bytes]:
 		resolved = path.resolve()
 		if resolved in open_counts:
 			open_counts[resolved] += 1
-		return original_open(path, *args, **kwargs)
+		return original_open(path, mode, buffering, encoding, errors, newline)
 
 	monkeypatch.setattr(Path, "open", tracked_open)
 	result = environment_example_result(tmp_path, manifest, 0)

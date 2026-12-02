@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -17,17 +17,14 @@ import pytest
 from quality_gate.contracts import load_manifest
 from scripts import release_build
 
+EXPECTED_RUN_ID = 123
+EXPECTED_RUN_ATTEMPT = 2
 
-@pytest.mark.parametrize(
-	"failed_command",
-	[None, "runtime-check", "doctor", "collection-error", "no-tests", "timeout", "interrupt"],
-)
-def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
+
+def _release_build_context(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
-	capsys: pytest.CaptureFixture[str],
-	failed_command: str | None,
-) -> None:
+) -> tuple[str, str, dict[str, str], Path, dict[str, str]]:
 	source_sha = "a" * 40
 	provider_sha = "b" * 40
 	candidate = {"source_sha": source_sha, "pr": 27}
@@ -64,9 +61,15 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		"source_sha": source_sha,
 		"sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
 	}
-	test_environments: list[dict[str, str]] = []
-	commands: list[list[str]] = []
+	return source_sha, provider_sha, context, package, identity
 
+
+def _record_build_commands(
+	commands: list[list[str]],
+	identity: dict[str, str],
+	test_environments: list[dict[str, str]],
+	failed_command: str | None,
+) -> Callable[..., subprocess.CompletedProcess[str]]:
 	# External build/install/test processes are controlled; the orchestration and files are real.
 	def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
 		commands.append(list(command))
@@ -91,6 +94,66 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 			raise subprocess.CalledProcessError(1, command)
 		return subprocess.CompletedProcess(command, 0)
 
+	return run
+
+
+def _assert_policy_setup(
+	commands: list[list[str]],
+	identity: dict[str, str],
+	context: dict[str, str],
+	tmp_path: Path,
+) -> None:
+	pinned_release = load_manifest(Path.cwd()).policy_release
+	candidate_syncs = [
+		command for command in commands if "sync" in command and "--source" in command
+	]
+	pinned_syncs = [command for command in commands if "sync" in command and "--url" in command]
+	assert len(candidate_syncs) == 1
+	candidate_sync = candidate_syncs[0]
+	candidate_release = f"v{identity['version']}"
+	assert candidate_sync[candidate_sync.index("--source") + 1] == identity["path"]
+	assert candidate_sync[candidate_sync.index("--version") + 1] == candidate_release
+	assert candidate_sync[candidate_sync.index("--cache-dir") + 1] == str(
+		tmp_path / "quality-gate-cache" / "quality-gate"
+	)
+	setup_index = next(index for index, command in enumerate(commands) if "setup" in command)
+	assert commands.index(candidate_sync) < setup_index
+	if pinned_release == candidate_release:
+		assert not pinned_syncs
+	else:
+		assert len(pinned_syncs) == 1
+		pinned_sync = pinned_syncs[0]
+		platform = context["RELEASE_PLATFORM"].title()
+		asset_name = f"quality-gate-{pinned_release}-{platform}.zip"
+		asset_url = (
+			f"https://github.com/{context['GITHUB_REPOSITORY']}/releases/download/"
+			f"{pinned_release}/{asset_name}"
+		)
+		assert pinned_sync[pinned_sync.index("--url") + 1] == asset_url
+		assert pinned_sync[pinned_sync.index("--version") + 1] == pinned_release
+		assert pinned_sync[pinned_sync.index("--cache-dir") + 1] == str(
+			tmp_path / "quality-gate-cache" / "quality-gate"
+		)
+		assert commands.index(candidate_sync) < commands.index(pinned_sync) < setup_index
+
+
+@pytest.mark.parametrize(
+	"failed_command",
+	[None, "runtime-check", "doctor", "collection-error", "no-tests", "timeout", "interrupt"],
+)
+def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	capsys: pytest.CaptureFixture[str],
+	failed_command: str | None,
+) -> None:
+	source_sha, provider_sha, context, package, identity = _release_build_context(
+		tmp_path, monkeypatch
+	)
+	test_environments: list[dict[str, str]] = []
+	commands: list[list[str]] = []
+
+	run = _record_build_commands(commands, identity, test_environments, failed_command)
 	monkeypatch.setattr(subprocess, "run", run)
 	if failed_command:
 		expected_error = {
@@ -129,38 +192,7 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		assert failed_stages == ["pinned-policy-readiness"]
 	assert sum("doctor" in command for command in commands) == 1
 
-	pinned_release = load_manifest(Path.cwd()).policy_release
-	candidate_syncs = [
-		command for command in commands if "sync" in command and "--source" in command
-	]
-	pinned_syncs = [command for command in commands if "sync" in command and "--url" in command]
-	assert len(candidate_syncs) == 1
-	candidate_sync = candidate_syncs[0]
-	candidate_release = f"v{identity['version']}"
-	assert candidate_sync[candidate_sync.index("--source") + 1] == identity["path"]
-	assert candidate_sync[candidate_sync.index("--version") + 1] == candidate_release
-	assert candidate_sync[candidate_sync.index("--cache-dir") + 1] == str(
-		tmp_path / "quality-gate-cache" / "quality-gate"
-	)
-	setup_index = next(index for index, command in enumerate(commands) if "setup" in command)
-	assert commands.index(candidate_sync) < setup_index
-	if pinned_release == candidate_release:
-		assert not pinned_syncs
-	else:
-		assert len(pinned_syncs) == 1
-		pinned_sync = pinned_syncs[0]
-		platform = context["RELEASE_PLATFORM"].title()
-		asset_name = f"quality-gate-{pinned_release}-{platform}.zip"
-		asset_url = (
-			f"https://github.com/{context['GITHUB_REPOSITORY']}/releases/download/"
-			f"{pinned_release}/{asset_name}"
-		)
-		assert pinned_sync[pinned_sync.index("--url") + 1] == asset_url
-		assert pinned_sync[pinned_sync.index("--version") + 1] == pinned_release
-		assert pinned_sync[pinned_sync.index("--cache-dir") + 1] == str(
-			tmp_path / "quality-gate-cache" / "quality-gate"
-		)
-		assert commands.index(candidate_sync) < commands.index(pinned_sync) < setup_index
+	_assert_policy_setup(commands, identity, context, tmp_path)
 
 	assert len(test_environments) == 1
 	test_environment = test_environments[0]
@@ -178,8 +210,8 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		assert evidence["repository"] == "owner/quality-gate"
 		assert evidence["source_sha"] == source_sha
 		assert evidence["provider_sha"] == provider_sha
-		assert evidence["run_id"] == 123
-		assert evidence["attempt"] == 2
+		assert evidence["run_id"] == EXPECTED_RUN_ID
+		assert evidence["attempt"] == EXPECTED_RUN_ATTEMPT
 		assert (output / package.name).read_bytes() == package.read_bytes()
 
 

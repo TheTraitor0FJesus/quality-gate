@@ -8,8 +8,9 @@ import sysconfig
 from pathlib import Path
 
 import pytest
+
 # Importing this function registers the fixture for tests in this module.
-from test_native_gate_pytest import native_hook_root  # noqa: F401
+from test_native_gate_pytest import native_hook_root as native_hook_root
 from test_native_gate_queue import (
 	_GATE_TIMEOUT_SECONDS,
 	_load_native_bridge,
@@ -98,7 +99,7 @@ stub_roots = ["stubs"]
 	)
 	assert prepared.current, prepared.reason
 	staged = bridge._staged_manifest(repository)
-	bridge.COMMIT_GATE_TIMEOUT_SECONDS = commit_gate_timeout_seconds(staged)
+	bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = commit_gate_timeout_seconds(staged)
 	file.write_text(good, encoding="utf-8")
 	index_before = subprocess.run(
 		["git", "write-tree"], cwd=repository, check=True, capture_output=True

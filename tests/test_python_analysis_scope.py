@@ -39,9 +39,9 @@ def test_unowned_and_ambiguous_files_are_reported_separately() -> None:
 
 def test_reasoned_exclusions_precede_ownership_and_are_visible() -> None:
 	text = (
-		'[[python_scope_exclusions]]\nname = "generated"\npaths = ["app/generated.py"]\nreason = "Generated fixture"\n'
-		+ manifest_text("v5.0.1")
-	)
+		'[[python_scope_exclusions]]\nname = "generated"\npaths '
+		'= ["app/generated.py"]\nreason = "Generated fixture"\n'
+	) + manifest_text("v5.0.1")
 	scope = resolve_scope(parse_manifest(text), ("app/main.py", "app/generated.py"))
 	assert scope.targets(0) == ("app/main.py",)
 	assert scope.excluded == (("app/generated.py", "generated"),)

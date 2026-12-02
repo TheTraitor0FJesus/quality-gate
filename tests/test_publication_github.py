@@ -6,6 +6,7 @@ import io
 import subprocess
 import sys
 from collections.abc import Sequence
+from typing import cast
 
 import pytest
 
@@ -90,7 +91,7 @@ def _clocked_bounded_command(
 		publication_command,
 		"_spawn_bounded_command",
 		lambda arguments, _environment: publication_process._CommandSession(
-			FakeProcess(arguments),
+			cast(subprocess.Popen[bytes], FakeProcess(arguments)),
 			_FakeControl(),  # type: ignore[arg-type]
 		),
 	)

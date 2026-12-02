@@ -208,7 +208,7 @@ def test_release_controller_binds_candidate_to_product_version_not_policy_pin(
 ) -> None:
 	make_source(tmp_path, version="2.2.0", policy_release="v2.1.0")
 
-	with pytest.raises(ReleaseControllerError, match="does not match product version 2.2.0"):
+	with pytest.raises(ReleaseControllerError, match=r"does not match product version 2.2.0"):
 		verify_release_candidate(
 			tmp_path,
 			make_artifact(tmp_path, version="2.2.0"),

@@ -208,7 +208,7 @@ kind = "'''
 				'image_repository = "ghcr.io/o/product"\n'
 			)
 
-	def build(self, candidate: dict[str, object]) -> None:
+	def build(self, candidate: dict[str, object], *, attempt: int = 1) -> None:
 		content = b"verified delivery"
 		identity: dict[str, object] = {
 			"name": "product-2.1.0",
@@ -344,7 +344,7 @@ kind = "image"
 image_repository = "ghcr.io/o/second"
 """
 
-	def build(self, candidate: dict[str, object]) -> None:
+	def build(self, candidate: dict[str, object], *, attempt: int = 1) -> None:
 		content = b"verified delivery"
 		candidate_digest = hashlib.sha256(
 			(

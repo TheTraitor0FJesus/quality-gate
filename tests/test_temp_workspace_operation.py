@@ -20,6 +20,9 @@ from quality_gate.temp_workspace import (
 	temporary_workspace,
 )
 
+FILE_DISPOSITION_INFO_EX = 21
+REMOVAL_BUDGET_SECONDS = 2
+
 
 def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 	tmp_path: Path,
@@ -43,6 +46,7 @@ def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 
 	with pytest.raises(RuntimeError, match="body failed"):
 		fail_inside_workspace()
+	assert workspace is not None
 	assert workspace.is_dir()
 	assert len(transferred) == 1
 	cleanup_handed_off_workspace(*transferred[0])
@@ -107,7 +111,7 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 
 	def set_information(_handle: int, kind: int, _data: object, _size: int) -> bool:
 		calls.append(kind)
-		if kind == 21:  # FileDispositionInfoEx
+		if kind == FILE_DISPOSITION_INFO_EX:  # FileDispositionInfoEx
 			workspace_windows.ctypes.set_last_error(error_code)
 			return False
 		return True
@@ -156,7 +160,7 @@ def test_temporary_workspace_root_lock_wait_uses_the_operation_deadline(
 		with pytest.raises(TemporaryWorkspaceError, match="deadline"):
 			with temporary_workspace(repository, deadline=started + 0.25):
 				pytest.fail("workspace creation must stop at the locked root deadline")
-		assert time.monotonic() - started < 2
+		assert time.monotonic() - started < REMOVAL_BUDGET_SECONDS
 		assert not tuple(temp_root.glob("qg-*"))
 	finally:
 		process.terminate()
@@ -234,7 +238,7 @@ def test_gate_workspace_preparation_reaps_locked_root_probe_at_deadline(
 		assert verdict.operation is not None
 		assert verdict.operation.timed_out
 		assert verdict.operation.current_stage == "temporary.workspace"
-		assert time.monotonic() - started < 2
+		assert time.monotonic() - started < REMOVAL_BUDGET_SECONDS
 		assert not tuple(temp_root.glob("qg-*"))
 	finally:
 		process.terminate()

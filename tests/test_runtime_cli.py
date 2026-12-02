@@ -449,7 +449,7 @@ def test_runtimes_json_runs_from_candidate_wheel_on_pythonpath(
 			".git", ".venv", ".quality-gate-tmp", "build", "temp", "*.egg-info", "__pycache__"
 		),
 	)
-	# The checked candidate can have read-only directory modes; the wheel build needs a writable copy.
+	# The checked candidate can have read-only directories. Build from a writable copy.
 	for path in (source, *source.rglob("*")):
 		if not path.is_symlink():
 			path.chmod(path.stat().st_mode | stat.S_IWUSR)

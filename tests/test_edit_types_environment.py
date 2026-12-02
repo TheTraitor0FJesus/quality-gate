@@ -7,6 +7,7 @@ import shutil
 import sys
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_edit_types import (
@@ -19,9 +20,14 @@ from test_edit_types import (
 from test_typing_optout import manifest_text
 
 from quality_gate.contracts import PythonComponent, ValidationError, parse_manifest
-from quality_gate.edit_inputs import Configuration, SourceFile
+from quality_gate.edit_inputs import SourceFile
 from quality_gate.edit_protocol import EditError
-from quality_gate.edit_type_environment import _MANAGED_RUNTIME_PTH_SHA256, _validate_site
+from quality_gate.edit_type_configuration import TypingConfiguration
+from quality_gate.edit_type_environment import (
+	_MANAGED_RUNTIME_PTH_SHA256,
+	TypingEnvironment,
+	_validate_site,
+)
 from quality_gate.edit_type_imports import (
 	_import_context,
 	_local_stub_roots,
@@ -54,14 +60,14 @@ def test_component_local_stubs_resolve_and_are_included_in_freshness(tmp_path: P
 	invocation = object.__new__(_TypingInvocation)
 	invocation.snapshot = tmp_path / "snapshot"
 	invocation.snapshot.mkdir()
-	invocation.configuration = Configuration(tmp_path)
+	invocation.configuration = TypingConfiguration(tmp_path)
 	invocation._snapshot_sources(sources, "app", [])
 	assert (invocation.snapshot / "app/stubs/vendor.pyi").read_bytes() == stub.read_bytes()
 	assert (
 		_import_context(
 			[SourceFile("app/main.py", b"import vendor\n", digest(b"import vendor\n"))],
 			"app",
-			_StubSelection(),
+			cast(TypingEnvironment, _StubSelection()),
 			tuple(str(tmp_path / root) for root in roots),
 		)
 		== 1

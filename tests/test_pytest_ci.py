@@ -2,18 +2,25 @@
 
 import shutil
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from cli_feature_support72 import _disposable_repository, _git
 
 from quality_gate.contracts import load_manifest
+from quality_gate.distribution import ReleaseManifest
+from quality_gate.launcher import PreparedEnvironment
 from quality_gate.runtime import RuntimeInspection
 
+EXPECTED_MULTI_FILE_TEST_COUNT = 2
+EXPECTED_TEST_COUNT = 4
+MAX_SAFE_DETAIL_CHARS = 256
 
-def _candidate(tmp_path: Path, source: str) -> tuple[SimpleNamespace, str]:
+
+def _candidate(tmp_path: Path, source: str) -> tuple[PreparedEnvironment, str]:
 	root = _disposable_repository(tmp_path, "python-tests")
 	manifest = root / "quality-gate.toml"
 	manifest.write_text(
@@ -35,11 +42,13 @@ def _candidate(tmp_path: Path, source: str) -> tuple[SimpleNamespace, str]:
 		"fixture",
 	)
 	assert commit.returncode == 0, commit.stderr
-	return SimpleNamespace(
+	return PreparedEnvironment(
 		root=root,
 		manifest=load_manifest(root),
 		policy_root=tmp_path / "selected-policy",
-		release_manifest=SimpleNamespace(version="v4.9.0"),
+		release_manifest=ReleaseManifest(version="v4.9.0", files=(), tools=()),
+		cache_root=tmp_path / "cache",
+		runtime_identities=(None,),
 		runtimes=(RuntimeInspection(Path(sys.prefix), Path(sys.executable), True),),
 	), _git(root, "rev-parse", "HEAD").stdout.strip()
 
@@ -52,7 +61,7 @@ def _candidate(tmp_path: Path, source: str) -> tuple[SimpleNamespace, str]:
 		("raise RuntimeError('collection failure')\n", "error"),
 		("VALUE = 1\n", "error"),
 		("raise KeyboardInterrupt\n", "error"),
-		("import pytest\npytestmark = pytest.mark.skip\ndef test_probe(): pass\n", "error"),
+		(("import pytest\npytestmark = pytest.mark.skip\ndef test_probe(): pass\n"), "error"),
 	],
 )
 def test_full_suite_reports_actual_pytest_outcomes(
@@ -198,7 +207,7 @@ def test_expected_warning():
 	)
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == "passed", result
-	assert result["components"][0]["totals"]["tests"] == 2
+	assert result["components"][0]["totals"]["tests"] == EXPECTED_MULTI_FILE_TEST_COUNT
 
 
 def test_per_test_warning_mark_can_override_global_background_policy(tmp_path: Path) -> None:
@@ -263,7 +272,7 @@ class Probe(unittest.TestCase):
 	)
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == status, result
-	assert result["components"][0]["totals"]["tests"] == 4
+	assert result["components"][0]["totals"]["tests"] == EXPECTED_TEST_COUNT
 	if status == "passed":
 		assert result["components"][0]["totals"] == {
 			"tests": 4,
@@ -278,7 +287,10 @@ def test_ignored_local_sources_cannot_make_full_suite_pass(tmp_path: Path) -> No
 
 	prepared, sha = _candidate(
 		tmp_path,
-		"def test_probe():\n    from app import local_config\n    assert local_config.VALUE == 1\n",
+		(
+			"def test_probe():\n    from app import "
+			"local_config\n    assert local_config.VALUE == 1\n"
+		),
 	)
 	ignored_source = prepared.root / "app" / "local_config.py"
 	ignored_source.parent.mkdir(exist_ok=True)
@@ -310,7 +322,9 @@ def test_unavailable_source_worktree_is_an_error(
 	def reject_worktree(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
 		if command[:3] == ["git", "worktree", "add"]:
 			return subprocess.CompletedProcess(command, 1, stdout="", stderr="unavailable")
-		result: subprocess.CompletedProcess[str] = original_run(command, **kwargs)
+		result: subprocess.CompletedProcess[str] = cast(
+			Callable[..., subprocess.CompletedProcess[str]], original_run
+		)(command, **kwargs)
 		return result
 
 	monkeypatch.setattr(pytest_ci.subprocess, "run", reject_worktree)
@@ -323,7 +337,9 @@ def test_missing_runtime_is_an_error(tmp_path: Path) -> None:
 	from quality_gate.pytest_ci import run_tests
 
 	prepared, sha = _candidate(tmp_path, "def test_probe(): pass\n")
-	prepared.runtimes = (RuntimeInspection(tmp_path / "missing", None, False, "missing"),)
+	prepared = replace(
+		prepared, runtimes=(RuntimeInspection(tmp_path / "missing", None, False, "missing"),)
+	)
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == "error"
 	assert result["components"][0]["reason"] == "runtime_unavailable"
@@ -348,7 +364,10 @@ def test_changed_source_cannot_report_success(tmp_path: Path) -> None:
 
 	prepared, sha = _candidate(
 		tmp_path,
-		'from pathlib import Path\ndef test_probe():\n    Path("app/app.py").write_text("CHANGED = True\\n")\n',
+		(
+			"from pathlib import Path\ndef test_probe():\n    "
+			'Path("app/app.py").write_text("CHANGED = True\\n")\n'
+		),
 	)
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == "error"
@@ -374,8 +393,8 @@ def test_explicitly_test_free_component_is_not_applicable(tmp_path: Path) -> Non
 		test_paths=(),
 		tests_reason="No executable tests",
 	)
-	prepared.manifest = replace(prepared.manifest, python=(component,))
-	prepared.runtimes = ()
+	prepared = replace(prepared, manifest=replace(prepared.manifest, python=(component,)))
+	prepared = replace(prepared, runtimes=())
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == "not_applicable"
 	assert result["components"] == [
@@ -415,8 +434,8 @@ def test_all_components_and_declared_paths_run_after_a_failure(tmp_path: Path, f
 	sha = _git(root, "rev-parse", "HEAD").stdout.strip()
 	first = replace(prepared.manifest.python[0], test_paths=("tests", "extra"))
 	second = replace(first, name="second", test_paths=("third",))
-	prepared.manifest = replace(prepared.manifest, python=(first, second))
-	prepared.runtimes *= 2
+	prepared = replace(prepared, manifest=replace(prepared.manifest, python=(first, second)))
+	prepared = replace(prepared, runtimes=prepared.runtimes * 2)
 	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
 	assert result["status"] == ("failed" if fails else "passed")
 	assert [item["status"] for item in result["components"]] == [
@@ -489,7 +508,7 @@ def test_junit_errors_have_safe_actionable_diagnostics(
 	assert result["reason"] == "junit_unavailable"
 	assert result["junit_error"] == category
 	assert "private-value" not in result["detail"]
-	assert len(result["detail"]) < 256
+	assert len(result["detail"]) < MAX_SAFE_DETAIL_CHARS
 
 
 @pytest.mark.parametrize("unreadable", [True, False])
@@ -502,7 +521,8 @@ def test_junit_io_failures_identify_read_or_write(tmp_path: Path, unreadable: bo
 		raw.mkdir()
 	else:
 		raw.write_text(
-			'<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="ok"/></testsuite>'
+			'<testsuite tests="1" failures="0" errors="0" '
+			'skipped="0"><testcase name="ok"/></testsuite>'
 		)
 		public.mkdir()
 	result = _pytest_outcome(0, raw, public)

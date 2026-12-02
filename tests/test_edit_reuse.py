@@ -14,7 +14,7 @@ from quality_gate.verification_evidence import EngineIdentity, EvidenceProducer
 def _evidence() -> tuple[dict[str, object], EngineIdentity, EvidenceProducer]:
 	engine = EngineIdentity(form="wheel", version="4.6.0", digest="a" * 64)
 	scope = {"check": "edit.batch.v1", "paths": ["src/example.py"]}
-	identity = {
+	identity: dict[str, object] = {
 		"kind": "edit.batch.v1",
 		"engine": engine.as_dict(),
 		"scope": scope,

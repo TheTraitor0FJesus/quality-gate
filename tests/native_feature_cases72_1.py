@@ -156,8 +156,11 @@ from native_feature_support72 import (
 	time as time,
 )
 from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox as use_long_windows_staging_limit_for_test_sandbox,
+	use_long_windows_staging_limit_for_test_sandbox,
 )
+
+READ_ONLY_DIRECTORY_MODE = 0o500
+READ_ONLY_FILE_MODE = 0o400
 
 
 def test_compatible_native_cache_is_reused_across_private_snapshot_directories(
@@ -215,8 +218,8 @@ def test_persistent_native_tool_workspace_reuses_stable_root_and_content_mtime(
 				assert not source_directory_mode & stat.S_IWRITE
 				assert not source_file_mode & stat.S_IWRITE
 				if os.name != "nt":
-					assert source_directory_mode == 0o500
-					assert source_file_mode == 0o400
+					assert source_directory_mode == READ_ONLY_DIRECTORY_MODE
+					assert source_file_mode == READ_ONLY_FILE_MODE
 		staged_root = selection.path / "_s" / "c"
 		assert not staged_root.exists()
 		assert (selection.path / "_s" / "p").is_dir()
@@ -343,7 +346,7 @@ def test_operation_cache_pruning_is_physically_bounded(
 	monkeypatch.setattr(native_cache_module.shutil, "rmtree", slow_remove)
 	body = (
 		getattr(native_cache_module, "_NATIVE_CACHE_BODY", None)
-		or native_cache_module._SOURCE_PREPARE_BODY
+		or native_cache_module.__dict__["_SOURCE_PREPARE_BODY"]
 	)
 	monkeypatch.setattr(
 		native_cache_module,
@@ -500,3 +503,8 @@ def test_stale_source_recovery_rechecks_stage_parent_identity_before_deletion(
 
 	assert (stage_parent / "c" / "foreign.txt").read_text(encoding="utf-8") == "preserve"
 	assert (preserved_stage / "c" / "partial-copy").read_text(encoding="utf-8") == "stale"
+
+
+__all__ = [
+	"use_long_windows_staging_limit_for_test_sandbox",
+]

@@ -79,6 +79,9 @@ from snapshot_feature_split72_support import (
 
 from quality_gate import snapshot_batch
 
+SNAPSHOT_FAILURE_BUDGET_SECONDS = 4
+SNAPSHOT_CANCEL_BUDGET_SECONDS = 20
+
 
 def test_candidate_snapshot_process_count_is_fixed_discovery_plus_two_batches(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -295,7 +298,7 @@ def test_candidate_snapshot_stops_descendant_holding_real_batch_pipe(
 		snapshot_batch._reject_filtered_paths(
 			tmp_path, (_staged_entry(),), tmp_path / "index", 6, deadline=started + 1
 		)
-	assert time.monotonic() - started < 4
+	assert time.monotonic() - started < SNAPSHOT_FAILURE_BUDGET_SECONDS
 	assert len(launched) == 1 and launched[0].poll() is not None
 
 
@@ -373,7 +376,7 @@ Path.mkdir = stall_mkdir
 	monkeypatch.setattr(GateOperation, "run_process", stall_materialization)
 	started = time.monotonic()
 	verdict = runner.check(tmp_path)
-	assert time.monotonic() - started < 20
+	assert time.monotonic() - started < SNAPSHOT_CANCEL_BUDGET_SECONDS
 	assert reached.read_bytes() == b"entered the blocking call"
 	assert verdict.exit_code == runner.EXIT_UNCHECKED
 	assert verdict.operation is not None and verdict.operation.timed_out

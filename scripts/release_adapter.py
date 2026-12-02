@@ -18,9 +18,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPOSITORY_ROOT) not in sys.path:
-	sys.path.insert(0, str(_REPOSITORY_ROOT))
+if str(Path(__file__).resolve().parents[1]) not in sys.path:
+	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from quality_gate.distribution import DistributionError
 from quality_gate.launcher import prepare_bootstrap
@@ -47,6 +46,10 @@ from scripts.release_metadata import (
 	validate_source_sha,
 	validate_version_projections,
 )
+
+DETAIL_LIMIT = 4000
+WHEEL_FILENAME_FIELD_COUNT = 5
+
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
@@ -87,8 +90,8 @@ def _run(
 		raise ReleaseError(f"release adapter command is unavailable: {command[0]}") from error
 	if result.returncode:
 		details = (result.stderr or result.stdout).strip()
-		if len(details) > 4000:
-			details = details[-4000:]
+		if len(details) > DETAIL_LIMIT:
+			details = details[-DETAIL_LIMIT:]
 		suffix = f": {details}" if details else ""
 		raise ReleaseError(f"release adapter command failed: {command[0]}{suffix}")
 	return result
@@ -144,7 +147,14 @@ def _download_biome(root: Path, output: Path, platform: str) -> None:
 	path = entry.get("path")
 	url = entry.get("url")
 	digest = entry.get("sha256")
-	if not all(isinstance(value, str) and value for value in (path, url, digest)):
+	if (
+		not isinstance(path, str)
+		or not path
+		or not isinstance(url, str)
+		or not url
+		or not isinstance(digest, str)
+		or not digest
+	):
 		raise ReleaseError("Biome inventory is incomplete")
 	target = output / path
 	_download(url, target, timeout_seconds=load_release_timeout(root, "external_download_seconds"))
@@ -220,7 +230,7 @@ def _download_gitleaks(root: Path, output: Path, platform: str) -> None:
 						)
 			else:
 				with tarfile.open(archive) as tar:
-					member = next(
+					tar_member = next(
 						(
 							item
 							for item in tar.getmembers()
@@ -228,16 +238,22 @@ def _download_gitleaks(root: Path, output: Path, platform: str) -> None:
 						),
 						None,
 					)
-					if member is None or not member.isfile() or member.size > MAX_DOWNLOAD_BYTES:
+					if (
+						tar_member is None
+						or not tar_member.isfile()
+						or tar_member.size > MAX_DOWNLOAD_BYTES
+					):
 						raise ReleaseError("gitleaks archive has no Linux executable")
-					source = _safe_extraction_path(Path(temporary), member.name)
+					source = _safe_extraction_path(Path(temporary), tar_member.name)
 					source.parent.mkdir(parents=True, exist_ok=True)
-					stream = tar.extractfile(member)
-					if stream is None:
+					tar_stream = tar.extractfile(tar_member)
+					if tar_stream is None:
 						raise ReleaseError("gitleaks Linux executable cannot be read")
-					with stream, source.open("wb") as destination:
+					with tar_stream, source.open("wb") as destination:
 						destination.write(
-							read_bounded(stream, MAX_DOWNLOAD_BYTES, "gitleaks Linux executable")
+							read_bounded(
+								tar_stream, MAX_DOWNLOAD_BYTES, "gitleaks Linux executable"
+							)
 						)
 		except (zipfile.BadZipFile, tarfile.TarError) as error:
 			raise ReleaseError(f"downloaded gitleaks {platform} archive is malformed") from error
@@ -253,7 +269,11 @@ def _find_wheel(name: str, version: str, directory: Path) -> Path:
 	candidates = []
 	for candidate in directory.glob("*.whl"):
 		parts = candidate.name[:-4].split("-")
-		if len(parts) >= 5 and _wheel_name(parts[0]) == _wheel_name(name) and parts[1] == version:
+		if (
+			len(parts) >= WHEEL_FILENAME_FIELD_COUNT
+			and _wheel_name(parts[0]) == _wheel_name(name)
+			and parts[1] == version
+		):
 			candidates.append(candidate)
 	candidates.sort()
 	if len(candidates) != 1:
@@ -450,7 +470,7 @@ def bootstrap_setup(policy_release: str) -> None:
 		RuntimeUnavailable,
 	) as error:
 		raise ReleaseError(f"self-hosting bootstrap setup is unavailable: {error}") from error
-	print(f"bootstrap setup: ready - {environment.release_manifest.version}")
+	sys.stdout.write(f"bootstrap setup: ready - {environment.release_manifest.version}" + "\n")
 
 
 def bootstrap_check(
@@ -508,9 +528,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
 				else:
 					result = verify(options.source_sha, options.artifact)
 	except (OSError, ReleaseError) as error:
-		print(f"release adapter: unchecked - {error}")
+		sys.stdout.write(f"release adapter: unchecked - {error}" + "\n")
 		return 2
-	print(json.dumps(result.as_dict()))
+	sys.stdout.write(json.dumps(result.as_dict()) + "\n")
 	return 0
 
 

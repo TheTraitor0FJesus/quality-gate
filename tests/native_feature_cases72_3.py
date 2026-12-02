@@ -156,7 +156,7 @@ from native_feature_support72 import (
 	time as time,
 )
 from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox as use_long_windows_staging_limit_for_test_sandbox,
+	use_long_windows_staging_limit_for_test_sandbox,
 )
 
 
@@ -510,3 +510,8 @@ def test_pinned_native_tools_reuse_and_invalidate_snapshot_cache(
 	_write_native_cache_measurement_report(
 		Path(report_raw), prepared, recorder.observed, payload_counts
 	)
+
+
+__all__ = [
+	"use_long_windows_staging_limit_for_test_sandbox",
+]

@@ -314,3 +314,27 @@ class GitHub:
 
 	def image_digest(self, reference: str) -> str:
 		raise AssertionError(f"unexpected image: {reference}")
+
+	def preflight_image_archive(
+		self,
+		content: bytes,
+		source: str,
+		repository: str,
+		version: str,
+		producer: str,
+		*,
+		expected_digest: str | None = None,
+	) -> None:
+		raise AssertionError("unexpected image archive preflight")
+
+	def publish_image_archive(
+		self,
+		content: bytes,
+		source: str,
+		repository: str,
+		version: str,
+		producer: str,
+		*,
+		expected_digest: str | None = None,
+	) -> dict[str, str]:
+		raise AssertionError("unexpected image archive publication")

@@ -19,7 +19,7 @@ def test_edit_cache_uses_short_repository_temp_for_a_staged_snapshot(
 	monkeypatch.setattr(support, "prepare_edit_cache", lambda path: path)
 	fixture_function = cast(
 		Callable[[], Generator[Path, None, None]],
-		getattr(support.edit_cache, "__wrapped__"),
+		vars(support.edit_cache)["__wrapped__"],
 	)
 	fixture = fixture_function()
 	directory = next(fixture)

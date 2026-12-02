@@ -7,6 +7,7 @@ import io
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_publication_github import (
@@ -89,7 +90,8 @@ def test_timeout_stays_primary_when_reader_fails_during_cleanup(
 
 	control = FakeControl()
 	session = publication_process._CommandSession(
-		FakeProcess(), control  # type: ignore[arg-type]
+		cast(subprocess.Popen[bytes], FakeProcess()),
+		control,  # type: ignore[arg-type]
 	)
 
 	def fail_reader_during_cleanup(

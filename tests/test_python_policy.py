@@ -41,6 +41,7 @@ def _ruff_findings(path: Path, *, select: str | None = None) -> tuple[int, set[s
 	)
 	return result.returncode, {finding["code"] for finding in json.loads(result.stdout)}
 
+
 def _assert_rule_repair(
 	tmp_path: Path, rule: str, invalid_source: str, repaired_source: str
 ) -> None:
@@ -214,23 +215,23 @@ other = 2  # noqa
 	[
 		pytest.param(
 			"PT011",
-			'''import pytest
+			"""import pytest
 
 def test_failure() -> None:
 	with pytest.raises(ValueError):
 		raise ValueError("bad input")
-''',
-			'''import pytest
+""",
+			"""import pytest
 
 def test_failure() -> None:
 	with pytest.raises(ValueError, match="bad input"):
 		raise ValueError("bad input")
-''',
+""",
 			id="specific-exception-expectation",
 		),
 		pytest.param(
 			"PT012",
-			'''import pytest
+			"""import pytest
 
 def prepare() -> None:
 	raise ValueError("setup failed")
@@ -242,8 +243,8 @@ def test_operation() -> None:
 	with pytest.raises(ValueError, match="operation failed"):
 		prepare()
 		operation()
-''',
-			'''import pytest
+""",
+			"""import pytest
 
 def prepare() -> None:
 	raise ValueError("setup failed")
@@ -255,55 +256,55 @@ def test_operation() -> None:
 	prepare()
 	with pytest.raises(ValueError, match="operation failed"):
 		operation()
-''',
+""",
 			id="setup-is-outside-raises-context",
 		),
 		pytest.param(
 			"PLE1205",
-			'''import logging
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
 def log_message() -> None:
 	logger.error("%s", "first", "second")
-''',
-			'''import logging
+""",
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
 def log_message() -> None:
 	logger.error("%s", "first")
-''',
+""",
 			id="too-many-logging-arguments",
 		),
 		pytest.param(
 			"PLE1206",
-			'''import logging
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
 def log_message() -> None:
 	logger.error("%s %s", "first")
-''',
-			'''import logging
+""",
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
 def log_message() -> None:
 	logger.error("%s %s", "first", "second")
-''',
+""",
 			id="too-few-logging-arguments",
 		),
 		pytest.param(
 			"LOG004",
-			'''import logging
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
 def log_exception() -> None:
 	logger.exception("operation failed")
-''',
-			'''import logging
+""",
+			"""import logging
 
 logger = logging.getLogger(__name__)
 
@@ -312,83 +313,83 @@ def log_exception() -> None:
 		raise ValueError("operation failed")
 	except ValueError:
 		logger.exception("operation failed")
-''',
+""",
 			id="exception-log-needs-handler",
 		),
 		pytest.param(
 			"PGH004",
-			'''value = missing  # noqa
-''',
-			'''value = missing  # noqa: F821
-''',
+			"""value = missing  # noqa
+""",
+			"""value = missing  # noqa: F821
+""",
 			id="code-free-suppression",
 		),
 		pytest.param(
 			"ASYNC251",
-			'''import time
+			"""import time
 
 async def wait() -> None:
 	time.sleep(1)
-''',
-			'''import asyncio
+""",
+			"""import asyncio
 
 async def wait() -> None:
 	await asyncio.sleep(1)
-''',
+""",
 			id="blocking-call-in-async-function",
 		),
 		pytest.param(
 			"PLW0133",
-			'''def fail() -> None:
+			"""def fail() -> None:
 	ValueError("not raised")
-''',
-			'''def fail() -> None:
+""",
+			"""def fail() -> None:
 	raise ValueError("not raised")
-''',
+""",
 			id="unused-exception-expression",
 		),
 		pytest.param(
 			"PLW1510",
-			'''import subprocess
+			"""import subprocess
 
 def run() -> None:
 	subprocess.run(["program"])
-''',
-			'''import subprocess
+""",
+			"""import subprocess
 
 def run() -> None:
 	subprocess.run(["program"], check=False)
-''',
+""",
 			id="subprocess-error-policy",
 		),
 		pytest.param(
 			"DTZ005",
-			'''import datetime
+			"""import datetime
 
 def now() -> datetime.datetime:
 	return datetime.datetime.now()
-''',
-			'''import datetime
+""",
+			"""import datetime
 
 def now() -> datetime.datetime:
 	return datetime.datetime.now(datetime.UTC)
-''',
+""",
 			id="timezone-aware-current-time",
 		),
 		pytest.param(
 			"BLE001",
-			'''def fail() -> None:
+			"""def fail() -> None:
 	try:
 		raise ValueError("failure")
 	except Exception:
 		return
-''',
-			'''def fail() -> None:
+""",
+			"""def fail() -> None:
 	try:
 		raise ValueError("failure")
 	except ValueError:
 		pass
-''',
+""",
 			id="narrow-exception-catch",
 		),
 	],
@@ -404,7 +405,7 @@ def test_valid_parameterized_logs_and_logger_adapter_handler_are_accepted(
 ) -> None:
 	production = tmp_path.parent / f"valid-logging-{tmp_path.name}.py"
 	production.write_text(
-		'''import logging
+		"""import logging
 
 logger = logging.getLogger(__name__)
 adapter = logging.LoggerAdapter(logger, {})
@@ -415,7 +416,7 @@ def valid_logs() -> None:
 		raise ValueError("operation failed")
 	except ValueError:
 		adapter.exception("operation failed: %s", "value")
-''',
+""",
 		encoding="utf-8",
 	)
 
@@ -427,9 +428,7 @@ def valid_logs() -> None:
 
 def test_policy_reports_unused_part_of_noqa_list(tmp_path: Path) -> None:
 	production = tmp_path.parent / f"partial-noqa-{tmp_path.name}.py"
-	production.write_text(
-		"import json  # noqa: F401, F821\nvalue = missing\n", encoding="utf-8"
-	)
+	production.write_text("import json  # noqa: F401, F821\nvalue = missing\n", encoding="utf-8")
 
 	returncode, findings = _ruff_findings(production, select="F401,F821,RUF100")
 
@@ -534,7 +533,10 @@ def test_mypy_policy_rejects_hidden_any_generics_open_matches_and_bad_suppressio
 	site_packages = (
 		venv_root / "Lib" / "site-packages"
 		if os.name == "nt"
-		else venv_root / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+		else venv_root
+		/ "lib"
+		/ f"python{sys.version_info.major}.{sys.version_info.minor}"
+		/ "site-packages"
 	)
 	dependency = site_packages / "untyped_dependency"
 	dependency.mkdir(parents=True)
@@ -598,9 +600,7 @@ def test_mypy_policy_rejects_hidden_any_generics_open_matches_and_bad_suppressio
 		path.write_text(source, encoding="utf-8")
 		sources.append(path)
 
-	diagnostics = _mypy_diagnostics(
-		tmp_path, interpreter, *sources, platform="win32"
-	)
+	diagnostics = _mypy_diagnostics(tmp_path, interpreter, *sources, platform="win32")
 	codes = {code for _, code in diagnostics}
 	expected = {
 		"no-any-return",

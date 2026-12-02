@@ -10,6 +10,9 @@ from time import perf_counter
 
 from quality_gate.contracts import load_manifest
 
+SLOW_OPERATION_SECONDS = 2
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 
 
@@ -116,23 +119,31 @@ def _report_integration_timings(timings: dict[str, float]) -> None:
 		"call": max(calls.items(), key=lambda item: item[1]),
 		"teardown": max(teardown.items(), key=lambda item: item[1]),
 	}
-	print(
-		"integration timing evidence: "
-		+ "; ".join(
-			f"{phase}={name} ({duration:.3f}s)" for phase, (name, duration) in slowest.items()
+	sys.stdout.write(
+		str(
+			"integration timing evidence: "
+			+ "; ".join(
+				f"{phase}={name} ({duration:.3f}s)" for phase, (name, duration) in slowest.items()
+			)
 		)
+		+ "\n"
 	)
-	slow_operations = {name: value for name, value in timings.items() if value > 2}
+	slow_operations = {
+		name: value for name, value in timings.items() if value > SLOW_OPERATION_SECONDS
+	}
 	if not slow_operations:
 		return
-	print(
-		"slow integration operations: "
-		+ "; ".join(
-			f"{name}={duration:.3f}s owner=supplemental-test contract "
-			"classification=mutable test state or behavior under test "
-			"impact=slower focused verification next_action=keep the scope function-scoped"
-			for name, duration in slow_operations.items()
+	sys.stdout.write(
+		str(
+			"slow integration operations: "
+			+ "; ".join(
+				f"{name}={duration:.3f}s owner=supplemental-test contract "
+				"classification=mutable test state or behavior under test "
+				"impact=slower focused verification next_action=keep the scope function-scoped"
+				for name, duration in slow_operations.items()
+			)
 		)
+		+ "\n"
 	)
 
 

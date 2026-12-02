@@ -11,10 +11,8 @@ from types import SimpleNamespace
 
 import pytest
 from runner_operation_fixtures import (
-	isolate_runner_unit_tests_from_host_gate_slots as isolate_runner_unit_tests_from_host_gate_slots,
-)
-from runner_operation_fixtures import (
-	use_long_windows_staging_limit_for_gate_temp_workspace as use_long_windows_staging_limit_for_gate_temp_workspace,
+	isolate_runner_unit_tests_from_host_gate_slots,
+	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
 	FIXTURES,
@@ -23,6 +21,8 @@ from test_runner import (
 
 from quality_gate import runner
 from quality_gate.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+
+UNCHECKED_EXIT = 2
 
 
 def test_check_skips_local_admission_in_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -298,7 +298,7 @@ def test_component_runtime_failure_does_not_hide_other_components(
 
 	verdict = runner.check(root, profile=True)
 
-	assert verdict.exit_code == 2
+	assert verdict.exit_code == UNCHECKED_EXIT
 	assert "component runtime is unavailable" in capsys.readouterr().out
 	assert any(
 		result.check_id == "python.component_1.runtime" and result.status is runner.Status.UNCHECKED
@@ -308,3 +308,32 @@ def test_component_runtime_failure_does_not_hide_other_components(
 		result.check_id == "python.component_2.ruff" and result.status is runner.Status.PASSED
 		for result in verdict.results
 	)
+
+
+__all__ = [
+	"annotations",
+	"shutil",
+	"sys",
+	"time",
+	"nullcontext",
+	"Path",
+	"SimpleNamespace",
+	"pytest",
+	"isolate_runner_unit_tests_from_host_gate_slots",
+	"use_long_windows_staging_limit_for_gate_temp_workspace",
+	"FIXTURES",
+	"runner",
+	"ExternalTool",
+	"ReleaseFile",
+	"ReleaseManifest",
+	"test_check_skips_local_admission_in_ci",
+	"test_ruff_children_receive_a_bounded_worker_environment",
+	"test_ruff_worker_override_is_validated_and_applied_only_to_ruff",
+	"test_missing_external_tool_is_unchecked",
+	"test_format_uses_only_explicit_paths",
+	"test_policy_access_error_is_unchecked",
+	"test_workspace_failure_reports_only_the_unavailable_workspace",
+	"test_test_free_component_has_no_gate_test_result",
+	"test_missing_test_path_is_unchecked_without_hiding_other_checks",
+	"test_component_runtime_failure_does_not_hide_other_components",
+]

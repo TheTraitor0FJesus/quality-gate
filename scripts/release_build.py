@@ -12,10 +12,10 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 sys.path.insert(0, str(Path.cwd()))
-from quality_gate.contracts import load_manifest
+from quality_gate.contracts import Manifest, load_manifest
 from quality_gate.publication_artifacts import load_json_record
 from quality_gate.temp_workspace import temporary_workspace
 from scripts.release_metadata import ArtifactIdentity, load_release_timeout
@@ -56,17 +56,20 @@ def _stage(name: str) -> Iterator[None]:
 		yield
 		status = "completed"
 	finally:
-		print(
-			"release-timing: "
-			+ json.dumps(
-				{
-					"stage": name,
-					"elapsed_seconds": round(time.perf_counter() - started, 6),
-					"status": status,
-				}
-			),
-			flush=True,
+		sys.stdout.write(
+			str(
+				"release-timing: "
+				+ json.dumps(
+					{
+						"stage": name,
+						"elapsed_seconds": round(time.perf_counter() - started, 6),
+						"status": status,
+					}
+				)
+			)
+			+ "\n"
 		)
+		sys.stdout.flush()
 
 
 def _run_stage(
@@ -81,8 +84,7 @@ def _run_stage(
 		subprocess.run(command, check=True, timeout=timeout, stdout=stdout, env=env)
 
 
-def _run_release_build(*, pull_request: bool = False) -> None:
-
+def _original_candidate(pull_request: bool) -> tuple[dict[str, object], bytes]:
 	candidate: dict[str, object] = {}
 	candidate_bytes = b""
 	if not pull_request:
@@ -98,7 +100,11 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		):
 			raise SystemExit("release: original candidate transfer or source mismatch")
 
-	root = Path.cwd()
+	return candidate, candidate_bytes
+
+
+def _require_suite_contract(root: Path) -> Manifest:
+
 	with _stage("suite-contract"):
 		manifest = load_manifest(root)
 		if "python" not in manifest.repository.domains or not any(
@@ -108,6 +114,48 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			raise SystemExit(
 				"release: independent full pytest must cover the complete tests directory"
 			)
+	return manifest
+
+
+def _build_artifact(output: Path, subprocess_timeout: float) -> dict[str, object]:
+	with tempfile.TemporaryFile() as build_output:
+		_run_stage(
+			"artifact-build",
+			[
+				sys.executable,
+				"scripts/release_adapter.py",
+				"build",
+				"--source-sha",
+				os.environ["SOURCE_SHA"],
+				"--platform",
+				os.environ["RELEASE_PLATFORM"],
+				"--output",
+				str(output),
+			],
+			stdout=cast(BinaryIO, build_output),
+			timeout=subprocess_timeout,
+		)
+		build_output.seek(0)
+		identity = load_json_record(cast(BinaryIO, build_output))
+	return identity
+
+
+def _readiness_environment(cache: Path, version: object) -> dict[str, str]:
+	test_environment = os.environ.copy()
+	# Readiness uses the same isolated cache, without release-PR history metadata.
+	for variable in ("GITHUB_EVENT_PATH", "GITHUB_BASE_REF", "GITHUB_SHA"):
+		test_environment.pop(variable, None)
+	cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+	test_environment[cache_variable] = str(cache.parent)
+	test_environment["QUALITY_GATE_POLICY_ROOT"] = str(cache / "releases" / f"v{version}")
+	return test_environment
+
+
+def _run_release_build(*, pull_request: bool = False) -> None:
+
+	candidate, candidate_bytes = _original_candidate(pull_request)
+	root = Path.cwd()
+	manifest = _require_suite_contract(root)
 	subprocess_timeout = load_release_timeout(root, "subprocess_seconds")
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
@@ -148,25 +196,7 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		[sys.executable, "-m", "pip", "install", "--no-build-isolation", "--no-deps", "-e", "."],
 		timeout=subprocess_timeout,
 	)
-	with tempfile.TemporaryFile() as build_output:
-		_run_stage(
-			"artifact-build",
-			[
-				sys.executable,
-				"scripts/release_adapter.py",
-				"build",
-				"--source-sha",
-				os.environ["SOURCE_SHA"],
-				"--platform",
-				os.environ["RELEASE_PLATFORM"],
-				"--output",
-				str(output),
-			],
-			stdout=build_output,
-			timeout=subprocess_timeout,
-		)
-		build_output.seek(0)
-		identity = load_json_record(build_output)
+	identity = _build_artifact(output, subprocess_timeout)
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
 		artifact_identity = ArtifactIdentity.from_mapping(identity)
@@ -182,10 +212,10 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		"--source-sha",
 		os.environ["SOURCE_SHA"],
 		"--artifact",
-		identity["path"],
+		cast(str, identity["path"]),
 	]
 	if pull_request:
-		verify_command.extend(["--sha256", identity["sha256"]])
+		verify_command.extend(["--sha256", cast(str, identity["sha256"])])
 	_run_stage(
 		"artifact-verification",
 		verify_command,
@@ -202,7 +232,7 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			str(root),
 			"sync",
 			"--source",
-			identity["path"],
+			cast(str, identity["path"]),
 			"--version",
 			f"v{identity['version']}",
 			"--cache-dir",
@@ -251,15 +281,7 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		],
 		timeout=subprocess_timeout,
 	)
-	test_environment = os.environ.copy()
-	# Readiness uses the same isolated cache, without release-PR history metadata.
-	for variable in ("GITHUB_EVENT_PATH", "GITHUB_BASE_REF", "GITHUB_SHA"):
-		test_environment.pop(variable, None)
-	cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
-	test_environment[cache_variable] = str(cache.parent)
-	test_environment["QUALITY_GATE_POLICY_ROOT"] = str(
-		cache / "releases" / f"v{identity['version']}"
-	)
+	test_environment = _readiness_environment(cache, identity["version"])
 	_run_stage(
 		"pinned-policy-readiness",
 		[
@@ -278,7 +300,7 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
 	with _stage("package-finalization"):
-		package = Path(identity["path"])
+		package = Path(cast(str, identity["path"]))
 		published_package = output / package.name
 		if package.resolve() != published_package.resolve():
 			import shutil
@@ -301,10 +323,13 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 					"applicability": "applicable",
 					"artifact": {
 						"name": identity["name"],
-						"sha256": identity["sha256"],
+						"sha256": cast(str, identity["sha256"]),
 						"source_sha": identity["source_sha"],
 					},
-					"evidence": f"run/{os.environ['GITHUB_RUN_ID']}/attempt/{os.environ['GITHUB_RUN_ATTEMPT']}",
+					"evidence": (
+						f"run/{os.environ['GITHUB_RUN_ID']}/"
+						f"attempt/{os.environ['GITHUB_RUN_ATTEMPT']}"
+					),
 				},
 			)
 			return
@@ -320,7 +345,11 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			"attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
 			"candidate_sha256": hashlib.sha256(candidate_bytes).hexdigest(),
 			"deliverables": [
-				{"kind": "archive", "name": identity["name"], "sha256": identity["sha256"]}
+				{
+					"kind": "archive",
+					"name": identity["name"],
+					"sha256": cast(str, identity["sha256"]),
+				}
 			],
 		}
 		_write_json(output / "evidence.json", evidence)

@@ -77,9 +77,7 @@ def test_managed_ruff_reports_noqa_only_with_complete_file_evidence(
 	edit_cache: Path, tmp_path: Path
 ) -> None:
 	managed(tmp_path, edit_cache, setup=False)
-	(tmp_path / "src/selected.py").write_bytes(
-		b"import os  # noqa: F401, F821\n\nVALUE = 1\n"
-	)
+	(tmp_path / "src/selected.py").write_bytes(b"import os  # noqa: F401, F821\n\nVALUE = 1\n")
 	(tmp_path / "src/unselected.py").write_bytes(b"VALUE = 1  # noqa: F821\n")
 	manifest = load_manifest(tmp_path)
 	RuntimeManager(edit_cache).ensure(
@@ -112,6 +110,4 @@ def test_managed_ruff_reports_noqa_only_with_complete_file_evidence(
 	assert (code, complete["status"]) == (1, "failed"), complete
 	records = {item["path"]: item for item in complete["files"]}
 	assert records["src/selected.py"]["findings"] == []
-	assert {item["rule"] for item in records["src/unselected.py"]["findings"]} == {
-		"RUF100"
-	}
+	assert {item["rule"] for item in records["src/unselected.py"]["findings"]} == {"RUF100"}

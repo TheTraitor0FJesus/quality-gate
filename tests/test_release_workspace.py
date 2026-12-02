@@ -11,11 +11,15 @@ import quality_gate.release as release
 import quality_gate.release_audit as release_audit
 from quality_gate.release import WINDOWS_MAX_WORKSPACE_PATH_CHARS, ReleaseControllerError
 
+MAX_WINDOWS_WORKSPACE_CHARS = 180
+MAX_CACHE_KEY_CHARS = 11
+SHA256_HEX_CHARS = 64
+
 
 def test_windows_release_workspace_path_accepts_the_limit(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	assert WINDOWS_MAX_WORKSPACE_PATH_CHARS == 180
+	assert WINDOWS_MAX_WORKSPACE_PATH_CHARS == MAX_WINDOWS_WORKSPACE_CHARS
 	final_path = Path("C:\\" + "x" * (WINDOWS_MAX_WORKSPACE_PATH_CHARS - len("C:\\")))
 	monkeypatch.setattr(release, "_windows_final_path", lambda _: final_path)
 
@@ -57,7 +61,7 @@ def test_release_audit_cache_uses_a_short_external_directory(
 	):
 		assert cache_root.parent == cache_parent.resolve()
 		assert cache_root.name.startswith("qg-")
-		assert len(cache_root.name) <= 11
+		assert len(cache_root.name) <= MAX_CACHE_KEY_CHARS
 		assert environment[cache_key] == str(cache_root)
 		if os.name == "nt":
 			paths = release_audit._runtime_tool_paths(
@@ -75,7 +79,9 @@ def test_runtime_path_preflight_does_not_read_missing_dependency_input(tmp_path:
 	assert not (tmp_path / "pyproject.toml").exists()
 	paths = release_audit._runtime_tool_paths(tmp_path, tmp_path / "cache")
 	assert paths
-	assert all(len(path.parts[-3]) == 64 for path in paths if path.name == "python.exe")
+	assert all(
+		len(path.parts[-3]) == SHA256_HEX_CHARS for path in paths if path.name == "python.exe"
+	)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows runtime paths use the MAX_PATH budget")

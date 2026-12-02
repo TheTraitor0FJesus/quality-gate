@@ -239,5 +239,5 @@ def test_distribution_rejects_corrupted_coverage(tmp_path: Path) -> None:
 	platform = "windows" if os.name == "nt" else "linux"
 	_write_complete_release(tmp_path, platform, "5.1.0")
 	(tmp_path / "coverage-7.17.5-py3-none-any.whl").write_bytes(b"corrupted")
-	with pytest.raises(DistributionError, match="checksum mismatch.*coverage"):
+	with pytest.raises(DistributionError, match=r"checksum mismatch.*coverage"):
 		verify_release(tmp_path)

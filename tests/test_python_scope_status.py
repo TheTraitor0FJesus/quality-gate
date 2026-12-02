@@ -8,8 +8,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+
 # Importing this function registers the fixture for tests in this module.
-from test_native_gate_pytest import native_hook_root  # noqa: F401
+from test_native_gate_pytest import native_hook_root as native_hook_root
 from test_native_gate_queue import (
 	_GATE_TIMEOUT_SECONDS,
 	_load_native_bridge,
@@ -17,6 +18,8 @@ from test_native_gate_queue import (
 )
 
 from quality_gate.hooks import commit_gate_timeout_seconds
+
+UNCHECKED_EXIT = 2
 
 
 def test_scope_waiver_cannot_hide_another_file_and_exclusions_are_visible(
@@ -49,7 +52,7 @@ tests_reason = "Scope contract fixture."
 		(repository / "quality-gate.toml").write_text(prefix + text, encoding="utf-8")
 		subprocess.run(["git", "add", "--", "."], cwd=repository, check=True, capture_output=True)
 		manifest = bridge._staged_manifest(repository)
-		bridge.COMMIT_GATE_TIMEOUT_SECONDS = commit_gate_timeout_seconds(manifest)
+		bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = commit_gate_timeout_seconds(manifest)
 		result: subprocess.CompletedProcess[str] = bridge.run_released_command(
 			repository,
 			["--root", str(repository), "check", "--verbose"],
@@ -69,7 +72,7 @@ reviewed_on = "{today}"
 expires_on = "{today + timedelta(days=1)}"
 
 ''')
-	assert waived.returncode == 2, waived.stdout + waived.stderr
+	assert waived.returncode == UNCHECKED_EXIT, waived.stdout + waived.stderr
 	assert "repository.python_analysis_scope: failed" in waived.stdout
 	assert "unknown_two.py" in waived.stdout
 	assert "unknown_one.py" not in waived.stdout
@@ -80,7 +83,7 @@ paths = ["unknown_*.py"]
 reason = "Generated acceptance fixture."
 
 """)
-	assert excluded.returncode == 2, excluded.stdout + excluded.stderr
+	assert excluded.returncode == UNCHECKED_EXIT, excluded.stdout + excluded.stderr
 	assert "repository.python_analysis_scope: passed" in excluded.stdout
 	assert "repository.python_analysis_exclusions: not_applicable" in excluded.stdout
 	assert "Generated acceptance fixture." in excluded.stdout
@@ -97,6 +100,6 @@ paths = ["unknown_one.py"]
 reason = "A conflicting acceptance fixture."
 
 """)
-	assert conflicting.returncode == 2, conflicting.stdout + conflicting.stderr
+	assert conflicting.returncode == UNCHECKED_EXIT, conflicting.stdout + conflicting.stderr
 	assert "repository.python_analysis_scope: failed" in conflicting.stdout
 	assert "unknown_one.py: ambiguous_exclusion" in conflicting.stdout

@@ -1,6 +1,7 @@
 """Existing PRs survive stale generated pins without losing user work."""
 
 import base64
+from collections.abc import Callable, Mapping
 from typing import cast
 
 import pytest
@@ -23,7 +24,9 @@ WORKFLOW = (
 
 
 @pytest.mark.parametrize("historic", ["unsupported-trigger", "missing-template"])
-def test_rollout_accepts_repaired_historical_snapshot(monkeypatch, historic: str) -> None:
+def test_rollout_accepts_repaired_historical_snapshot(
+	monkeypatch: pytest.MonkeyPatch, historic: str
+) -> None:
 	files = {
 		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
 		".github/workflows/quality.yml": WORKFLOW,
@@ -100,13 +103,15 @@ def test_rollout_accepts_repaired_historical_snapshot(monkeypatch, historic: str
 	assert _consumer_updates(client, result, target, PROVIDER, "5.0.1", NEXT_PROVIDER_SHA) == {}
 
 
-def test_rollout_merges_binary_content_and_mode_independently(monkeypatch):
+def test_rollout_merges_binary_content_and_mode_independently(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
 	client = FakeGitHub({})
 	old_sha, new_sha = "a" * 40, "b" * 40
 	binary = {old_sha: b"\x00\xffold", new_sha: b"\x00\xffnew"}
 	reads = []
 
-	def get(path):
+	def get(path: str) -> object:
 		reads.append(path)
 		return {
 			"encoding": "base64",
@@ -127,11 +132,13 @@ def test_rollout_merges_binary_content_and_mode_independently(monkeypatch):
 
 @pytest.mark.parametrize("snapshot", ["main", "rollout"])
 @pytest.mark.parametrize("defect", ["unsupported-trigger", "missing-template"])
-def test_rollout_rejects_incompatible_current_snapshot(monkeypatch, snapshot, defect):
+def test_rollout_rejects_incompatible_current_snapshot(
+	monkeypatch: pytest.MonkeyPatch, snapshot: str, defect: str
+) -> None:
 	client, branch, _ = _fixture(monkeypatch)
 	changed = "main" if snapshot == "main" else branch
 	updates = {}
-	entries = []
+	entries: list[dict[str, object]] = []
 	if defect == "missing-template":
 		entries.append({"path": TEMPLATE, "mode": "100644", "type": "blob", "sha": None})
 	else:
@@ -146,14 +153,14 @@ def test_rollout_rejects_incompatible_current_snapshot(monkeypatch, snapshot, de
 	refs = dict(client.refs)
 	client.mutations.clear()
 	with pytest.raises(
-		RolloutError, match="configured workflow file is missing|block-style pull_request"
+		RolloutError, match=r"configured workflow file is missing|block-style pull_request"
 	):
 		consumer_rollout._run_target(target.owner, target, "5.0.1", NEXT_PROVIDER_SHA, PROVIDER)
 	assert client.refs == refs
 	assert not client.mutations
 
 
-def test_rollout_propagates_historical_transport_failure(monkeypatch):
+def test_rollout_propagates_historical_transport_failure(monkeypatch: pytest.MonkeyPatch) -> None:
 	client, _, _ = _fixture(monkeypatch)
 	ancestor_tree = client.trees[client.commits[client.refs["main"]]]
 	old_workflow = ancestor_tree[TEMPLATE]
@@ -162,7 +169,7 @@ def test_rollout_propagates_historical_transport_failure(monkeypatch):
 	)
 	original_get = client.get
 
-	def get(path):
+	def get(path: str) -> object:
 		if path == f"/git/blobs/{old_workflow}":
 			raise PublicationError("historical blob unavailable")
 		return original_get(path)
@@ -178,7 +185,7 @@ def test_rollout_propagates_historical_transport_failure(monkeypatch):
 	assert not client.mutations
 
 
-def _fixture(monkeypatch):
+def _fixture(monkeypatch: pytest.MonkeyPatch) -> tuple[FakeGitHub, str, Callable[..., str]]:
 	client = FakeGitHub(
 		{
 			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
@@ -189,7 +196,7 @@ def _fixture(monkeypatch):
 	)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (TEMPLATE,))
 
-	def rollout(sha=PROVIDER_SHA):
+	def rollout(sha: str = PROVIDER_SHA) -> str:
 		return _update_rollout(
 			client,
 			target.owner,
@@ -204,7 +211,7 @@ def _fixture(monkeypatch):
 	branch = cast(str, client.pull_requests[0]["head"])
 	original_get = client.get
 
-	def get(path):
+	def get(path: str) -> object:
 		if path.startswith("/compare/"):
 			return {"behind_by": 1, "merge_base_commit": {"sha": ancestor}}
 		return original_get(path)
@@ -213,7 +220,9 @@ def _fixture(monkeypatch):
 	return client, branch, rollout
 
 
-def test_rollout_merges_conflicting_generated_template_and_user_edits(monkeypatch):
+def test_rollout_merges_conflicting_generated_template_and_user_edits(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
 	client, branch, rollout = _fixture(monkeypatch)
 	client.refs["main"] = _commit_updates(
 		client,
@@ -263,7 +272,9 @@ def test_rollout_merges_conflicting_generated_template_and_user_edits(monkeypatc
 	assert not client.mutations
 
 
-def test_rollout_preserves_branch_on_conflicting_user_edits(monkeypatch):
+def test_rollout_preserves_branch_on_conflicting_user_edits(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
 	client, branch, rollout = _fixture(monkeypatch)
 	client.refs["main"] = _commit_updates(
 		client, client.refs["main"], {"README.md": "Main edit\n"}, "5.0.1"
@@ -273,13 +284,15 @@ def test_rollout_preserves_branch_on_conflicting_user_edits(monkeypatch):
 	)
 	refs = dict(client.refs)
 	client.mutations.clear()
-	with pytest.raises(RolloutError, match="README.md.*branch preserved"):
+	with pytest.raises(RolloutError, match=r"README.md.*branch preserved"):
 		rollout()
 	assert client.refs == refs
 	assert not client.mutations
 
 
-def test_rollout_preserves_unrelated_deletion_and_file_metadata(monkeypatch):
+def test_rollout_preserves_unrelated_deletion_and_file_metadata(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
 	client, branch, rollout = _fixture(monkeypatch)
 	client.refs["main"] = _commit_updates(
 		client,
@@ -293,9 +306,11 @@ def test_rollout_preserves_unrelated_deletion_and_file_metadata(monkeypatch):
 	)
 	original_get = client.get
 
-	def get(path):
+	def get(path: str) -> object:
 		response = original_get(path)
 		if path.startswith("/git/trees/"):
+			assert isinstance(response, dict)
+			assert isinstance(response["tree"], list)
 			for entry in response["tree"]:
 				if entry["path"] == "script.sh":
 					entry["mode"] = "100755"
@@ -307,11 +322,14 @@ def test_rollout_preserves_unrelated_deletion_and_file_metadata(monkeypatch):
 	assert "README.md" not in _branch_contents(client)
 	assert _branch_contents(client)["script.sh"] == "#!/bin/sh\n"
 	entries = next(payload["tree"] for _, path, payload in client.mutations if path == "/git/trees")
+	assert isinstance(entries, list)
 	assert next(entry for entry in entries if entry["path"] == "script.sh")["mode"] == "100755"
 
 
 @pytest.mark.parametrize("moving", ["main", "rollout"])
-def test_rollout_rejects_branch_movement_before_publication(monkeypatch, moving):
+def test_rollout_rejects_branch_movement_before_publication(
+	monkeypatch: pytest.MonkeyPatch, moving: str
+) -> None:
 	client, branch, rollout = _fixture(monkeypatch)
 	client.refs["main"] = _commit_updates(
 		client, client.refs["main"], {"README.md": "New main\n"}, "5.0.1"
@@ -319,7 +337,7 @@ def test_rollout_rejects_branch_movement_before_publication(monkeypatch, moving)
 	chosen = "main" if moving == "main" else branch
 	original_post = client.post
 
-	def post(path, payload):
+	def post(path: str, payload: Mapping[str, object]) -> dict[str, object]:
 		response = original_post(path, payload)
 		if path == "/git/commits":
 			client.refs[chosen] = "f" * 40

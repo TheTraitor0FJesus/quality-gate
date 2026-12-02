@@ -6,6 +6,9 @@ import re
 import tomllib
 from pathlib import Path
 
+EXPECTED_UPDATE_RULES = 2
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "quality.yml"
 DEPENDABOT = REPOSITORY / ".github" / "dependabot.yml"
@@ -195,7 +198,7 @@ def test_dependabot_groups_monthly_version_updates_separately_from_security() ->
 		assert "update-types: [minor, patch]" in entry
 		assert "major-updates:" in entry
 		assert "update-types: [major]" in entry
-		assert entry.count("applies-to: version-updates") == 2
+		assert entry.count("applies-to: version-updates") == EXPECTED_UPDATE_RULES
 	assert "ignore:" not in dependabot
 	assert "applies-to: security-updates" not in dependabot
 	assert "auto-merge" not in dependabot.casefold()

@@ -8,6 +8,10 @@ from pathlib import Path
 from edit_check_support78 import edit_cache as edit_cache
 from edit_check_support78 import invoke, request
 
+CHANGED_FILE_INDEX = 2
+STALE_FILE_INDEX = 3
+EXPECTED_REUSED_FILES = 9
+
 
 def test_read_only_validation_reuses_unchanged_file_results_and_keeps_other_failure(
 	tmp_path: Path, edit_cache: Path
@@ -15,9 +19,9 @@ def test_read_only_validation_reuses_unchanged_file_results_and_keeps_other_fail
 	paths = [f"file_{index}.py" for index in range(10)]
 	for index, relative in enumerate(paths):
 		content = b"value = 1\n"
-		if index == 2:
+		if index == CHANGED_FILE_INDEX:
 			content = b"value = missing_two\n"
-		elif index == 3:
+		elif index == STALE_FILE_INDEX:
 			content = b"value = missing_three\n"
 		(tmp_path / relative).write_bytes(content)
 	payload = request(tmp_path, edit_cache, *paths)
@@ -38,7 +42,7 @@ def test_read_only_validation_reuses_unchanged_file_results_and_keeps_other_fail
 	second_exit, second = invoke(payload)
 
 	assert second_exit == 1, second
-	assert sum(file["evidence"] == "reused" for file in second["files"]) == 9
+	assert sum(file["evidence"] == "reused" for file in second["files"]) == EXPECTED_REUSED_FILES
 	assert second["files"][2]["evidence"] == "executed"
 	assert second["files"][2]["status"] == "passed"
 	assert {finding["rule"] for finding in second["files"][3]["findings"]} == {"F821"}

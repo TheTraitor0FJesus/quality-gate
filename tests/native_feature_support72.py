@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from ctypes import CDLL
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -146,7 +147,7 @@ def _assert_persistent_mypy_run(
 	return str(rows[0]["namespace_id"])
 
 
-def _open_file_without_shared_reads(path: Path) -> tuple[object, object]:
+def _open_file_without_shared_reads(path: Path) -> tuple[CDLL, object]:
 	"""Hold a Windows source handle that prevents Ruff from reopening the file."""
 	import ctypes
 	from ctypes import wintypes
@@ -177,7 +178,7 @@ def _open_file_without_shared_reads(path: Path) -> tuple[object, object]:
 	return kernel32, handle
 
 
-def _close_file_handle(kernel32: object, handle: object) -> None:
+def _close_file_handle(kernel32: CDLL, handle: object) -> None:
 	import ctypes
 
 	close_handle = kernel32.CloseHandle
@@ -285,7 +286,8 @@ def _prepared_with_fixture_dependencies(
 ) -> PreparedEnvironment:
 	"""Add content hashes for isolated fixture dependencies to the prepared runtime."""
 	runtime_identity = prepared.runtime_identities[0]
-	dependency_inputs = tuple(
+	assert runtime_identity is not None
+	dependency_inputs: tuple[dict[str, object], ...] = tuple(
 		{
 			"path": path.replace("\\", "/"),
 			"sha256": hashlib.sha256(contents.encode("utf-8")).hexdigest(),

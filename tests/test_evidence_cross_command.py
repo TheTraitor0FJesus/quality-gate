@@ -3,20 +3,34 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TypedDict, Unpack
 
 import pytest
 from edit_check_support78 import edit_cache as edit_cache
 from edit_check_support78 import invoke, managed, request
 
 from quality_gate import runner, runner_ruff
-from quality_gate.contracts import Status
+from quality_gate.contracts import CheckResult, Status
 from quality_gate.distribution import PolicyCache, verify_release
 from quality_gate.edit_policy import ruff_artifact, tool_path
 from quality_gate.launcher import prepare
 from quality_gate.operation import GateOperation
 from quality_gate.reporting import render
+
+
+class _ProcessOptions(TypedDict, total=False):
+	root: Path
+	environment: dict[str, str]
+	timeout_seconds: float | None
+	payload: bytes | None
+	limit: int
+	truncate: bool
+	check_execution: bool
+
+
+EXPECTED_RUFF_LAUNCHES = 4
 
 
 def _use_native_ruff(edit_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,6 +46,28 @@ def _use_native_ruff(edit_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 			[str(native)] if name == "ruff" else ordinary_tool(prepared, python, name)
 		),
 	)
+
+
+def _record_boundary(
+	boundary: str,
+	commands: list[list[str]],
+) -> Callable[..., tuple[int, bytes, bytes]]:
+	real_run = GateOperation.run_process
+
+	def run(
+		self: GateOperation, command: list[str], **options: Unpack[_ProcessOptions]
+	) -> tuple[int, bytes, bytes]:
+		commands.append(command)
+		if boundary == "format-exit" and "format" in command and "--output-format" in command:
+			return 2, b"[]", b"formatter did not complete"
+		if "--show-files" in command or "--output-format" in command:
+			if (boundary == "discovery" and "--show-files" in command) or (
+				boundary == "report" and "--extend-ignore" in command
+			):
+				options["limit"] = 16
+		return real_run(self, command, **options)
+
+	return run
 
 
 @pytest.mark.parametrize(
@@ -70,20 +106,8 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	monkeypatch.setattr(
 		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
 	)
-	real_run = GateOperation.run_process
 	commands: list[list[str]] = []
-
-	def run(self: GateOperation, command: list[str], **options: Any) -> tuple[int, bytes, bytes]:
-		commands.append(command)
-		if boundary == "format-exit" and "format" in command and "--output-format" in command:
-			return 2, b"[]", b"formatter did not complete"
-		if "--show-files" in command or "--output-format" in command:
-			if (boundary == "discovery" and "--show-files" in command) or (
-				boundary == "report" and "--extend-ignore" in command
-			):
-				options["limit"] = 16
-		return real_run(self, command, **options)
-
+	run = _record_boundary(boundary, commands)
 	monkeypatch.setattr(GateOperation, "run_process", run)
 	results = {result.check_id: result for result in runner.check(tmp_path).results}
 	lint = results["python.component_1.ruff"]
@@ -117,41 +141,31 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	)
 
 
-@pytest.mark.parametrize("unformatted", [False, True])
-def test_edit_evidence_is_reused_by_staged_gate(
-	tmp_path: Path, edit_cache: Path, monkeypatch: pytest.MonkeyPatch, unformatted: bool
+def _assert_reused_format(
+	reused_format: CheckResult,
+	profile: str,
+	unformatted: bool,
 ) -> None:
-	for flag in ("CI", "GITHUB_ACTIONS", "QUALITY_GATE_ADMISSION_CI"):
-		monkeypatch.delenv(flag, raising=False)
-	managed(tmp_path, edit_cache)
-	manifest = tmp_path / "quality-gate.toml"
-	manifest.write_bytes(manifest.read_bytes().replace(b"\r\n", b"\n"))
-	paths = [f"src/file_{index}.py" for index in range(10)]
-	for index, path in enumerate(paths):
-		(tmp_path / path).write_bytes(b"value = missing\n" if index in {1, 2} else b"value = 1\n")
-	if unformatted:
-		(tmp_path / paths[9]).write_bytes(b"value=1\n")
-	(tmp_path / "src/example.py").unlink()
-	for args in (("init",), ("add", ".")):
-		subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-	payload = request(tmp_path, edit_cache, *paths)
-	payload["phase"] = "validate"
-	payload["deadline_unix_ms"] += 20_000
-	exit_code, first = invoke(payload)
-	assert exit_code == 1, first
-	(tmp_path / paths[1]).write_bytes(b"value = 2\n")
-	subprocess.run(["git", "add", paths[1]], cwd=tmp_path, check=True, capture_output=True)
-	cache_home = tmp_path.parent / f"{tmp_path.name}-user-cache"
-	monkeypatch.setenv("LOCALAPPDATA", str(cache_home))
-	monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
-	original_prepare = prepare
-	monkeypatch.setattr(
-		runner,
-		"prepare",
-		lambda root, **kwargs: original_prepare(root, cache_dir=edit_cache, **kwargs),
+	assert "10 per-file results reused, 0 executed" in reused_format.summary
+	assert reused_format.status is (Status.FAILED if unformatted else Status.PASSED)
+	assert "evidence validation" in reused_format.summary
+	assert "original producer operation duration" in reused_format.summary
+	assert reused_format.telemetry is not None
+	assert reused_format.telemetry.disposition == "reused"
+	assert reused_format.telemetry.lookup_ms is None
+	assert reused_format.telemetry.validation_ms is not None
+	assert reused_format.telemetry.original_elapsed_ms is not None
+	assert reused_format.telemetry.original_operation_id is not None
+	assert "reused" in reused_format.telemetry.reason
+	format_line = next(
+		line for line in profile.splitlines() if "python.component_1.format: elapsed_ms=" in line
 	)
-	_use_native_ruff(edit_cache, monkeypatch)
-	verdict = runner.check(tmp_path)
+	assert "disposition=reused" in format_line
+	assert f"outcome={reused_format.status.value}" in format_line
+	assert "original_elapsed_ms=" in format_line and "original_operation=" in format_line
+
+
+def _assert_executed_evidence(verdict: runner.Verdict, paths: list[str]) -> None:
 	ruff = next(item for item in verdict.results if item.check_id == "python.component_1.ruff")
 	assert ruff.status == Status.FAILED, ruff
 	assert "9 per-file results reused, 1 executed" in ruff.summary, ruff.findings
@@ -170,30 +184,73 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	assert format_check.telemetry.original_operation_id is not None
 	assert any(item.path == paths[2] for item in ruff.findings)
 
+
+def _stage_evidence_files(tmp_path: Path, edit_cache: Path, unformatted: bool) -> list[str]:
+	managed(tmp_path, edit_cache)
+	manifest = tmp_path / "quality-gate.toml"
+	manifest.write_bytes(manifest.read_bytes().replace(b"\r\n", b"\n"))
+	paths = [f"src/file_{index}.py" for index in range(10)]
+	for index, path in enumerate(paths):
+		(tmp_path / path).write_bytes(b"value = missing\n" if index in {1, 2} else b"value = 1\n")
+	if unformatted:
+		(tmp_path / paths[9]).write_bytes(b"value=1\n")
+	(tmp_path / "src/example.py").unlink()
+	for args in (("init",), ("add", ".")):
+		subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+	return paths
+
+
+def _assert_membership_invalidation(tmp_path: Path, paths: list[str]) -> None:
+	# Newly staged members execute; deleted members leave the checked scope.
+	new_path = "src/added.py"
+	(tmp_path / new_path).write_bytes(b"value = 4\n")
+	subprocess.run(["git", "add", new_path], cwd=tmp_path, check=True, capture_output=True)
+	added = runner.check(tmp_path)
+	ruff = next(item for item in added.results if item.check_id == "python.component_1.ruff")
+	assert ruff.status == Status.FAILED, ruff
+	assert "8 per-file results reused, 3 executed" in ruff.summary
+	(tmp_path / paths[1]).unlink()
+	subprocess.run(["git", "add", "-u", paths[1]], cwd=tmp_path, check=True, capture_output=True)
+	deleted = runner.check(tmp_path)
+	ruff = next(item for item in deleted.results if item.check_id == "python.component_1.ruff")
+	assert ruff.status == Status.FAILED, ruff
+	assert "8 per-file results reused, 2 executed" in ruff.summary
+	assert any(item.path == paths[2] for item in ruff.findings)
+
+
+@pytest.mark.parametrize("unformatted", [False, True])
+def test_edit_evidence_is_reused_by_staged_gate(
+	tmp_path: Path, edit_cache: Path, monkeypatch: pytest.MonkeyPatch, unformatted: bool
+) -> None:
+	for flag in ("CI", "GITHUB_ACTIONS", "QUALITY_GATE_ADMISSION_CI"):
+		monkeypatch.delenv(flag, raising=False)
+	paths = _stage_evidence_files(tmp_path, edit_cache, unformatted)
+	payload = request(tmp_path, edit_cache, *paths)
+	payload["phase"] = "validate"
+	payload["deadline_unix_ms"] += 20_000
+	exit_code, first = invoke(payload)
+	assert exit_code == 1, first
+	(tmp_path / paths[1]).write_bytes(b"value = 2\n")
+	subprocess.run(["git", "add", paths[1]], cwd=tmp_path, check=True, capture_output=True)
+	cache_home = tmp_path.parent / f"{tmp_path.name}-user-cache"
+	monkeypatch.setenv("LOCALAPPDATA", str(cache_home))
+	monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
+	original_prepare = prepare
+	monkeypatch.setattr(
+		runner,
+		"prepare",
+		lambda root, **kwargs: original_prepare(root, cache_dir=edit_cache, **kwargs),
+	)
+	_use_native_ruff(edit_cache, monkeypatch)
+	verdict = runner.check(tmp_path)
+	_assert_executed_evidence(verdict, paths)
+
 	# A completely reused format result reports lookup cost without claiming a process ran.
 	unchanged = runner.check(tmp_path)
 	reused_format = next(
 		item for item in unchanged.results if item.check_id == "python.component_1.format"
 	)
-	assert "10 per-file results reused, 0 executed" in reused_format.summary
-	assert reused_format.status is (Status.FAILED if unformatted else Status.PASSED)
-	assert "evidence validation" in reused_format.summary
-	assert "original producer operation duration" in reused_format.summary
-	assert reused_format.telemetry is not None
-	assert reused_format.telemetry.disposition == "reused"
-	assert reused_format.telemetry.lookup_ms is None
-	assert reused_format.telemetry.validation_ms is not None
-	assert reused_format.telemetry.original_elapsed_ms is not None
-	assert reused_format.telemetry.original_operation_id is not None
-	assert "reused" in reused_format.telemetry.reason
-	format_line = next(
-		line
-		for line in render(unchanged, profile=True).splitlines()
-		if "python.component_1.format: elapsed_ms=" in line
-	)
-	assert "disposition=reused" in format_line
-	assert f"outcome={reused_format.status.value}" in format_line
-	assert "original_elapsed_ms=" in format_line and "original_operation=" in format_line
+	_assert_reused_format(reused_format, render(unchanged, profile=True), unformatted)
 
 	# The staged bytes stay unchanged while the raw working-tree bytes diverge.
 	(tmp_path / paths[0]).write_bytes(b"value = 3\n")
@@ -216,22 +273,7 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	assert "8 per-file results reused, 2 executed" in ruff.summary
 	assert any(item.path == paths[2] for item in ruff.findings)
 
-
-	# Newly staged members execute; deleted members leave the checked scope.
-	new_path = "src/added.py"
-	(tmp_path / new_path).write_bytes(b"value = 4\n")
-	subprocess.run(["git", "add", new_path], cwd=tmp_path, check=True, capture_output=True)
-	added = runner.check(tmp_path)
-	ruff = next(item for item in added.results if item.check_id == "python.component_1.ruff")
-	assert ruff.status == Status.FAILED, ruff
-	assert "8 per-file results reused, 3 executed" in ruff.summary
-	(tmp_path / paths[1]).unlink()
-	subprocess.run(["git", "add", "-u", paths[1]], cwd=tmp_path, check=True, capture_output=True)
-	deleted = runner.check(tmp_path)
-	ruff = next(item for item in deleted.results if item.check_id == "python.component_1.ruff")
-	assert ruff.status == Status.FAILED, ruff
-	assert "8 per-file results reused, 2 executed" in ruff.summary
-	assert any(item.path == paths[2] for item in ruff.findings)
+	_assert_membership_invalidation(tmp_path, paths)
 
 	# Git normalizes the staged bytes while edit-check observes the raw CRLF file.
 	(tmp_path / ".gitattributes").write_text("src/file_0.py text eol=lf\n", encoding="utf-8")
@@ -271,13 +313,15 @@ def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
 	real_run = GateOperation.run_process
 	commands: list[list[str]] = []
 
-	def record(self: GateOperation, command: list[str], **options: Any) -> tuple[int, bytes, bytes]:
+	def record(
+		self: GateOperation, command: list[str], **options: Unpack[_ProcessOptions]
+	) -> tuple[int, bytes, bytes]:
 		commands.append(command)
 		return real_run(self, command, **options)
 
 	monkeypatch.setattr(GateOperation, "run_process", record)
 
-	def check() -> Any:
+	def check() -> CheckResult:
 		return next(
 			result
 			for result in runner.check(tmp_path).results
@@ -289,18 +333,26 @@ def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
 
 	def assert_ruff_launches() -> None:
 		launched = ruff_launches()
-		assert len(launched) == 4, launched
-		assert sum("check" in command and "--show-files" in command for command in launched) == 1, launched
-		assert sum(
-			"check" in command
-			and "--select" in command
-			and command[command.index("--select") + 1] == "I"
-			for command in launched
-		) == 1, launched
-		assert sum(
-			"check" in command and "--show-files" not in command and "--select" not in command
-			for command in launched
-		) == 1, launched
+		assert len(launched) == EXPECTED_RUFF_LAUNCHES, launched
+		assert sum("check" in command and "--show-files" in command for command in launched) == 1, (
+			launched
+		)
+		assert (
+			sum(
+				"check" in command
+				and "--select" in command
+				and command[command.index("--select") + 1] == "I"
+				for command in launched
+			)
+			== 1
+		), launched
+		assert (
+			sum(
+				"check" in command and "--show-files" not in command and "--select" not in command
+				for command in launched
+			)
+			== 1
+		), launched
 		assert sum("format" in command for command in launched) == 1, launched
 
 	ruff = check()
@@ -315,5 +367,7 @@ def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
 	subprocess.run(["git", "add", "src/example.py"], cwd=tmp_path, check=True, capture_output=True)
 	ruff = check()
 	assert ruff.status is Status.PASSED, ruff
-	assert not any("RUF100" in finding.message or "F821" in finding.message for finding in ruff.findings)
+	assert not any(
+		"RUF100" in finding.message or "F821" in finding.message for finding in ruff.findings
+	)
 	assert_ruff_launches()

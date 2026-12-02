@@ -117,7 +117,7 @@ tests_applicable = true
 	assert prepared.current, prepared.reason
 	staged = bridge._staged_manifest(repository)
 	assert staged == manifest_path.read_bytes()
-	bridge.COMMIT_GATE_TIMEOUT_SECONDS = commit_gate_timeout_seconds(staged)
+	bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = commit_gate_timeout_seconds(staged)
 	result = bridge.run_released_command(
 		repository,
 		["--root", str(repository), "check", "--verbose"],

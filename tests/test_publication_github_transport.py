@@ -137,7 +137,7 @@ def test_github_http_errors_remain_fail_closed_for_commit_endpoints(
 def test_tag_creation_403_explains_fail_closed_manual_recovery() -> None:
 	class DeniedCommand:
 		def __call__(
-			self, _arguments: Sequence[str], *, content: bytes | None = None, limit: int
+			self, arguments: Sequence[str], *, content: bytes | None = None, limit: int
 		) -> bytes:
 			raise PublicationError(
 				"gh api POST repos/o/r/git/refs: command failed (exit 1, HTTP 403)"
