@@ -112,7 +112,7 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 	def set_information(_handle: int, kind: int, _data: object, _size: int) -> bool:
 		calls.append(kind)
 		if kind == FILE_DISPOSITION_INFO_EX:  # FileDispositionInfoEx
-			workspace_windows.ctypes.set_last_error(error_code)
+			workspace_windows.ctypes.set_last_error(error_code)  # type: ignore[attr-defined, unused-ignore]
 			return False
 		return True
 
@@ -123,7 +123,7 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 	else:
 		with pytest.raises(OSError, match=rf"\[WinError {error_code}\]") as observed:
 			workspace_windows._mark_windows_handle_for_deletion(1, kernel)
-		assert observed.value.winerror == error_code
+		assert observed.value.winerror == error_code  # type: ignore[attr-defined, unused-ignore]
 		assert calls == [21]
 
 

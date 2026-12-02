@@ -379,7 +379,7 @@ def process_alive(pid: int) -> bool:
 		import ctypes
 		from ctypes import wintypes
 
-		kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+		kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 		kernel.OpenProcess.restype = wintypes.HANDLE
 		kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 		kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]

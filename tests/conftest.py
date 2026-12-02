@@ -40,7 +40,13 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.fixture
 def native_cache_temp_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
 	"""Allocate a short, unique cache root inside pytest's managed session."""
-	root = tmp_path_factory.mktemp("n")
+	index = 0
+	while True:
+		try:
+			root = tmp_path_factory.mktemp(str(index), numbered=False)
+			break
+		except FileExistsError:
+			index += 1
 	if os.name != "nt" or str(root).startswith("\\\\?\\"):
 		return root
 	# Keep the physical directory in basetemp while allowing native tools long paths.

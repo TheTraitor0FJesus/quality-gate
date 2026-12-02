@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -52,8 +53,9 @@ def short_native_cache_root(
 	"""Keep subprocess caches short and inside the fixture-owned temporary root."""
 	session_root = cache_temp_root
 	test_path = tmp_path.as_posix()
-	token = hashlib.sha256(f"{test_path}:{label}".encode()).hexdigest()[:8]
-	return session_root / f"nc-{token}"
+	digest = hashlib.sha256(f"{test_path}:{label}".encode()).digest()[:4]
+	token = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+	return session_root / token
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +154,7 @@ def _open_file_without_shared_reads(path: Path) -> tuple[CDLL, object]:
 	import ctypes
 	from ctypes import wintypes
 
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 	create_file = kernel32.CreateFileW
 	create_file.argtypes = [
 		wintypes.LPCWSTR,
@@ -174,7 +176,7 @@ def _open_file_without_shared_reads(path: Path) -> tuple[CDLL, object]:
 		None,
 	)
 	if handle == ctypes.c_void_p(-1).value or handle is None:
-		raise ctypes.WinError(ctypes.get_last_error())
+		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
 	return kernel32, handle
 
 
@@ -185,7 +187,7 @@ def _close_file_handle(kernel32: CDLL, handle: object) -> None:
 	close_handle.argtypes = [ctypes.c_void_p]
 	close_handle.restype = ctypes.c_int
 	if not close_handle(handle):
-		raise ctypes.WinError(ctypes.get_last_error())
+		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
 
 
 def _native_tool_command_templates(

@@ -379,7 +379,7 @@ def _default_policy_namespace(
 		"from support import VALUE\n\ndef add(value: int) -> int:\n\treturn value + VALUE\n"
 	)
 	integer_dependency = {"support.py": "VALUE = 1\n", "support.pyi": "VALUE: int\n"}
-	assert not _execute_measured_snapshot(
+	findings = _execute_measured_snapshot(
 		tmp_path,
 		base_prepared,
 		recorder,
@@ -389,6 +389,7 @@ def _default_policy_namespace(
 		integer_dependency,
 		package_init=False,
 	)
+	assert not findings, findings
 	return next(
 		str(row["namespace_id"])
 		for row in recorder.observed
