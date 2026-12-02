@@ -104,12 +104,13 @@ stub_roots = ["stubs"]
 	).stdout
 
 	def check() -> subprocess.CompletedProcess[str]:
-		return bridge.run_released_command(
+		result: subprocess.CompletedProcess[str] = bridge.run_released_command(
 			repository,
 			["--root", str(repository), "check", "--verbose"],
 			manifest=staged,
 			capture_output=True,
 		)
+		return result
 
 	negative = check()
 	assert negative.returncode == 1, negative.stdout + negative.stderr

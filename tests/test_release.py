@@ -7,6 +7,7 @@ import sys
 import time
 from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -85,7 +86,7 @@ def test_provider_release_path_preflight_stops_before_release_test_actions(
 	release_action = tmp_path / "release-action-ran"
 
 	with pytest.raises(pytest.UsageError, match="before test execution"):
-		conftest._preflight_release_test_paths(session)
+		conftest._preflight_release_test_paths(cast(pytest.Session, session))
 		release_action.touch()
 
 	assert not release_action.exists()
@@ -117,7 +118,7 @@ def test_provider_release_candidate_preflight_reuses_the_allocated_path(
 	session = SimpleNamespace(items=(item,), config=SimpleNamespace(_tmp_path_factory=factory))
 	monkeypatch.setattr(conftest, "_default_release_workspace", lambda: None)
 
-	conftest._preflight_release_test_paths(session)
+	conftest._preflight_release_test_paths(cast(pytest.Session, session))
 
 	assert names == ["candidate"]
 	assert item.stash[conftest._RELEASE_CANDIDATE_PATH] == candidate

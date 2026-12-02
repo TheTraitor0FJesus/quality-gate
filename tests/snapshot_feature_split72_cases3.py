@@ -264,9 +264,28 @@ def test_candidate_snapshot_stops_descendant_holding_real_batch_pipe(
 		"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'])"
 	)
 
-	def launch(command: list[str], **options: object) -> subprocess.Popen[bytes]:
+	def launch(
+		command: list[str],
+		*,
+		cwd: Path,
+		env: dict[str, str],
+		stdin: int,
+		stdout: int,
+		stderr: int,
+		start_new_session: bool,
+		creationflags: int,
+	) -> subprocess.Popen[bytes]:
 		assert command[0] == "git"
-		process = real_popen([sys.executable, "-B", "-c", script], **options)
+		process: subprocess.Popen[bytes] = real_popen(
+			[sys.executable, "-B", "-c", script],
+			cwd=cwd,
+			env=env,
+			stdin=stdin,
+			stdout=stdout,
+			stderr=stderr,
+			start_new_session=start_new_session,
+			creationflags=creationflags,
+		)
 		launched.append(process)
 		return process
 
@@ -287,7 +306,7 @@ def test_snapshot_materialization_timeout_runs_owned_cleanup(
 	from contextlib import nullcontext
 
 	from quality_gate import runner
-	from quality_gate.operation import GateOperation
+	from quality_gate.operation import MAX_TOOL_BYTES, GateOperation
 	from quality_gate.snapshot_io import _WORKER
 
 	(tmp_path / "tracked.txt").write_bytes(b"staged\n")
@@ -320,7 +339,16 @@ Path.mkdir = stall_mkdir
 	run_process = GateOperation.run_process
 
 	def stall_materialization(
-		gate: GateOperation, command: list[str], **options: object
+		gate: GateOperation,
+		command: list[str],
+		*,
+		root: Path,
+		environment: dict[str, str],
+		timeout_seconds: float | None = None,
+		payload: bytes | None = None,
+		limit: int = MAX_TOOL_BYTES,
+		truncate: bool = False,
+		check_execution: bool = True,
 	) -> tuple[int, bytes, bytes]:
 		if _WORKER in command:
 			position = command.index(_WORKER)
@@ -329,7 +357,17 @@ Path.mkdir = stall_mkdir
 				gate.deadline = time.monotonic() + 4
 				command = [*command]
 				command[position] = injection + _WORKER
-		return run_process(gate, command, **options)
+		return run_process(
+			gate,
+			command,
+			root=root,
+			environment=environment,
+			timeout_seconds=timeout_seconds,
+			payload=payload,
+			limit=limit,
+			truncate=truncate,
+			check_execution=check_execution,
+		)
 
 	monkeypatch.setattr(runner, "gate_admission", nullcontext)
 	monkeypatch.setattr(GateOperation, "run_process", stall_materialization)

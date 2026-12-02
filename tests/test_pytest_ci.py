@@ -166,7 +166,8 @@ def test_unavailable_source_worktree_is_an_error(
 	def reject_worktree(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
 		if command[:3] == ["git", "worktree", "add"]:
 			return subprocess.CompletedProcess(command, 1, stdout="", stderr="unavailable")
-		return original_run(command, **kwargs)
+		result: subprocess.CompletedProcess[str] = original_run(command, **kwargs)
+		return result
 
 	monkeypatch.setattr(pytest_ci.subprocess, "run", reject_worktree)
 	result = pytest_ci.run_tests(prepared, tmp_path / "evidence", source_sha=sha)

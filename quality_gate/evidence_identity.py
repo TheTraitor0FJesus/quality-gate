@@ -182,15 +182,16 @@ def valid_ruff_file_outcome(value: object, *, path: str) -> bool:
 			return False
 	expected_lint = "failed" if value["findings"] else "passed"
 	failed = expected_lint == "failed" or value["format_status"] == "failed"
-	return value["lint_status"] == expected_lint and value["status"] == (
-		"failed" if failed else "passed"
+	return bool(
+		value["lint_status"] == expected_lint
+		and value["status"] == ("failed" if failed else "passed")
 	)
 
 
 def valid_evidence_outcome(identity: dict[str, Any], outcome: object) -> bool:
 	"""Require complete per-file results; edit batch validation remains with its consumer."""
 	if identity.get("kind") != "ruff.file-local.v1":
-		return isinstance(outcome, dict) and outcome.get("status") in {"passed", "failed"}
+		return bool(isinstance(outcome, dict) and outcome.get("status") in {"passed", "failed"})
 	scope = identity.get("scope")
 	files = scope.get("files") if isinstance(scope, dict) else None
 	if not isinstance(files, list) or len(files) != 1 or not isinstance(files[0], dict):

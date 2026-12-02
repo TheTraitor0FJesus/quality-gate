@@ -97,3 +97,22 @@ from the supported repository fleet before adding these rules:
 Preview and removed Ruff rules are excluded because their contracts are
 unstable or Ruff no longer implements them. The selected rules and scoped
 exceptions remain defined by `quality_gate/policy/ruff.toml`.
+
+## Mypy boundaries
+
+`quality_gate/policy/mypy.ini` follows analyzable imports and does not suppress missing-import
+diagnostics globally. A missing or untyped third-party dependency needs a precise, reviewed boundary;
+do not skip first-party modules or use a blanket missing-import exception. The selected checks reject
+Any returned through typed interfaces, unparameterized generics, Any imported from untyped modules,
+open literal/enum matches, and broad or stale suppressions. The policy does not enable blanket strict
+mode.
+
+The unused-awaitable checks only see values whose types Mypy can identify. An explicit `Any` or
+dynamic dependency can hide an unawaited value, so those paths remain review gaps. Intentionally
+scheduled background tasks should be retained and handled explicitly. Exhaustiveness accepts a
+wildcard fallback; where the contract requires distinguishing every variant, use `assert_never` or
+an equivalent closed handling and review the domain meaning.
+
+Platform-specific API ignores keep their exact diagnostic code and include `unused-ignore` only where
+the target platform makes the underlying attribute disappear. This lets Linux and Windows checks
+share the policy without weakening unrelated diagnostics.

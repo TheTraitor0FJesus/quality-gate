@@ -30,7 +30,7 @@ class _WindowsJob:
 	def __init__(self) -> None:
 		from ctypes import wintypes
 
-		self._kernel32: ctypes.CDLL = ctypes.WinDLL(  # type: ignore[attr-defined]
+		self._kernel32: ctypes.CDLL = ctypes.WinDLL(  # type: ignore[attr-defined, unused-ignore]
 			"kernel32", use_last_error=True
 		)
 		self._kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
@@ -65,7 +65,7 @@ class _WindowsJob:
 
 	@staticmethod
 	def _last_error() -> OSError:
-		code = ctypes.get_last_error()  # type: ignore[attr-defined]
+		code = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
 		return OSError(code, "Windows process containment operation failed")
 
 	def _set_kill_on_close(self) -> None:

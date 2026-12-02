@@ -193,7 +193,8 @@ class CandidateHost:
 			contextlib.redirect_stdout(stdout),
 		):
 			self.coordinator.main()
-		return json.loads(stdout.getvalue())
+		result: dict[str, object] = json.loads(stdout.getvalue())
+		return result
 
 
 @pytest.mark.parametrize("managed", [False, True])

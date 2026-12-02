@@ -331,12 +331,13 @@ def test_release_build_rejects_a_manifest_that_could_skip_the_full_suite(
 		)
 		manifest = replace(manifest, python=(component,))
 	monkeypatch.setattr(release_build, "load_manifest", lambda _root: manifest)
-	candidate = {"source_sha": "a" * 40, "pr": 27}
+	source_sha = "a" * 40
+	candidate = {"source_sha": source_sha, "pr": 27}
 	candidate_bytes = (json.dumps(candidate, sort_keys=True, separators=(",", ":")) + "\n").encode()
 	candidate_path = tmp_path / "candidate.json"
 	candidate_path.write_bytes(candidate_bytes)
 	monkeypatch.setenv("CANDIDATE_PATH", str(candidate_path))
 	monkeypatch.setenv("CANDIDATE_DIGEST", hashlib.sha256(candidate_bytes).hexdigest())
-	monkeypatch.setenv("SOURCE_SHA", candidate["source_sha"])
+	monkeypatch.setenv("SOURCE_SHA", source_sha)
 	with pytest.raises(SystemExit, match="must cover the complete tests directory"):
 		release_build.main()

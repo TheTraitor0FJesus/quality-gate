@@ -4,10 +4,23 @@ import hashlib
 import json
 import zipfile
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from quality_gate.product_verification import VerificationError, aggregate, aggregate_directory
+
+
+def _object_fields(value: object) -> dict[str, object]:
+	assert isinstance(value, dict)
+	assert all(isinstance(key, str) for key in value)
+	return cast(dict[str, object], value)
+
+
+def _obligations(request: dict[str, object]) -> list[dict[str, object]]:
+	value = request["obligations"]
+	assert isinstance(value, list)
+	return [_object_fields(item) for item in value]
 
 
 def test_missing_required_platform_cannot_pass() -> None:
@@ -25,7 +38,7 @@ def test_missing_required_platform_cannot_pass() -> None:
 		aggregate(request, [])
 
 
-def _request() -> dict:
+def _request() -> dict[str, object]:
 	return {
 		"schema": 1,
 		"repository": "owner/repo",
@@ -38,7 +51,7 @@ def _request() -> dict:
 	}
 
 
-def _result(platform: str) -> dict:
+def _result(platform: str) -> dict[str, object]:
 	return {
 		"schema": 1,
 		"repository": "owner/repo",
@@ -80,11 +93,11 @@ def test_invalid_evidence_cannot_pass(mutation: str) -> None:
 	if mutation == "duplicate":
 		windows = _result("linux")
 	elif mutation == "wrong-source":
-		windows["artifact"]["source_sha"] = "d" * 40
+		_object_fields(windows["artifact"])["source_sha"] = "d" * 40
 	elif mutation == "failed":
 		windows["status"] = "failed"
 	elif mutation == "wrong-digest":
-		windows["artifact"]["sha256"] = "bad"
+		_object_fields(windows["artifact"])["sha256"] = "bad"
 	else:
 		windows["platform"] = "macos"
 	with pytest.raises(VerificationError):
@@ -93,7 +106,7 @@ def test_invalid_evidence_cannot_pass(mutation: str) -> None:
 
 def test_checks_only_cannot_impersonate_artifact() -> None:
 	request = _request()
-	request["obligations"][1]["kind"] = "checks-only"
+	_obligations(request)[1]["kind"] = "checks-only"
 	windows = _result("windows")
 	windows["kind"] = "checks-only"
 	with pytest.raises(VerificationError, match="checks-only"):
@@ -107,9 +120,12 @@ def test_downloaded_artifact_bytes_are_checked(tmp_path: Path, corrupt: bool) ->
 		folder.mkdir()
 		result = _result(platform)
 		payload = b"actual package"
-		result["artifact"]["sha256"] = hashlib.sha256(payload).hexdigest()
+		artifact = _object_fields(result["artifact"])
+		artifact["sha256"] = hashlib.sha256(payload).hexdigest()
 		(folder / "verification.json").write_text(json.dumps(result), encoding="utf-8")
-		(folder / result["artifact"]["name"]).write_bytes(
+		artifact_name = artifact["name"]
+		assert isinstance(artifact_name, str)
+		(folder / artifact_name).write_bytes(
 			b"corrupt" if corrupt and platform == "windows" else payload
 		)
 	if corrupt:
@@ -119,7 +135,7 @@ def test_downloaded_artifact_bytes_are_checked(tmp_path: Path, corrupt: bool) ->
 		assert aggregate_directory(_request(), tmp_path)["status"] == "content-verified"
 
 
-def _proof(platform: str) -> dict:
+def _proof(platform: str) -> dict[str, object]:
 	digest = "d" * 64
 	artifact_id = 42 if platform == "linux" else 43
 	job_id = 100 + artifact_id
@@ -181,7 +197,7 @@ def test_transport_accepts_read_only_fork_run(created_at: str) -> None:
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
 	proofs = [_proof("linux"), _proof("windows")]
-	proofs[1]["artifact"]["created_at"] = created_at
+	_object_fields(proofs[1]["artifact"])["created_at"] = created_at
 	assert (
 		verify_transport(
 			_request(),
@@ -212,7 +228,7 @@ def test_transport_rejects_artifact_outside_job_time_contract(created_at: str) -
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
 	proofs = [_proof("linux"), _proof("windows")]
-	proofs[1]["artifact"]["created_at"] = created_at
+	_object_fields(proofs[1]["artifact"])["created_at"] = created_at
 	with pytest.raises(VerificationError, match="artifact creation time mismatch"):
 		verify_transport(
 			_request(),
@@ -235,13 +251,13 @@ def test_transport_rejects_incomplete_or_conflicting_proof(mutation: str) -> Non
 	if mutation == "missing":
 		proofs.pop()
 	elif mutation == "failed":
-		proofs[1]["job"]["conclusion"] = "failure"
+		_object_fields(proofs[1]["job"])["conclusion"] = "failure"
 	elif mutation == "wrong-head":
-		proofs[1]["run"]["head_sha"] = "c" * 40
+		_object_fields(proofs[1]["run"])["head_sha"] = "c" * 40
 	elif mutation == "duplicate":
 		proofs[1] = _proof("linux")
 	else:
-		proofs[1]["upload_log"]["text"] = "unrelated upload"
+		_object_fields(proofs[1]["upload_log"])["text"] = "unrelated upload"
 	with pytest.raises(VerificationError):
 		verify_transport(
 			_request(),
@@ -261,7 +277,7 @@ def test_transport_rejects_valid_receipt_from_another_step_or_job(field: str, va
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
 	proofs = [_proof("linux"), _proof("windows")]
-	proofs[1]["upload_log"][field] = value
+	_object_fields(proofs[1]["upload_log"])[field] = value
 	with pytest.raises(VerificationError, match="upload log step identity mismatch"):
 		verify_transport(
 			_request(),

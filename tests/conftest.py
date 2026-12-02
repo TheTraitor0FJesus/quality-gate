@@ -6,8 +6,10 @@ import os
 import shutil
 import tempfile
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from _pytest.tmpdir import _mk_tmp
@@ -56,7 +58,8 @@ def release_candidate_path(
 	tmp_path_factory: pytest.TempPathFactory,
 ) -> Path:
 	try:
-		return request.node.stash[_RELEASE_CANDIDATE_PATH]
+		candidate: Path = request.node.stash[_RELEASE_CANDIDATE_PATH]
+		return candidate
 	except KeyError:
 		return tmp_path_factory.mktemp("candidate")
 
@@ -81,11 +84,15 @@ class _PreviewTempPathFactory:
 def _preflight_release_test_paths(session: pytest.Session) -> None:
 	"""Check release-test temp paths before collection ends."""
 	release_test_file = Path(__file__).with_name("test_release.py").resolve()
-	tmp_factory = _PreviewTempPathFactory(session.config._tmp_path_factory.getbasetemp())
+	tmp_path_factory = cast(
+		pytest.TempPathFactory, getattr(session.config, "_tmp_path_factory")
+	)
+	tmp_factory = _PreviewTempPathFactory(tmp_path_factory.getbasetemp())
 
 	for item in session.items:
-		uses_release_candidate_path = "release_candidate_path" in item.fixturenames
-		if "tmp_path" not in item.fixturenames and not uses_release_candidate_path:
+		fixture_names = cast(Sequence[str], getattr(item, "fixturenames"))
+		uses_release_candidate_path = "release_candidate_path" in fixture_names
+		if "tmp_path" not in fixture_names and not uses_release_candidate_path:
 			continue
 		if Path(item.path).resolve() != release_test_file:
 			continue
@@ -94,10 +101,12 @@ def _preflight_release_test_paths(session: pytest.Session) -> None:
 		candidate_created = False
 		try:
 			if uses_release_candidate_path:
-				candidate = session.config._tmp_path_factory.mktemp("candidate")
+				candidate = tmp_path_factory.mktemp("candidate")
 				item.stash[_RELEASE_CANDIDATE_PATH] = candidate
 			else:
-				candidate = _mk_tmp(SimpleNamespace(node=item), tmp_factory)
+				request = cast(pytest.FixtureRequest, SimpleNamespace(node=item))
+				factory = cast(pytest.TempPathFactory, tmp_factory)
+				candidate = _mk_tmp(request, factory)
 				candidate.mkdir()
 				candidate_created = True
 			with temporary_workspace(candidate):

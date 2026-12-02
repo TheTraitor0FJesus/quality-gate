@@ -330,5 +330,5 @@ def _write_runtime_metadata(path: Path, identity: RuntimeIdentity) -> None:
 
 
 def _runtime_metadata(identity: RuntimeIdentity) -> dict[str, object]:
-	canonical = json.loads(json.dumps(asdict(identity), sort_keys=True))
+	canonical: dict[str, object] = json.loads(json.dumps(asdict(identity), sort_keys=True))
 	return canonical | {"fingerprint": runtime_fingerprint(identity)}
