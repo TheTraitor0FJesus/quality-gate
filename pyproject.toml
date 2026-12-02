@@ -15,7 +15,7 @@ tools = [
     "deptry==0.25.1",
     "mypy==2.4.1",
     "pytest==9.2.0",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
 ]
 test = ["deptry==0.25.1", "pytest==9.2.0"]
 
