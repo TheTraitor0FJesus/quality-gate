@@ -19,7 +19,7 @@ WINDOWS_HELPER_GATE = b"\x00quality-gate-run-v1\n"
 
 def _kill_process_group(process_id: int) -> None:
 	try:
-		os.killpg(process_id, signal.SIGKILL)  # type: ignore[attr-defined]
+		os.killpg(process_id, signal.SIGKILL)  # type: ignore[attr-defined, unused-ignore]
 	except ProcessLookupError:
 		pass
 
