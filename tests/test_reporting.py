@@ -61,9 +61,7 @@ def test_audit_and_bootstrap_retain_operation_report(
 	options: dict[str, object],
 ) -> None:
 	timing = StageTiming("python.component_1.ruff", 42, "tests", "executed", command_ms=39)
-	result = CheckResult(
-		"python.component_1.ruff", Status.PASSED, "check passed", telemetry=timing
-	)
+	result = CheckResult("python.component_1.ruff", Status.PASSED, "check passed", telemetry=timing)
 	operation = OperationTelemetry(
 		operation_id="audit-operation",
 		operation=command,
@@ -149,8 +147,6 @@ def test_incomplete_operation_retains_findings_and_blocks_green_aggregate() -> N
 	assert "complete=false" in output
 	assert "disposition=executed" in output
 	assert "outcome=failed" in output
-
-
 
 
 def test_verbose_report_preserves_status_line_before_telemetry() -> None:

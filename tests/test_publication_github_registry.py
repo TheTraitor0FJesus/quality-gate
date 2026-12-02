@@ -197,6 +197,7 @@ def test_workflow_entrypoint_rejects_wrong_or_floating_helper_before_github(
 		cwd=root,
 		env=environment,
 		capture_output=True,
+		check=False,
 		text=True,
 		timeout=10,
 	)

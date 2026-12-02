@@ -234,8 +234,6 @@ def test_cli_reports_explicitly_not_applicable_tests_without_blocking(
 	assert "python.component_1.pytest: not_applicable" not in output
 
 
-
-
 def test_cli_reports_timeout_as_unchecked_without_a_failed_verdict(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -350,10 +348,6 @@ def test_cli_uses_a_sanitized_environment_and_redacts_secret_output(
 	assert all("PYTHONPATH" not in environment for environment in seen_environments)
 	assert all("VIRTUAL_ENV" not in environment for environment in seen_environments)
 	assert secret not in output
-
-
-
-
 
 
 @pytest.mark.parametrize("separator", ["/", "\\"])

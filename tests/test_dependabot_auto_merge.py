@@ -34,7 +34,7 @@ def test_protected_auto_merge_requires_exact_provider_template(
 		("and all(.[];", "and any(.[];"),
 		("length > 0", "length >= 0"),
 		("expectedHeadOid: $sha,", ""),
-		('and .head.sha == $sha', ""),
+		("and .head.sha == $sha", ""),
 		('.context == "Quality Gate"', "true"),
 		("disablePullRequestAutoMerge", "enablePullRequestAutoMerge"),
 		("permission-contents: write", "permission-administration: write"),
@@ -170,10 +170,9 @@ def test_protected_auto_merge_classifies_every_member(
 		{"UPDATED_DEPENDENCIES": updates if isinstance(updates, str) else json.dumps(updates)},
 	)
 	assert result.returncode == 0, result.stderr
-	assert (
-		(tmp_path / "outputs").read_text(encoding="utf-8").strip()
-		== f"eligible={str(eligible).lower()}"
-	)
+	assert (tmp_path / "outputs").read_text(
+		encoding="utf-8"
+	).strip() == f"eligible={str(eligible).lower()}"
 
 
 @pytest.mark.parametrize(
@@ -234,9 +233,7 @@ def test_protected_auto_merge_binds_head_and_requires_protection(
 
 
 @pytest.mark.parametrize("change", ["none", "draft", "base", "head", "mutation"])
-def test_protected_auto_merge_revokes_previous_authorization(
-	tmp_path: Path, change: str
-) -> None:
+def test_protected_auto_merge_revokes_previous_authorization(tmp_path: Path, change: str) -> None:
 	pull = {
 		"node_id": "PR_example",
 		"state": "open",
@@ -267,9 +264,8 @@ def test_protected_auto_merge_revokes_previous_authorization(
 		assert result.returncode == 0, result.stderr
 		assert "disablePullRequestAutoMerge" in (tmp_path / "calls").read_text(encoding="utf-8")
 		eligible = change == "none"
-		assert (
-			f"eligible={str(eligible).lower()}"
-			in (tmp_path / "outputs").read_text(encoding="utf-8")
+		assert f"eligible={str(eligible).lower()}" in (tmp_path / "outputs").read_text(
+			encoding="utf-8"
 		)
 
 

@@ -16,13 +16,16 @@ from typing import cast
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots as isolate_runner_unit_tests_from_host_gate_slots,
+)
+from runner_operation_fixtures import (
 	use_long_windows_staging_limit_for_gate_temp_workspace as use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import FIXTURES, _fake_candidate_snapshot
 
-from quality_gate import native_cache as native_cache_module, runner
-from quality_gate import runner_python_tools as python_tools_module
+from quality_gate import native_cache as native_cache_module
 from quality_gate import operation as operation_module
+from quality_gate import runner
+from quality_gate import runner_python_tools as python_tools_module
 from quality_gate.distribution import ExternalTool, ReleaseManifest
 from quality_gate.launcher import PreparedEnvironment
 from quality_gate.operation import GateOperation

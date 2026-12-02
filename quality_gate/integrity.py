@@ -632,13 +632,7 @@ def documentation_link_result(root: Path, manifest: Manifest) -> CheckResult:
 			else:
 				target = target.split()[0] if target.split() else ""
 			target = unquote(target.split("#", 1)[0].split("?", 1)[0])
-			if (
-				not target
-				or target.startswith("/")
-				or target.startswith("//")
-				or target.startswith("#")
-				or _EXTERNAL_LINK.match(target)
-			):
+			if not target or target.startswith(("/", "//", "#")) or _EXTERNAL_LINK.match(target):
 				continue
 			resolved = (path.parent / target).resolve(strict=False)
 			if not resolved.is_relative_to(root) or not resolved.exists():

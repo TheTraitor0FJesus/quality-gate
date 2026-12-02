@@ -300,7 +300,9 @@ def test_temporary_workspace_routes_and_restores_temp_state(
 	legacy_directory.mkdir()
 	(legacy_directory / "candidate.py").write_text("keep", encoding="utf-8")
 	workspace: Path | None = None
-	with pytest.raises(RuntimeError, match="stop after checking cleanup"):
+
+	def fail_after_checking_workspace_cleanup() -> None:
+		nonlocal workspace
 		with temporary_workspace(repository) as active_workspace:
 			workspace = active_workspace
 			assert active_workspace.parent == repository / "temp"
@@ -316,6 +318,9 @@ def test_temporary_workspace_routes_and_restores_temp_state(
 			child_temporary = Path(tempfile.mkdtemp(prefix="child-"))
 			assert child_temporary.parent == active_workspace
 			raise RuntimeError("stop after checking cleanup")
+
+	with pytest.raises(RuntimeError, match="stop after checking cleanup"):
+		fail_after_checking_workspace_cleanup()
 
 	assert workspace is not None
 	assert not workspace.exists()

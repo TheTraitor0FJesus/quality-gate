@@ -8,7 +8,8 @@ import sysconfig
 from pathlib import Path
 
 import pytest
-from test_native_gate_pytest import native_hook_root
+# Importing this function registers the fixture for tests in this module.
+from test_native_gate_pytest import native_hook_root  # noqa: F401
 from test_native_gate_queue import (
 	_GATE_TIMEOUT_SECONDS,
 	_load_native_bridge,

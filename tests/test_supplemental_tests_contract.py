@@ -158,6 +158,7 @@ def test_node_fixture_collects_every_supplemental_after_a_failure() -> None:
 			],
 			cwd=REPOSITORY,
 			capture_output=True,
+			check=False,
 			text=True,
 		)
 		timings["manifest preflight"] = perf_counter() - started
@@ -178,6 +179,7 @@ def test_node_fixture_collects_every_supplemental_after_a_failure() -> None:
 				["node", "--test", *matches],
 				cwd=root,
 				capture_output=True,
+				check=False,
 				text=True,
 			)
 			timings[f"supplemental {declaration.name}"] = perf_counter() - started

@@ -25,9 +25,7 @@ def _root(
 ) -> None:
 	policy_release = source_policy_release or f"v{version}"
 	(root / ".release").mkdir()
-	(root / ".release" / "version.toml").write_text(
-		f'version = "{version}"\n', encoding="utf-8"
-	)
+	(root / ".release" / "version.toml").write_text(f'version = "{version}"\n', encoding="utf-8")
 	(root / ".release" / "release-tools.toml").write_text(
 		"""[timeouts]
 github_api_seconds = 60
@@ -63,9 +61,7 @@ Linux and Windows package assets remain the delivery format.
 """,
 		encoding="utf-8",
 	)
-	(root / "pyproject.toml").write_text(
-		f'[project]\nversion = "{version}"\n', encoding="utf-8"
-	)
+	(root / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n', encoding="utf-8")
 	(root / "quality-gate.toml").write_text(
 		f'[quality]\npolicy_release = "{policy_release}"\n', encoding="utf-8"
 	)
@@ -161,7 +157,9 @@ def test_artifact_names_are_safe_upload_identifiers() -> None:
 
 
 @pytest.mark.parametrize("mode", ["valid", "missing", "incomplete"])
-def test_policy_projection_follows_the_invoked_preparation_action(tmp_path: Path, mode: str) -> None:
+def test_policy_projection_follows_the_invoked_preparation_action(
+	tmp_path: Path, mode: str
+) -> None:
 	_root(tmp_path)
 	(tmp_path / ".github/workflows/quality.yml").write_text(
 		"uses: ./.quality-gate-ci/.github/actions/prepare\n", encoding="utf-8"
@@ -170,7 +168,9 @@ def test_policy_projection_follows_the_invoked_preparation_action(tmp_path: Path
 		action = tmp_path / ".github/actions/prepare/action.yml"
 		action.parent.mkdir(parents=True)
 		action.write_text(
-			"quality-gate sync --version $QUALITY_GATE_RELEASE\n" if mode == "valid" else "name: incomplete\n",
+			"quality-gate sync --version $QUALITY_GATE_RELEASE\n"
+			if mode == "valid"
+			else "name: incomplete\n",
 			encoding="utf-8",
 		)
 	if mode == "valid":

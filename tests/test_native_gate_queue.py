@@ -283,8 +283,7 @@ gate_timeout_seconds = {gate_timeout_seconds}
 	assert bridge._release_wheel(release_version) == candidate_wheel
 	outer_timeout = commit_gate_timeout_seconds(actual_staged_manifest)
 	assert (
-		outer_timeout
-		== gate_timeout_seconds + _QUEUE_TIMEOUT_SECONDS + OPERATION_CLEANUP_SECONDS
+		outer_timeout == gate_timeout_seconds + _QUEUE_TIMEOUT_SECONDS + OPERATION_CLEANUP_SECONDS
 	)
 	return repository, staged_manifest_path, queue_root, outer_timeout
 

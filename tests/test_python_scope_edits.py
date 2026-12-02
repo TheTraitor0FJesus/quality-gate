@@ -5,7 +5,6 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-import pytest
 from test_edit_types import (
 	CANDIDATE_RELEASE,
 	_prepare_candidate_runtime,

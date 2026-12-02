@@ -4,11 +4,6 @@ import os
 from pathlib import Path
 
 import pytest
-
-from quality_gate.snapshot import candidate_snapshot
-from snapshot_feature_split72_support import _git
-
-
 from snapshot_feature_split72_cases1 import (
 	test_candidate_index_identity_stays_bound_to_captured_index as test_candidate_index_identity_stays_bound_to_captured_index,
 )
@@ -129,6 +124,9 @@ from snapshot_feature_split72_cases3 import (
 from snapshot_feature_split72_cases3 import (
 	test_snapshot_materialization_timeout_runs_owned_cleanup as test_snapshot_materialization_timeout_runs_owned_cleanup,
 )
+from snapshot_feature_split72_support import _git
+
+from quality_gate.snapshot import candidate_snapshot
 
 
 @pytest.mark.skipif(os.name == "nt", reason="requires POSIX symlink path semantics")

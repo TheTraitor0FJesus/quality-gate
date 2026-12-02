@@ -28,7 +28,10 @@ def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 	foreign = tmp_path / "temp" / "keep.txt"
 	foreign.parent.mkdir()
 	foreign.write_text("keep", encoding="utf-8")
-	with pytest.raises(RuntimeError, match="body failed"):
+	workspace: Path | None = None
+
+	def fail_inside_workspace() -> None:
+		nonlocal workspace
 		with temporary_workspace(
 			tmp_path,
 			cleanup_owner=lambda temp_root, run_directory: transferred.append(
@@ -37,6 +40,9 @@ def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 		) as workspace:
 			(workspace / "candidate.txt").write_text("temporary", encoding="utf-8")
 			raise RuntimeError("body failed")
+
+	with pytest.raises(RuntimeError, match="body failed"):
+		fail_inside_workspace()
 	assert workspace.is_dir()
 	assert len(transferred) == 1
 	cleanup_handed_off_workspace(*transferred[0])
@@ -111,7 +117,7 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 		workspace_windows._mark_windows_handle_for_deletion(1, kernel)
 		assert calls == [21, 4]
 	else:
-		with pytest.raises(OSError) as observed:
+		with pytest.raises(OSError, match=rf"\[WinError {error_code}\]") as observed:
 			workspace_windows._mark_windows_handle_for_deletion(1, kernel)
 		assert observed.value.winerror == error_code
 		assert calls == [21]

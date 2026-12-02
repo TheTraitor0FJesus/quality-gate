@@ -162,8 +162,7 @@ def _proof(platform: str) -> dict:
 			"job_id": job_id,
 			"step_number": 4,
 			"text": (
-				f"Artifact ID: {artifact_id}\n"
-				f"SHA256 digest of uploaded artifact zip is {digest}\n"
+				f"Artifact ID: {artifact_id}\nSHA256 digest of uploaded artifact zip is {digest}\n"
 			),
 		},
 	}

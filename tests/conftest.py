@@ -104,8 +104,7 @@ def _preflight_release_test_paths(session: pytest.Session) -> None:
 				_default_release_workspace()
 		except ReleaseControllerError as error:
 			raise pytest.UsageError(
-				"Provider release-test workspace preflight failed before test execution: "
-				f"{error}"
+				f"Provider release-test workspace preflight failed before test execution: {error}"
 			) from error
 		except OSError as error:
 			location = f" {candidate}" if candidate is not None else ""

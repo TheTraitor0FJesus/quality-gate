@@ -2,9 +2,8 @@
 
 from pathlib import Path
 
-import pytest
-
 import edit_check_support78 as support
+import pytest
 
 
 def test_edit_cache_uses_short_repository_temp_for_a_staged_snapshot(

@@ -150,7 +150,7 @@ def _release_route_trigger_is_approved(workflow: _Workflow) -> bool:
 		and workflow.events == {"pull_request", "workflow_dispatch"}
 		and re.search(r"(?m)^    types: \[closed\]$", workflow.on_text) is not None
 		and _has_default_pull_request_filter(workflow.on_text)
-		and not any(event in workflow.events for event in {"pull_request_target", "workflow_run"})
+		and not any(event in workflow.events for event in ("pull_request_target", "workflow_run"))
 	)
 
 

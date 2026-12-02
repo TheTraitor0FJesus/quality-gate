@@ -265,7 +265,8 @@ class _CommandOutput:
 			self.changed.set()
 		try:
 			control.terminate()
-		except Exception:
+		# Record platform-specific containment failures without crashing the monitor.
+		except Exception:  # noqa: BLE001
 			with self._lock:
 				self.failures.append("command process containment failed")
 				self.changed.set()

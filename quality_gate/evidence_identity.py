@@ -15,6 +15,8 @@ _REVIEWED_RUFF_POLICIES = frozenset(
 	{
 		"f49ac3e4baa6fdfdd66bb13f07d3ccaebe9174cd23af269fd7b55db30b0809af",
 		"adbf2fd724b5805ac1356493d73136b6be0cfbfac27be3b9aa3bc3ee4b2e48e8",
+		"1688cd83f78100a255143f99aa669e6dc3ca995afe6e4bec8efc5ece1e62cb90",
+		"28159a85a1c75d7cd92cad82cf841c875fe9998e0084794bcd9cf1195657555a",
 	}
 )
 

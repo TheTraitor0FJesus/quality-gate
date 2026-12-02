@@ -5,7 +5,6 @@ from typing import cast
 
 import pytest
 from test_release_rollout import (
-	FakeGitHub,
 	NEXT_PROVIDER_SHA,
 	PROVIDER,
 	PROVIDER_SHA,
@@ -16,8 +15,8 @@ from test_release_rollout import (
 from quality_gate import release_rollout
 from quality_gate.publication import parse_decision
 from quality_gate.release_rollout import (
-	RolloutError,
 	WAIVER_MARKER,
+	RolloutError,
 )
 
 

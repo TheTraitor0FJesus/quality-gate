@@ -326,7 +326,8 @@ def _run_git_batch(
 	) -> None:
 		try:
 			operation(pipe)
-		except Exception as exc:
+		# Capture worker failures for the controlling thread after this pipe is closed.
+		except Exception as exc:  # noqa: BLE001
 			worker_errors.append(exc)
 		finally:
 			_close_pipe(pipe)

@@ -31,34 +31,46 @@ def test_deployment_caller_keeps_its_events_and_filters(trigger: str) -> None:
 	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
 
 
-@pytest.mark.parametrize("layout", ["block", "job-flow", "on-flow", "push-flow", "concurrency-flow"])
+@pytest.mark.parametrize(
+	"layout", ["block", "job-flow", "on-flow", "push-flow", "concurrency-flow"]
+)
 @pytest.mark.parametrize("quote", ["", "'", '"'])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_consumer_rollout_result_passes_real_workflow_integrity_or_refuses_writes(
-	tmp_path: Path, layout: str, quote: str, newline: str,
+	tmp_path: Path,
+	layout: str,
+	quote: str,
+	newline: str,
 ) -> None:
 	from test_integrity import _manifest
+
 	from quality_gate.integrity import workflow_result
 
 	on = "on:\n  pull_request:\n  push:\n"
 	concurrency = "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
 	uses = f"{PROVIDER}/.github/workflows/quality.yml@main"
-	job = f'jobs:\n  {quote}quality-gate{quote}:\n    {quote}uses{quote}: {uses}\n'
+	job = f"jobs:\n  {quote}quality-gate{quote}:\n    {quote}uses{quote}: {uses}\n"
 	if layout == "job-flow":
-		job = f'jobs:\n  {quote}quality-gate{quote}: {{{quote}uses{quote}: {uses}}}\n'
+		job = f"jobs:\n  {quote}quality-gate{quote}: {{{quote}uses{quote}: {uses}}}\n"
 	elif layout == "on-flow":
 		on = "on: {pull_request: null, push: null}\n"
 	elif layout == "push-flow":
 		on = "on:\n  pull_request:\n  push: {branches: [main]}\n"
 	elif layout == "concurrency-flow":
 		concurrency = "concurrency: {group: quality, cancel-in-progress: true}\n"
-	client = FakeGitHub({
-		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
-		".github/workflows/quality.yml": (on + concurrency + "permissions: {contents: read}\n" + job).replace("\n", newline),
-	})
+	client = FakeGitHub(
+		{
+			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+			".github/workflows/quality.yml": (
+				on + concurrency + "permissions: {contents: read}\n" + job
+			).replace("\n", newline),
+		}
+	)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", ())
+
 	def update(api, tree):
 		return _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
+
 	if layout != "block":
 		with pytest.raises(RolloutError, match="unsupported by integrity"):
 			_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
@@ -78,12 +90,15 @@ def test_consumer_rollout_result_passes_real_workflow_integrity_or_refuses_write
 @pytest.mark.parametrize("flow", [False, True])
 @pytest.mark.parametrize("additional", [False, True])
 def test_consumer_rollout_discovers_all_callers_before_switching_policy(
-	quote: str, flow: bool, additional: bool,
+	quote: str,
+	flow: bool,
+	additional: bool,
 ) -> None:
 	first = f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	uses = f"{quote}uses{quote}: {PROVIDER}/.github/workflows/quality.yml@main"
 	second = "on:\n  pull_request:\njobs:\n  quality: " + (
-		"{" + uses + ", permissions: {contents: read}}\n" if flow
+		"{" + uses + ", permissions: {contents: read}}\n"
+		if flow
 		else "\n    " + uses + "\n    permissions: {contents: read}\n"
 	)
 	path = "templates/quality.yml" if additional else ".github/workflows/second.yml"
@@ -92,17 +107,22 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 		".github/workflows/first.yml": first,
 		path: second,
 		".github/workflows/unrelated.yml": "on: push\njobs: {other: {uses: elsewhere/repo/.github/workflows/ci.yml@main}}\n"
-			+ f"# uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+		+ f"# uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
 	}
 	client = FakeGitHub(files)
-	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (path,) if additional else ())
+	target = Consumer(
+		"TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", (path,) if additional else ()
+	)
 	update = lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA)
 	if flow:
 		with pytest.raises(RolloutError, match="unsupported by integrity"):
 			_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
 		assert not client.mutations
 		return
-	assert _update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update) == "created pull request #1"
+	assert (
+		_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
+		== "created pull request #1"
+	)
 	updated = _branch_contents(client)
 	assert 'policy_release = "v5.0.1"' in updated["quality-gate.toml"]
 	assert updated[".github/workflows/unrelated.yml"] == files[".github/workflows/unrelated.yml"]
@@ -110,30 +130,44 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 		document = workflow_document(updated[caller])
 		job = document["jobs"]["quality"]
 		assert job["uses"] == f"{PROVIDER}/.github/workflows/quality.yml@{PROVIDER_SHA}"
-		assert job.get("permissions", document["permissions"]) == {"contents": "read", "pull-requests": "read"}
+		assert job.get("permissions", document["permissions"]) == {
+			"contents": "read",
+			"pull-requests": "read",
+		}
 		assert "edited" in document["on"]["pull_request"]["types"]
 	client.mutations.clear()
 	_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
 	assert not client.mutations
 
 
-@pytest.mark.parametrize("second", [
-	f'jobs:\n  quality:\n    "uses": "{PROVIDER}/.github/workflows/quality.yml@${{{{ vars.SHA }}}}"\n',
-	f'jobs:\n  quality:\n    "uses": {PROVIDER}/.github/workflows/quality.yml@main\n    "uses": elsewhere/repo/.github/workflows/ci.yml@main\n',
-	"jobs: &jobs {other: {runs-on: ubuntu-latest}}\n",
-	"jobs: {other: [unsupported]}\n",
-	"jobs: {quality: {uses: null}}\n",
-])
+@pytest.mark.parametrize(
+	"second",
+	[
+		f'jobs:\n  quality:\n    "uses": "{PROVIDER}/.github/workflows/quality.yml@${{{{ vars.SHA }}}}"\n',
+		f'jobs:\n  quality:\n    "uses": {PROVIDER}/.github/workflows/quality.yml@main\n    "uses": elsewhere/repo/.github/workflows/ci.yml@main\n',
+		"jobs: &jobs {other: {runs-on: ubuntu-latest}}\n",
+		"jobs: {other: [unsupported]}\n",
+		"jobs: {quality: {uses: null}}\n",
+	],
+)
 def test_consumer_rollout_cannot_skip_unclassifiable_workflow_before_writes(second: str) -> None:
-	client = FakeGitHub({
-		"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
-		".github/workflows/first.yml": f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
-		".github/workflows/second.yml": second,
-	})
+	client = FakeGitHub(
+		{
+			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
+			".github/workflows/first.yml": f"on:\n  pull_request:\njobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+			".github/workflows/second.yml": second,
+		}
+	)
 	target = Consumer("TheTraitor0FJesus", "ARGUS_TG", "quality-gate.toml", ())
 	with pytest.raises(RolloutError):
-		_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA,
-			lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA))
+		_update_rollout(
+			client,
+			target.owner,
+			target.name,
+			"5.0.1",
+			PROVIDER_SHA,
+			lambda api, tree: _consumer_updates(api, tree, target, PROVIDER, "5.0.1", PROVIDER_SHA),
+		)
 	assert not client.mutations
 
 
@@ -143,10 +177,16 @@ def test_consumer_rollout_cannot_skip_unclassifiable_workflow_before_writes(seco
 @pytest.mark.parametrize("after_jobs", [False, True])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_consumer_rollout_preserves_whole_document_semantics(
-	quote: str, indent: int, flow: bool, after_jobs: bool, newline: str,
+	quote: str,
+	indent: int,
+	flow: bool,
+	after_jobs: bool,
+	newline: str,
 ) -> None:
 	prefix = " " * indent
-	permissions = "permissions: {contents: read}\n" if flow else f"permissions:\n{prefix}contents: read\n"
+	permissions = (
+		"permissions: {contents: read}\n" if flow else f"permissions:\n{prefix}contents: read\n"
+	)
 	jobs = (
 		f"jobs:\n{prefix}{quote}quality-gate{quote}:\n"
 		f"{prefix * 2}{quote}permissions{quote}:\n"
@@ -157,7 +197,10 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 		f"{prefix}other:\n{prefix * 2}permissions: {{contents: none}}\n"
 		f"{prefix * 2}runs-on: ubuntu-latest\n"
 	)
-	workflow = ("on:\n  pull_request:\n    branches: [main]\n  push:\n" + (jobs + permissions if after_jobs else permissions + jobs)).replace("\n", newline)
+	workflow = (
+		"on:\n  pull_request:\n    branches: [main]\n  push:\n"
+		+ (jobs + permissions if after_jobs else permissions + jobs)
+	).replace("\n", newline)
 	before = workflow_document(workflow)
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	after = workflow_document(updated)
@@ -167,7 +210,10 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 	for name in ("quality-gate", "second"):
 		job = after["jobs"][name]
 		assert job["uses"] == f"{PROVIDER}/.github/workflows/quality.yml@{PROVIDER_SHA}"
-		assert dict(job.get("permissions", after["permissions"])) == {"contents": "read", "pull-requests": "read"}
+		assert dict(job.get("permissions", after["permissions"])) == {
+			"contents": "read",
+			"pull-requests": "read",
+		}
 	assert after["jobs"]["other"] == before["jobs"]["other"]
 	assert after["jobs"]["quality-gate"]["with"] == before["jobs"]["quality-gate"]["with"]
 	assert "# Keep caller grants." in updated
@@ -178,25 +224,30 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 		assert "\r\r" not in updated
 
 
-@pytest.mark.parametrize("permissions", ["", "permissions: {}\n", "permissions:\n  contents: read\n"])
+@pytest.mark.parametrize(
+	"permissions", ["", "permissions: {}\n", "permissions:\n  contents: read\n"]
+)
 def test_consumer_rollout_accepts_missing_or_empty_permission_mapping(permissions: str) -> None:
 	workflow = f"on:\n  pull_request:\n{permissions}jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	assert workflow_document(updated)["permissions"]["pull-requests"] == "read"
 
 
-@pytest.mark.parametrize("extra", [
-	"permissions:\n  contents: read\npermissions: {contents: read}\n",
-	"permissions: {contents: read, contents: read}\n",
-	"permissions:\n  contents:\n    value: read\n",
-	"permissions: [{contents: read}]\n",
-	"permissions: &grants {contents: read}\n",
-	"permissions: {<<: {contents: read}}\n",
-	"permissions: !custom {contents: read}\n",
-	"permissions: !!python/object/apply:os.system ['echo unsafe']\n",
-	"permissions: {contents: write}\n",
-	"permissions: null\n",
-])
+@pytest.mark.parametrize(
+	"extra",
+	[
+		"permissions:\n  contents: read\npermissions: {contents: read}\n",
+		"permissions: {contents: read, contents: read}\n",
+		"permissions:\n  contents:\n    value: read\n",
+		"permissions: [{contents: read}]\n",
+		"permissions: &grants {contents: read}\n",
+		"permissions: {<<: {contents: read}}\n",
+		"permissions: !custom {contents: read}\n",
+		"permissions: !!python/object/apply:os.system ['echo unsafe']\n",
+		"permissions: {contents: write}\n",
+		"permissions: null\n",
+	],
+)
 @pytest.mark.parametrize("level", ["workflow", "job"])
 def test_consumer_rollout_rejects_ambiguous_document_before_writes(extra: str, level: str) -> None:
 	workflow = "on:\n  pull_request:\n"
@@ -208,29 +259,56 @@ def test_consumer_rollout_rejects_ambiguous_document_before_writes(extra: str, l
 	workflow += f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 	client = FakeGitHub({".github/workflows/quality.yml": workflow})
 	with pytest.raises(RolloutError):
-		_update_rollout(client, "TheTraitor0FJesus", "ARGUS_TG", "5.0.1", PROVIDER_SHA,
-			lambda api, tree: _workflow_update(api, tree, "5.0.1", PROVIDER_SHA))
+		_update_rollout(
+			client,
+			"TheTraitor0FJesus",
+			"ARGUS_TG",
+			"5.0.1",
+			PROVIDER_SHA,
+			lambda api, tree: _workflow_update(api, tree, "5.0.1", PROVIDER_SHA),
+		)
 	assert not client.mutations
 
 
-@pytest.mark.parametrize("extra", [
-	"permissions: &grants {contents: read}\nother: *grants\n",
-	"jobs:\n  same: {}\n  same: {}\n",
-	"%YAML 1.1\n---\non: [pull_request]\n",
-])
+@pytest.mark.parametrize(
+	"extra",
+	[
+		"permissions: &grants {contents: read}\nother: *grants\n",
+		"jobs:\n  same: {}\n  same: {}\n",
+		"%YAML 1.1\n---\non: [pull_request]\n",
+	],
+)
 def test_consumer_rollout_rejects_unsafe_or_ambiguous_yaml(extra: str) -> None:
 	with pytest.raises(RolloutError):
 		update_workflow_references(extra, PROVIDER, PROVIDER_SHA, "5.0.1")
 
 
-def test_integrity_rejects_duplicate_keys_and_unsupported_permission_layout(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+	("permissions", "message"),
+	[
+		(
+			"permissions: {contents: read, contents: none}\n",
+			"workflow YAML is invalid or has duplicate keys",
+		),
+		(
+			"permissions:\n    contents: read\n",
+			"workflow permissions layout is unsupported by integrity",
+		),
+	],
+)
+def test_integrity_rejects_duplicate_keys_and_unsupported_permission_layout(
+	tmp_path: Path, permissions: str, message: str
+) -> None:
 	from quality_gate.integrity_workflow_parser import _parse_workflow
 
-	for permissions in ("permissions: {contents: read, contents: none}\n", "permissions:\n    contents: read\n"):
-		path = tmp_path / "quality.yml"
-		path.write_text(f"on:\n  pull_request:\n{permissions}jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n", encoding="utf-8")
-		with pytest.raises(ValueError):
-			_parse_workflow(path, ".github/workflows/quality.yml")
+	path = tmp_path / "quality.yml"
+	path.write_text(
+		f"on:\n  pull_request:\n{permissions}"
+		f"jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
+		encoding="utf-8",
+	)
+	with pytest.raises(ValueError, match=message):
+		_parse_workflow(path, ".github/workflows/quality.yml")
 
 
 def test_consumer_rollout_matches_independent_yaml_parser_when_available() -> None:
@@ -247,10 +325,18 @@ def test_consumer_rollout_matches_independent_yaml_parser_when_available() -> No
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	# The optional independent parser uses the host interpreter, outside the Gate runtime.
 	completed = subprocess.run(
-		[sys._base_executable, "-c", "import importlib.util,sys,json; "
-		 "sys.exit(3) if importlib.util.find_spec('yaml') is None else None; "
-		 "import yaml; print(json.dumps(yaml.load(sys.stdin.read(), Loader=yaml.BaseLoader)))"],
-		input=updated, text=True, capture_output=True, check=False, timeout=15,
+		[
+			sys._base_executable,
+			"-c",
+			"import importlib.util,sys,json; "
+			"sys.exit(3) if importlib.util.find_spec('yaml') is None else None; "
+			"import yaml; print(json.dumps(yaml.load(sys.stdin.read(), Loader=yaml.BaseLoader)))",
+		],
+		input=updated,
+		text=True,
+		capture_output=True,
+		check=False,
+		timeout=15,
 	)
 	if completed.returncode == 3:
 		pytest.skip("independent PyYAML parser is not installed in the host interpreter")

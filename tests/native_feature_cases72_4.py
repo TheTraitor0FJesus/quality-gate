@@ -141,10 +141,10 @@ from native_feature_support72 import (
 	runner as runner,
 )
 from native_feature_support72 import (
-	shutil as shutil,
+	short_native_cache_root as short_native_cache_root,
 )
 from native_feature_support72 import (
-	short_native_cache_root as short_native_cache_root,
+	shutil as shutil,
 )
 from native_feature_support72 import (
 	stat as stat,

@@ -17,9 +17,7 @@ import pytest
 
 def _config(basetemp: Path | None = None) -> tuple[SimpleNamespace, list]:
 	cleanups: list = []
-	config = SimpleNamespace(
-		option=SimpleNamespace(basetemp=basetemp), add_cleanup=cleanups.append
-	)
+	config = SimpleNamespace(option=SimpleNamespace(basetemp=basetemp), add_cleanup=cleanups.append)
 	return config, cleanups
 
 

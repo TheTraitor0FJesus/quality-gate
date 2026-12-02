@@ -71,3 +71,47 @@ def test_managed_ruff_owns_external_tests_and_auxiliary_files(
 	)
 	code, changed = check()
 	assert (code, changed["reason"]) == (2, "runtime"), changed
+
+
+def test_managed_ruff_reports_noqa_only_with_complete_file_evidence(
+	edit_cache: Path, tmp_path: Path
+) -> None:
+	managed(tmp_path, edit_cache, setup=False)
+	(tmp_path / "src/selected.py").write_bytes(
+		b"import os  # noqa: F401, F821\n\nVALUE = 1\n"
+	)
+	(tmp_path / "src/unselected.py").write_bytes(b"VALUE = 1  # noqa: F821\n")
+	manifest = load_manifest(tmp_path)
+	RuntimeManager(edit_cache).ensure(
+		tmp_path,
+		manifest,
+		manifest.python[0],
+		python_executable=Path(sys.executable),
+		install=lambda *_: None,
+	)
+
+	def check(*paths: str) -> tuple[int, dict[str, Any]]:
+		payload = request(tmp_path, edit_cache, *paths)
+		payload["phase"] = "validate"
+		return invoke(payload)
+
+	code, partial = check("src/selected.py")
+	assert (code, partial["status"]) == (1, "failed"), partial
+	selected = partial["files"][0]
+	assert selected["path"] == "src/selected.py"
+	assert {item["rule"] for item in selected["findings"]} == {"RUF100"}
+	assert all(item["rule"] != "F401" for item in selected["findings"])
+	assert all(item["path"] != "src/unselected.py" for item in partial["files"])
+
+	(tmp_path / "src/selected.py").write_bytes(b"import os  # noqa: F401\n\nVALUE = 1\n")
+	code, repaired = check("src/selected.py")
+	assert (code, repaired["status"]) == (0, "passed"), repaired
+	assert repaired["files"][0]["findings"] == []
+
+	code, complete = check("src/selected.py", "src/unselected.py")
+	assert (code, complete["status"]) == (1, "failed"), complete
+	records = {item["path"]: item for item in complete["files"]}
+	assert records["src/selected.py"]["findings"] == []
+	assert {item["rule"] for item in records["src/unselected.py"]["findings"]} == {
+		"RUF100"
+	}

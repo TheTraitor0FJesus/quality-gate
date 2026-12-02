@@ -291,6 +291,7 @@ def test_pr_build_rejects_checkout_changed_during_build(
 		release_build.main(pull_request=True)
 	assert not (tmp_path / "quality-gate-release" / platform / "verification.json").exists()
 
+
 def test_release_build_reports_and_propagates_cleanup_failure(
 	monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -313,13 +314,17 @@ def test_release_build_reports_and_propagates_cleanup_failure(
 	]
 
 
-@pytest.mark.parametrize("missing", ["python-domain", "components", "test-root", "applicable-tests"])
+@pytest.mark.parametrize(
+	"missing", ["python-domain", "components", "test-root", "applicable-tests"]
+)
 def test_release_build_rejects_a_manifest_that_could_skip_the_full_suite(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
 ) -> None:
 	manifest = load_manifest(Path.cwd())
 	if missing == "python-domain":
-		manifest = replace(manifest, repository=replace(manifest.repository, domains=("repository",)))
+		manifest = replace(
+			manifest, repository=replace(manifest.repository, domains=("repository",))
+		)
 	elif missing == "components":
 		manifest = replace(manifest, python=())
 	else:
