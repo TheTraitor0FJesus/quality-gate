@@ -31,6 +31,11 @@ quality without executing pytest or Coverage. Behavioral verification uses the i
 runner under the global test-selection rules. Shared CI and product test routes are documented in
 [testing guidance](docs/testing.md).
 
+## Independent pytest failures
+
+Fix unhandled thread exceptions, unraisable exceptions, and unawaited coroutines at their source.
+Do not suppress these warnings with filters or delete, skip, xfail, or weaken affected tests.
+
 ## Release and public contract changes
 
 When preparing a pull request, changing a public contract, or configuring release setup, read
