@@ -67,11 +67,13 @@ To roll back activation, restore the previous reviewed workflow and review route
 in a new change. The new policy retains legacy-template acceptance, so rollback
 does not require editing an immutable release or weakening protection.
 
-## Ruff exclusions
+## Ruff rule decisions
 
-The exclusions in `quality_gate/policy/ruff.toml` have calibration reasons that
-are not apparent from the configuration alone. Reconsider them with evidence
-from the supported repository fleet before adding these rules:
+The [pinned stable-rule disposition inventory](ruff-rule-dispositions.md)
+classifies every stable rule in Ruff 0.16.4 and records why each rule is enabled
+or excluded. The policy test checks coverage against the pinned Ruff catalog
+and exact selected rule IDs. Revisit the inventory when the pin or supported
+Python corpus changes.
 
 - `RUF001`–`RUF003` produce confusable-character findings in multilingual
   product text, comments, and docstrings without identifying an identifier
@@ -83,9 +85,9 @@ from the supported repository fleet before adding these rules:
   safety or correctness invariant.
 - `RUF013` and `RUF020` overlap the typed-component contract. They enforce
   annotation spelling rather than another runtime invariant.
-- `RUF100` depends on the complete enabled-rule set and flagged intentional
-  suppressions for external or migration-only rules. `RUF101`–`RUF104` already
-  catch invalid or redirected suppressions.
+- `RUF100` is enabled after testing both a stale code in a multi-code `noqa`
+  and a suppression that matches an enabled finding. `PGH004` also rejects
+  code-free `noqa` comments; broad suppression comments are not accepted.
 - `S103` flags ordinary executable permissions such as `0o755`; `S104` treats
   binding to all interfaces as unsafe even where fleet deployment requires it.
 - `S310` and `S311` need data-flow context to distinguish allowed URL schemes
@@ -94,6 +96,49 @@ from the supported repository fleet before adding these rules:
   tool launches without evidence of shell expansion or untrusted input. The
   shell and injection rules remain enabled separately.
 
-Preview and removed Ruff rules are excluded because their contracts are
-unstable or Ruff no longer implements them. The selected rules and scoped
-exceptions remain defined by `quality_gate/policy/ruff.toml`.
+Preview rules remain disabled because their contracts are unstable, and removed
+rules are not selectable because Ruff no longer implements them. The selected
+rules and scoped exceptions remain defined by
+`quality_gate/policy/ruff.toml`.
+
+For Issue 218, the candidate policy was calibrated against each valid consumer's
+currently pinned release, using the same Ruff 0.16.4 binary and owned files:
+
+| Consumer | Pinned release | Owned files checked | Existing findings → candidate findings | Calibration |
+| --- | --- | ---: | ---: | --- |
+| ARGUS_BRAIN | v4.6.0 | 6 | 0 → 2 (`PIE810`: 1, `RUF100`: 1) | Complete |
+| ARGUS_WEB | v4.8.0 | 82 | 14 → 79 | Complete; 65 added findings across `BLE001`, `DTZ005`, `DTZ007`, `PGH003`, `PLR0912`, `PLW0603`, `PLW1510`, `PLW2901`, `PT012`, and `RUF100` |
+| ARGUS_tracker_multiuser | v4.7.0 | 106 | 0 → 194 | Partial; two Python files are missing manifest ownership |
+| ARGUS_TG | — | — | — | Blocked; an expired workflow waiver prevents manifest validation, so Ruff was not run |
+
+No consumer code or release pins were changed. The tracker result excludes the
+two unowned files, and the TG result is not inferred from an unverified scope.
+The full per-file evidence and manifest identities from this calibration are in
+`temp/issue218-consumer-corpus.json` in the task workspace; these findings need
+consumer-owner review before any release activation.
+
+The BRAIN timing check used the same six files and pinned Ruff binary after a
+warm-up, with three runs per policy. Baseline times were 21.534, 23.121, and
+22.261 ms (median 22.261 ms); candidate times were 24.539, 25.724, and
+24.638 ms (median 24.638 ms). The observed candidate median was 2.377 ms
+(10.7%) higher on this small, warm-cache corpus. WEB and tracker each had only
+one timing pair, so these measurements do not support a general performance
+claim.
+## Mypy boundaries
+
+`quality_gate/policy/mypy.ini` follows analyzable imports and does not suppress missing-import
+diagnostics globally. A missing or untyped third-party dependency needs a precise, reviewed boundary;
+do not skip first-party modules or use a blanket missing-import exception. The selected checks reject
+Any returned through typed interfaces, unparameterized generics, Any imported from untyped modules,
+open literal/enum matches, and broad or stale suppressions. The policy does not enable blanket strict
+mode.
+
+The unused-awaitable checks only see values whose types Mypy can identify. An explicit `Any` or
+dynamic dependency can hide an unawaited value, so those paths remain review gaps. Intentionally
+scheduled background tasks should be retained and handled explicitly. Exhaustiveness accepts a
+wildcard fallback; where the contract requires distinguishing every variant, use `assert_never` or
+an equivalent closed handling and review the domain meaning.
+
+Platform-specific API ignores keep their exact diagnostic code and include `unused-ignore` only where
+the target platform makes the underlying attribute disappear. This lets Linux and Windows checks
+share the policy without weakening unrelated diagnostics.

@@ -178,7 +178,8 @@ def _ready(
 
 def _candidate_from_artifact(api: GitHub, artifact_id: int) -> dict[str, object]:
 	with zipfile.ZipFile(io.BytesIO(api.archives[artifact_id])) as archive:
-		return json.loads(archive.read("candidate.json"))
+		candidate: dict[str, object] = json.loads(archive.read("candidate.json"))
+		return candidate
 
 
 class RegistryGitHub(GitHub):
@@ -406,7 +407,9 @@ class RepairedGitHub(GitHub):
 		if "evidence.json" in files:
 			self.artifacts[artifact_id]["workflow_run"] = {"id": 101, "head_sha": REPAIRED_SOURCE}
 			self.jobs[-1].update({"run_id": 101, "head_sha": REPAIRED_SOURCE})
-			job_id = int(self.jobs[-1]["id"])
+			raw_job_id = self.jobs[-1]["id"]
+			assert isinstance(raw_job_id, int)
+			job_id = raw_job_id
 			self.job_attempts[(job_id, attempt)] = copy.deepcopy(self.jobs[-1])
 		return artifact_id
 

@@ -4,15 +4,14 @@ import base64
 from typing import cast
 
 import pytest
-from test_release_rollout import FakeGitHub, PROVIDER, PROVIDER_SHA, NEXT_PROVIDER_SHA
 from test_consumer_rollout import _branch_contents
+from test_release_rollout import NEXT_PROVIDER_SHA, PROVIDER, PROVIDER_SHA, FakeGitHub
 
 from quality_gate import consumer_rollout
 from quality_gate.consumer_rollout import Consumer, _consumer_updates
 from quality_gate.publication import PublicationError
 from quality_gate.release_rollout import RolloutError, _commit_updates, _update_rollout
-from quality_gate.release_rollout_merge import _Overlay, _merge_entry
-
+from quality_gate.release_rollout_merge import _merge_entry, _Overlay
 
 TEMPLATE = "skills/setup-repo/assets/quality-workflow.yml"
 WORKFLOW = (
@@ -330,6 +329,4 @@ def test_rollout_rejects_branch_movement_before_publication(monkeypatch, moving)
 	client.mutations.clear()
 	with pytest.raises(RolloutError, match="changed during planning"):
 		rollout()
-	assert not any(
-		path.startswith("/git/refs") or path.startswith("/pulls") for _, path, _ in client.mutations
-	)
+	assert not any(path.startswith(("/git/refs", "/pulls")) for _, path, _ in client.mutations)

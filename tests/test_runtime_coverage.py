@@ -53,7 +53,11 @@ def consumer() -> Iterator[tuple[Path, Path, Manifest, RuntimeManager, ReleaseMa
 		release = ReleaseManifest(
 			"v5.1.0",
 			(),
-		(ExternalTool("coverage", "7.17.5", pin.name, hashlib.sha256(pin.read_bytes()).hexdigest()),),
+			(
+				ExternalTool(
+					"coverage", "7.17.5", pin.name, hashlib.sha256(pin.read_bytes()).hexdigest()
+				),
+			),
 		)
 		yield root, wheels, manifest, RuntimeManager(base / "c"), release
 
@@ -70,16 +74,23 @@ def test_setup_rejects_consumer_coverage_conflict_without_publishing_runtime(con
 	component = manifest.python[0]
 	old_manifest = replace(manifest, policy_release="v5.0.1")
 	old = manager.ensure(
-		root, old_manifest, component,
-		python_executable=Path(sys.executable), policy_root=wheels,
+		root,
+		old_manifest,
+		component,
+		python_executable=Path(sys.executable),
+		policy_root=wheels,
 		release_manifest=ReleaseManifest("v5.0.1", (), ()),
 	)
 	assert old.current
 	before = (root / "requirements.txt").read_bytes()
 	with pytest.raises(RuntimeUnavailable, match=r"coverage.*7\.17\.5"):
 		manager.ensure(
-			root, manifest, component, python_executable=Path(sys.executable),
-			policy_root=wheels, release_manifest=release,
+			root,
+			manifest,
+			component,
+			python_executable=Path(sys.executable),
+			policy_root=wheels,
+			release_manifest=release,
 		)
 	identity = runtime_identity(root, manifest, component)
 	assert not manager.inspect(root, identity).current
@@ -94,7 +105,9 @@ def test_repeat_setup_checks_selected_coverage_pin(consumer, tamper: str) -> Non
 	_requirements(root, wheels, "7.17.5")
 	component = manifest.python[0]
 	options = {
-		"python_executable": Path(sys.executable), "policy_root": wheels, "release_manifest": release,
+		"python_executable": Path(sys.executable),
+		"policy_root": wheels,
+		"release_manifest": release,
 	}
 	current = manager.ensure(root, manifest, component, **options)
 	assert current.current
@@ -102,11 +115,14 @@ def test_repeat_setup_checks_selected_coverage_pin(consumer, tamper: str) -> Non
 	if tamper != "unchanged":
 		arguments = (
 			["install", "--no-index", str(wheels / "coverage-7.17.4-py3-none-any.whl")]
-			if tamper == "downgraded" else ["uninstall", "-y", "coverage"]
+			if tamper == "downgraded"
+			else ["uninstall", "-y", "coverage"]
 		)
 		subprocess.run(
 			[str(current.python), "-m", "pip", *arguments],
-			check=True, capture_output=True, timeout=60,
+			check=True,
+			capture_output=True,
+			timeout=60,
 		)
 		with pytest.raises(RuntimeUnavailable, match=r"coverage.*7\.17\.5"):
 			manager.ensure(root, manifest, component, **options)

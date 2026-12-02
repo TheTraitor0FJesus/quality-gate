@@ -7,10 +7,12 @@ import sys
 import time
 from contextlib import AbstractContextManager
 from pathlib import Path
-
-import pytest
+from typing import cast
 
 import conftest
+import pytest
+from release_test_support import make_artifact, make_source
+
 import quality_gate.release as release
 from quality_gate.release import (
 	WINDOWS_MAX_WORKSPACE_PATH_CHARS,
@@ -18,7 +20,6 @@ from quality_gate.release import (
 	verify_product_candidate,
 	verify_release_candidate,
 )
-from release_test_support import make_artifact, make_source
 
 
 def test_release_controller_accepts_a_verified_self_host_candidate(tmp_path: Path) -> None:
@@ -84,9 +85,12 @@ def test_provider_release_path_preflight_stops_before_release_test_actions(
 	session = SimpleNamespace(items=(item,), config=SimpleNamespace(_tmp_path_factory=factory))
 	release_action = tmp_path / "release-action-ran"
 
-	with pytest.raises(pytest.UsageError, match="before test execution"):
-		conftest._preflight_release_test_paths(session)
+	def preflight_then_release() -> None:
+		conftest._preflight_release_test_paths(cast(pytest.Session, session))
 		release_action.touch()
+
+	with pytest.raises(pytest.UsageError, match="before test execution"):
+		preflight_then_release()
 
 	assert not release_action.exists()
 
@@ -117,7 +121,7 @@ def test_provider_release_candidate_preflight_reuses_the_allocated_path(
 	session = SimpleNamespace(items=(item,), config=SimpleNamespace(_tmp_path_factory=factory))
 	monkeypatch.setattr(conftest, "_default_release_workspace", lambda: None)
 
-	conftest._preflight_release_test_paths(session)
+	conftest._preflight_release_test_paths(cast(pytest.Session, session))
 
 	assert names == ["candidate"]
 	assert item.stash[conftest._RELEASE_CANDIDATE_PATH] == candidate

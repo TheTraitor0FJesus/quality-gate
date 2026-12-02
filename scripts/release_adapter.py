@@ -39,7 +39,6 @@ from quality_gate.release_contract import (
 from quality_gate.runner import bootstrap_check as run_bootstrap_check
 from quality_gate.runtime import RuntimeUnavailable
 from quality_gate.temp_workspace import temporary_workspace
-
 from scripts.release_metadata import (
 	ArtifactIdentity,
 	ReleaseError,
@@ -48,7 +47,6 @@ from scripts.release_metadata import (
 	validate_source_sha,
 	validate_version_projections,
 )
-
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024

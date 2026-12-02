@@ -81,7 +81,6 @@ def _run_stage(
 		subprocess.run(command, check=True, timeout=timeout, stdout=stdout, env=env)
 
 
-
 def _run_release_build(*, pull_request: bool = False) -> None:
 
 	candidate: dict[str, object] = {}
@@ -106,7 +105,9 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			component.tests_applicable and "tests" in component.test_paths
 			for component in manifest.python
 		):
-			raise SystemExit("release: independent full pytest must cover the complete tests directory")
+			raise SystemExit(
+				"release: independent full pytest must cover the complete tests directory"
+			)
 	subprocess_timeout = load_release_timeout(root, "subprocess_seconds")
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
@@ -323,7 +324,6 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			],
 		}
 		_write_json(output / "evidence.json", evidence)
-
 
 
 def main(*, pull_request: bool = False) -> None:

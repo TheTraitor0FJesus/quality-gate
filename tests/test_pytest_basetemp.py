@@ -7,18 +7,20 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import conftest
 import pytest
 
 
-def _config(basetemp: Path | None = None) -> tuple[SimpleNamespace, list]:
-	cleanups: list = []
-	config = SimpleNamespace(
-		option=SimpleNamespace(basetemp=basetemp), add_cleanup=cleanups.append
+def _config(basetemp: Path | None = None) -> tuple[pytest.Config, list[Callable[[], None]]]:
+	cleanups: list[Callable[[], None]] = []
+	config = cast(
+		pytest.Config,
+		SimpleNamespace(option=SimpleNamespace(basetemp=basetemp), add_cleanup=cleanups.append),
 	)
 	return config, cleanups
 

@@ -34,8 +34,6 @@ RESULT_LINE = re.compile(
 )
 
 
-
-
 def _run_cli(
 	executable: Path, root: Path, environment: dict[str, str], *arguments: str
 ) -> subprocess.CompletedProcess[str]:

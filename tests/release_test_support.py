@@ -103,7 +103,12 @@ jobs:
 		("commit", "-m", "source"),
 	):
 		result = subprocess.run(
-			["git", *arguments], cwd=root, env=environment, capture_output=True, text=True
+			["git", *arguments],
+			cwd=root,
+			env=environment,
+			capture_output=True,
+			check=False,
+			text=True,
 		)
 		assert result.returncode == 0, result.stderr
 

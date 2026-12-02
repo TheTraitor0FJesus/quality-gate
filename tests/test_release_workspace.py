@@ -51,16 +51,21 @@ def test_release_audit_cache_uses_a_short_external_directory(
 	monkeypatch.setattr(release_audit, "_validate_windows_runtime_path_budget", lambda *_: None)
 	cache_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
 
-	with release_audit.release_cache_environment(
-		source, {}, cache_parent=cache_parent
-	) as (cache_root, environment):
+	with release_audit.release_cache_environment(source, {}, cache_parent=cache_parent) as (
+		cache_root,
+		environment,
+	):
 		assert cache_root.parent == cache_parent.resolve()
 		assert cache_root.name.startswith("qg-")
 		assert len(cache_root.name) <= 11
 		assert environment[cache_key] == str(cache_root)
 		if os.name == "nt":
-			paths = release_audit._runtime_tool_paths(Path(__file__).parents[1], Path("C:/qg-12345678"))
-			assert all(len(str(path)) <= release_audit.WINDOWS_RUNTIME_PATH_LIMIT_CHARS for path in paths)
+			paths = release_audit._runtime_tool_paths(
+				Path(__file__).parents[1], Path("C:/qg-12345678")
+			)
+			assert all(
+				len(str(path)) <= release_audit.WINDOWS_RUNTIME_PATH_LIMIT_CHARS for path in paths
+			)
 
 
 def test_runtime_path_preflight_does_not_read_missing_dependency_input(tmp_path: Path) -> None:
@@ -86,7 +91,5 @@ def test_release_audit_rejects_runtime_path_over_budget_before_preparation(
 	cache_parent.mkdir()
 
 	with pytest.raises(release_audit.ReleaseCacheError, match="runtime cache path is too long"):
-		with release_audit.release_cache_environment(
-			source, {}, cache_parent=cache_parent
-		):
+		with release_audit.release_cache_environment(source, {}, cache_parent=cache_parent):
 			pytest.fail("runtime preparation was reached with an unsafe cache path")

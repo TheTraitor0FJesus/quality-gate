@@ -126,26 +126,21 @@ outcomes for the same currently eligible file.
 
 The provider must review the exact selected rule set before enabling reuse for a
 new policy release. In this policy, `I` is the import-classification dependency;
-the selected file-local rules inspect the current file, while `RUF101` through
-`RUF104` suppression behavior is bound by the current file bytes and policy/config
-identity. If a selected rule, format-specific exclusion or option introduces an
+the selected file-local rules inspect the current file, while `RUF100` and
+`RUF101` through `RUF104` suppression behavior is bound by the current file bytes
+and policy/config identity. If a selected rule, format-specific exclusion or option introduces an
 unmodeled package, cross-file or discovery dependency, the provider runs the full
 current scope and does not publish a local record for that check.
 
-The reviewed selection is `E`, `F`, `I`, `UP`, `N`, `ANN`, `T20`, `E722`,
-`C901`, `PLR0915`, `PLR2004`, `ERA`, `B`, `RUF006`, `RUF008`, `RUF009`,
-`RUF012`, `RUF016`, `RUF017`, `RUF018`, `RUF024`, `RUF032`, `RUF040`,
-`RUF043`, `RUF048`, `RUF049`, `RUF053`, `RUF059`, `RUF060`, `RUF063`,
-`RUF064`, `RUF068`, `RUF101`–`RUF104`, `RUF200`, `S101`, `S102`, `S105`–`S108`,
-`S110`–`S113`, `S201`, `S202`, `S301`–`S306`, `S308`, `S312`–`S319`,
-`S321`, `S323`, `S324`, `S501`–`S509`, `S601`, `S602`, `S604`, `S605`,
-`S608`–`S612`, `S701`, `S702` and `S704`. The checked policy also specifies
-`W191` as ignored and has no format-only exclusion. Discovery and exclusion
-decisions are repeated for the full current scope; `I` is rechecked across that
-scope instead of reusing its outcomes.
-File-local reuse is enabled only for this reviewed policy's exact LF or CRLF
-bytes with Ruff 0.16.4. Other policy bytes or tool versions execute the complete
-current scope without publishing file-local evidence until separately reviewed.
+The current reviewed policy selects 397 stable Ruff rule IDs explicitly, sets
+`preview = false`, and has no global ignore list or format-only exclusion. Its
+per-file exceptions and rule-by-rule rationale are listed in the [Ruff rule
+dispositions](ruff-rule-dispositions.md). Discovery and exclusion decisions are
+repeated for the full current scope; `I` is rechecked across that scope instead
+of reusing its outcomes. The reviewed policy's exact LF and CRLF bytes are
+allowlisted in `quality_gate/evidence_identity.py` with Ruff 0.16.4. Other policy
+bytes or tool versions run the complete current scope without publishing
+file-local evidence until separately reviewed.
 
 Current Ruff discovery and check outcomes remain separate. The provider looks up
 evidence only for files currently eligible for that check. It executes all cache

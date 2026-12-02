@@ -19,6 +19,21 @@ from quality_gate.operation import GateOperation
 from quality_gate.reporting import render
 
 
+def _use_native_ruff(edit_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	policy_root = edit_cache / "releases/v2.4.2"
+	artifact = ruff_artifact(policy_root, verify_release(policy_root))
+	native = tool_path(PolicyCache(edit_cache), artifact.sha256)
+	assert native.is_file()
+	ordinary_tool = runner._tool_command
+	monkeypatch.setattr(
+		runner,
+		"_tool_command",
+		lambda prepared, python, name: (
+			[str(native)] if name == "ruff" else ordinary_tool(prepared, python, name)
+		),
+	)
+
+
 @pytest.mark.parametrize(
 	"boundary", ["discovery", "report", "configuration", "other", "argv", "syntax", "format-exit"]
 )
@@ -35,18 +50,7 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	payload["phase"] = "validate"
 	exit_code, report = invoke(payload)
 	assert exit_code == 0, report
-	policy_root = edit_cache / "releases/v2.4.2"
-	artifact = ruff_artifact(policy_root, verify_release(policy_root))
-	native = tool_path(PolicyCache(edit_cache), artifact.sha256)
-	assert native.is_file()
-	ordinary_tool = runner._tool_command
-	monkeypatch.setattr(
-		runner,
-		"_tool_command",
-		lambda prepared, python, name: (
-			[str(native)] if name == "ruff" else ordinary_tool(prepared, python, name)
-		),
-	)
+	_use_native_ruff(edit_cache, monkeypatch)
 	example.write_bytes(b"value=missing\n")
 	if boundary == "configuration":
 		(tmp_path / "pyproject.toml").write_bytes(b"#" + b"x" * (256 * 1024) + b"\n")
@@ -146,10 +150,11 @@ def test_edit_evidence_is_reused_by_staged_gate(
 		"prepare",
 		lambda root, **kwargs: original_prepare(root, cache_dir=edit_cache, **kwargs),
 	)
+	_use_native_ruff(edit_cache, monkeypatch)
 	verdict = runner.check(tmp_path)
 	ruff = next(item for item in verdict.results if item.check_id == "python.component_1.ruff")
 	assert ruff.status == Status.FAILED, ruff
-	assert "9 per-file results reused, 1 executed" in ruff.summary
+	assert "9 per-file results reused, 1 executed" in ruff.summary, ruff.findings
 	assert verdict.operation is not None
 	assert any(stage.stage == "cleanup" for stage in verdict.operation.stages)
 	assert ruff.telemetry is not None and ruff.telemetry.stage == ruff.check_id
@@ -195,7 +200,7 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	second = runner.check(tmp_path)
 	ruff = next(item for item in second.results if item.check_id == "python.component_1.ruff")
 	assert ruff.status == Status.FAILED, ruff
-	assert "9 per-file results reused, 1 executed" in ruff.summary
+	assert "9 per-file results reused, 1 executed" in ruff.summary, ruff.findings
 	assert any(item.path == paths[2] for item in ruff.findings)
 
 	# Changing only the staged mode must invalidate that file's previous evidence.
@@ -210,6 +215,7 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	assert ruff.status == Status.FAILED, ruff
 	assert "8 per-file results reused, 2 executed" in ruff.summary
 	assert any(item.path == paths[2] for item in ruff.findings)
+
 
 	# Newly staged members execute; deleted members leave the checked scope.
 	new_path = "src/added.py"
@@ -243,3 +249,71 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	assert ruff.status == Status.FAILED, ruff
 	assert "8 per-file results reused, 2 executed" in ruff.summary
 	assert any(item.path == paths[2] for item in ruff.findings)
+
+
+def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
+	tmp_path: Path, edit_cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	for flag in ("CI", "GITHUB_ACTIONS", "QUALITY_GATE_ADMISSION_CI"):
+		monkeypatch.delenv(flag, raising=False)
+	example = managed(tmp_path, edit_cache)
+	example.write_bytes(b"import os  # noqa: F401, F821\n\nvalue = missing\n")
+	for args in (("init",), ("add", ".")):
+		subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+	(tmp_path / "src/untracked.py").write_bytes(b"value = 1  # noqa: F821\n")
+	cache_home = str(tmp_path.parent / f"{tmp_path.name}-user-cache")
+	monkeypatch.setenv("LOCALAPPDATA", cache_home)
+	monkeypatch.setenv("XDG_CACHE_HOME", cache_home)
+	monkeypatch.setattr(
+		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
+	)
+	_use_native_ruff(edit_cache, monkeypatch)
+	real_run = GateOperation.run_process
+	commands: list[list[str]] = []
+
+	def record(self: GateOperation, command: list[str], **options: Any) -> tuple[int, bytes, bytes]:
+		commands.append(command)
+		return real_run(self, command, **options)
+
+	monkeypatch.setattr(GateOperation, "run_process", record)
+
+	def check() -> Any:
+		return next(
+			result
+			for result in runner.check(tmp_path).results
+			if result.check_id == "python.component_1.ruff"
+		)
+
+	def ruff_launches() -> list[list[str]]:
+		return [command for command in commands if "ruff" in " ".join(command).casefold()]
+
+	def assert_ruff_launches() -> None:
+		launched = ruff_launches()
+		assert len(launched) == 4, launched
+		assert sum("check" in command and "--show-files" in command for command in launched) == 1, launched
+		assert sum(
+			"check" in command
+			and "--select" in command
+			and command[command.index("--select") + 1] == "I"
+			for command in launched
+		) == 1, launched
+		assert sum(
+			"check" in command and "--show-files" not in command and "--select" not in command
+			for command in launched
+		) == 1, launched
+		assert sum("format" in command for command in launched) == 1, launched
+
+	ruff = check()
+	assert ruff.status is Status.FAILED, ruff.findings
+	assert any("RUF100" in finding.message for finding in ruff.findings)
+	assert any("F821" in finding.message for finding in ruff.findings)
+	assert all("src/untracked.py" not in finding.path for finding in ruff.findings)
+	assert_ruff_launches()
+
+	commands.clear()
+	example.write_bytes(b"import os  # noqa: F401\n\nvalue = 1\n")
+	subprocess.run(["git", "add", "src/example.py"], cwd=tmp_path, check=True, capture_output=True)
+	ruff = check()
+	assert ruff.status is Status.PASSED, ruff
+	assert not any("RUF100" in finding.message or "F821" in finding.message for finding in ruff.findings)
+	assert_ruff_launches()

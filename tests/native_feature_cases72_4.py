@@ -141,10 +141,10 @@ from native_feature_support72 import (
 	runner as runner,
 )
 from native_feature_support72 import (
-	shutil as shutil,
+	short_native_cache_root as short_native_cache_root,
 )
 from native_feature_support72 import (
-	short_native_cache_root as short_native_cache_root,
+	shutil as shutil,
 )
 from native_feature_support72 import (
 	stat as stat,
@@ -313,16 +313,16 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 	shutil.copytree(source_policy_dir, fixture_policy_dir)
 	mypy_config = fixture_policy_dir / "mypy.ini"
 	original_config = mypy_config.read_text(encoding="utf-8")
-	assert "follow_imports = skip" in original_config
-	assert "ignore_missing_imports = True" in original_config
-	fixture_config = original_config.replace("follow_imports = skip", "follow_imports = normal")
+	assert "follow_imports = normal" in original_config
+	assert "ignore_missing_imports = False" in original_config
+	fixture_config = original_config.replace("follow_imports = normal", "follow_imports = skip")
 	fixture_config = fixture_config.replace(
-		"ignore_missing_imports = True", "ignore_missing_imports = False"
+		"ignore_missing_imports = False", "ignore_missing_imports = True"
 	)
 	fixture_config += "\nmypy_path = src\nexplicit_package_bases = True\n"
 	assert fixture_config != original_config
-	assert "follow_imports = normal" in fixture_config
-	assert "ignore_missing_imports = False" in fixture_config
+	assert "follow_imports = skip" in fixture_config
+	assert "ignore_missing_imports = True" in fixture_config
 	assert "mypy_path = src" in fixture_config
 	assert "explicit_package_bases = True" in fixture_config
 	mypy_config.write_text(fixture_config, encoding="utf-8")

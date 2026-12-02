@@ -200,16 +200,17 @@ def prepare_edit_cache(cache: Path, version: str = "v2.4.2") -> Path:
 			)
 		)
 		if source_tool is not None:
-			tool_version = source_tool.version
+			source_version = source_tool.version
 			content = ruff_content
 		else:
+			source_version = tool_version
 			content = b"tool fixture"
 		(release / path).write_bytes(content)
 		manifest.extend(
 			[
 				"[[release.tools]]",
 				f'name = "{name}"',
-				f'version = "{tool_version}"',
+				f'version = "{source_version}"',
 				f'path = "{path}"',
 				f'sha256 = "{digest(content)}"',
 			]

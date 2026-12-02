@@ -323,8 +323,8 @@ def _mypy_traceback_exception_type(findings: object) -> str | None:
 				continue
 			if not in_traceback:
 				continue
-			line = line.strip().removeprefix("|").strip()
-			match = _AUDIT_MYPY_EXCEPTION_TYPE.match(line)
+			traceback_line = line.strip().removeprefix("|").strip()
+			match = _AUDIT_MYPY_EXCEPTION_TYPE.match(traceback_line)
 			if match is not None:
 				return match.group("type").rsplit(".", 1)[-1]
 	return None

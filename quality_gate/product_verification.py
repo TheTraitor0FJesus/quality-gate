@@ -293,10 +293,10 @@ def verify_transport(
 	by_identity = {(item["producer"], item["platform"]): item for item in results}
 	seen: set[tuple[str, str]] = set()
 	for proof in proofs:
-		proof = _object(
+		proof_record = _object(
 			proof, {"producer", "platform", "run", "job", "artifact", "upload_log"}, "proof"
 		)
-		identity = (proof["producer"], proof["platform"])
+		identity = (proof_record["producer"], proof_record["platform"])
 		if (
 			not all(_name(item) for item in identity)
 			or identity not in by_identity
@@ -304,7 +304,7 @@ def verify_transport(
 		):
 			raise VerificationError("unexpected or duplicate transport proof")
 		seen.add(identity)
-		run, job, artifact = proof["run"], proof["job"], proof["artifact"]
+		run, job, artifact = proof_record["run"], proof_record["job"], proof_record["artifact"]
 		if not all(isinstance(item, dict) for item in (run, job, artifact)):
 			raise VerificationError("invalid Actions records")
 		repository = run.get("repository")
@@ -331,7 +331,9 @@ def verify_transport(
 		):
 			raise VerificationError("producer job is incomplete or mismatched")
 		upload_number = _upload_step_number(job)
-		upload_log = _object(proof["upload_log"], {"job_id", "step_number", "text"}, "upload log")
+		upload_log = _object(
+			proof_record["upload_log"], {"job_id", "step_number", "text"}, "upload log"
+		)
 		if (
 			type(upload_log["job_id"]) is not int
 			or upload_log["job_id"] != job_id

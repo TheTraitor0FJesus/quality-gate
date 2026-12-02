@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots as isolate_runner_unit_tests_from_host_gate_slots,
+)
+from runner_operation_fixtures import (
 	use_long_windows_staging_limit_for_gate_temp_workspace as use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
@@ -165,9 +167,7 @@ def test_format_uses_only_explicit_paths(monkeypatch: pytest.MonkeyPatch) -> Non
 	assert "RAYON_NUM_THREADS" not in environments[0]
 
 
-def test_policy_access_error_is_unchecked(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_policy_access_error_is_unchecked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
 	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
 
@@ -239,8 +239,6 @@ def test_test_free_component_has_no_gate_test_result(
 	verdict = runner.check(root)
 
 	assert not any(result.check_id.endswith(".pytest") for result in verdict.results)
-
-
 
 
 def test_missing_test_path_is_unchecked_without_hiding_other_checks(

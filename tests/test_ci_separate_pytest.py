@@ -123,9 +123,10 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	capsys: pytest.CaptureFixture[str],
 ) -> None:
 	from cli_feature_support72 import _disposable_repository, _git
-	from scripts import release_adapter
+
 	from quality_gate.contracts import load_manifest
 	from quality_gate.distribution import PolicyCache, verify_release
+	from scripts import release_adapter
 
 	configured = os.environ.get("QUALITY_GATE_POLICY_ROOT")
 	policy_root = (

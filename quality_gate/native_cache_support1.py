@@ -94,7 +94,8 @@ def _read_bounded_json(path: _native.Path) -> object | None:
 			payload = stream.read(_native._MAX_MARKER_BYTES + 1)
 		if len(payload) > _native._MAX_MARKER_BYTES:
 			return None
-		return _native.json.loads(payload.decode("utf-8"))
+		value: object = _native.json.loads(payload.decode("utf-8"))
+		return value
 	except (OSError, UnicodeError, _native.json.JSONDecodeError, RecursionError):
 		return None
 

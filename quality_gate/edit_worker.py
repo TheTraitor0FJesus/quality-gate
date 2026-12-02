@@ -88,7 +88,7 @@ def main(
 		result = unchecked("invalid_request")
 	# This is a process protocol boundary. Unexpected implementation failures must
 	# never leak an exception containing source, configuration or subprocess output.
-	except Exception:
+	except Exception:  # noqa: BLE001
 		result = unchecked("tool_output")
 	_apply_phase_metadata(result, request)
 	if types:

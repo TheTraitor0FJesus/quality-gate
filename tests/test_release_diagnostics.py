@@ -334,8 +334,6 @@ def test_release_audit_requests_traceback_for_mypy_only() -> None:
 	]
 
 
-
-
 def test_audit_failure_diagnostic_reports_safe_exception_metadata(tmp_path: Path) -> None:
 	evidence = tmp_path / "audit-diagnostic.json"
 	private_detail = "scanner output must not escape"

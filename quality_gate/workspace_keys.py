@@ -213,7 +213,7 @@ def _remove_published_temporary(
 			identity,
 			content_size,
 		)
-	except FileNotFoundError as error:
+	except FileNotFoundError:
 		if _published_name_matches(
 			parent,
 			target_name,
@@ -222,7 +222,7 @@ def _remove_published_temporary(
 			content_size=content_size,
 		):
 			return
-		raise error
+		raise
 	if not _published_name_matches(
 		parent,
 		target_name,
@@ -392,7 +392,7 @@ def _remove_key_staging_link(parent: int, path: Path, expected: os.stat_result, 
 			):
 				try:
 					os.unlink(name, dir_fd=parent)
-				except FileNotFoundError as error:
+				except FileNotFoundError:
 					if not _published_name_matches(
 						parent,
 						path.name,
@@ -400,7 +400,7 @@ def _remove_key_staging_link(parent: int, path: Path, expected: os.stat_result, 
 						link_count=_SINGLE_LINK_COUNT,
 						content_size=expected.st_size,
 					):
-						raise error
+						raise
 				os.fsync(parent)
 	finally:
 		os.close(descriptor)
