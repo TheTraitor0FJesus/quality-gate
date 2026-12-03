@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from . import runner as _runner
 from .contracts import MAX_TELEMETRY_TEXT
-from .runner_python_tools import run_python_tool
+from .runner_python_tools import PythonToolTimeout, run_python_tool
 
 if TYPE_CHECKING:
 	from .runner_ruff_evidence import LookupStats
@@ -143,6 +143,15 @@ def _full_ruff_result(
 		)
 	except _runner.QualityGateError as error:
 		errors.append(_runner._command_error(check_id, error))
+	except PythonToolTimeout as error:
+		operation = _runner.current_operation()
+		if operation is not None:
+			operation.record_result(
+				_runner._command_results(
+					[check_id], [_runner._command_error(check_id, error.failure)], {}
+				)[0]
+			)
+		raise
 	return _runner._command_results([check_id], errors, {})[0]
 
 

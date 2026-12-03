@@ -17,6 +17,16 @@ from .verification_evidence import engine_identity
 _MAX_TOOL_COMMAND_UNITS = 24_000
 
 
+class PythonToolTimeout(_runner.OperationTimeoutError):
+	"""An interrupted batch sequence with completed diagnostic evidence."""
+
+	def __init__(
+		self, timeout: _runner.OperationTimeoutError, failure: _runner.QualityGateError
+	) -> None:
+		super().__init__(str(timeout))
+		self.failure = failure
+
+
 def _command_units(command: list[str]) -> int:
 	return len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
 
@@ -89,6 +99,15 @@ def _run_ruff_batches(
 		except _runner.QualityGateError as error:
 			exit_code = max(exit_code, error.exit_code)
 			message = (message + "\n" + str(error))[: _runner.MAX_COMMAND_OUTPUT_CHARS]
+		except _runner.OperationTimeoutError as error:
+			if exit_code:
+				raise PythonToolTimeout(
+					error,
+					_runner.QualityGateError(
+						message, check_id="runtime.command", exit_code=exit_code
+					),
+				) from error
+			raise
 	if exit_code:
 		raise _runner.QualityGateError(
 			message,
@@ -145,7 +164,9 @@ def _component_commands(
 				SourceFile(path, (actual_root / path).read_bytes(), "") for path in arguments
 			]
 			stubs = tuple(f"{declaration.path}/{root}" for root in declaration.stub_roots)
-			modules = _source_module_targets(sources, (declaration.path, *roots), stubs)
+			modules = _source_module_targets(
+				sources, (declaration.path, *roots), stubs, repository_root=actual_root
+			)
 			mypy_arguments = [f"--module={module}" for module in modules]
 		commands.append(
 			(
@@ -464,6 +485,8 @@ def _execute_commands(
 				except (_runner.NativeToolCacheError, _runner.QualityGateError) as error:
 					run_errors.append(_runner._command_error(check_id, error))
 		except _runner.OperationTimeoutError as error:
+			if isinstance(error, PythonToolTimeout):
+				run_errors.append(_runner._command_error(check_id, error.failure))
 			if not any(
 				item.check_id == check_id and item.exit_code != _runner.EXIT_UNCHECKED
 				for item in run_errors

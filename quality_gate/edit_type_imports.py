@@ -113,7 +113,11 @@ def _module_name(path: Path) -> str | None:
 
 
 def _source_module_targets(
-	sources: list[SourceFile], scopes: tuple[str, ...], stub_roots: tuple[str, ...]
+	sources: list[SourceFile],
+	scopes: tuple[str, ...],
+	stub_roots: tuple[str, ...],
+	*,
+	repository_root: Path | None = None,
 ) -> tuple[str, ...]:
 	scopes = (*scopes, *stub_roots)
 	local_modules = _local_modules(sources, scopes)
@@ -145,7 +149,27 @@ def _source_module_targets(
 		if previous_path != source.path:
 			# Module selection prefers a sibling stub and cannot prove implementation coverage.
 			raise EditError("dependencies")
+	if repository_root is not None:
+		_validate_module_paths(repository_root, module_paths, scopes)
 	return tuple(sorted(module_paths))
+
+
+def _validate_module_paths(root: Path, modules: dict[str, str], scopes: tuple[str, ...]) -> None:
+	for module, source in modules.items():
+		relative = Path(*module.split("."))
+		for scope in (".", *scopes):
+			base = root / scope / relative
+			candidates = (
+				base.with_suffix(".py"),
+				base.with_suffix(".pyi"),
+				base / "__init__.py",
+				base / "__init__.pyi",
+			)
+			if any(
+				path.is_file() and path.resolve() != (root / source).resolve()
+				for path in candidates
+			):
+				raise EditError("dependencies")
 
 
 def _source_imports(source: SourceFile, local_modules: set[str]) -> list[list[str]]:

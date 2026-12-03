@@ -346,3 +346,41 @@ __all__ = [
 	"test_missing_test_path_is_unchecked_without_hiding_other_checks",
 	"test_component_runtime_failure_does_not_hide_other_components",
 ]
+
+
+def test_ruff_batch_deadline_retains_completed_failure(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	from quality_gate.operation import GateOperation, OperationTimeoutError
+
+	calls = 0
+
+	def controlled_process(
+		_command: list[str], _root: Path, _environment: dict[str, str], *, timeout: float
+	) -> None:
+		nonlocal calls
+		assert timeout > 0
+		calls += 1
+		if calls == 1:
+			raise runner.QualityGateError("late.py: F821", check_id="runtime.command", exit_code=1)
+		raise OperationTimeoutError("controlled overall deadline")
+
+	monkeypatch.setattr(runner, "run", controlled_process)
+	command = [
+		"ruff",
+		"check",
+		"--config",
+		"ruff.toml",
+		*[f"module_{i:04d}_{'x' * 50}.py" for i in range(700)],
+	]
+	with GateOperation(tmp_path, "check") as operation:
+		with pytest.raises(OperationTimeoutError, match="controlled overall deadline"):
+			runner._execute_commands(
+				tmp_path,
+				{"RUFF_CACHE_DIR": str(tmp_path)},
+				[("python.component_1.ruff", command, 30)],
+				30,
+				time.monotonic() + 30,
+			)
+		assert operation.results[0].status is runner.Status.FAILED
+		assert "F821" in repr(operation.results[0].findings)

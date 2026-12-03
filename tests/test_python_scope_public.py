@@ -23,6 +23,10 @@ from quality_gate.runtime import RuntimeManager
 
 _LONG_ARGUMENT_SCOPE_FILES = 700
 _EXIT_UNCHECKED = 2
+_STUB_EXCLUSION = (
+	'\n[[python_scope_exclusions]]\nname = "stub"\npaths = ["app/api.pyi"]\n'
+	'reason = "Intentional stub exclusion fixture."\n'
+)
 
 
 @pytest.mark.parametrize(
@@ -134,9 +138,9 @@ stub_roots = ["stubs"]
 	assert f"python.component_1.{kind}: passed" in repaired.stdout
 
 
-@pytest.mark.parametrize("sibling_stub", [False, True])
+@pytest.mark.parametrize("sibling_stub", [False, True, "excluded"])
 def test_native_staged_large_owned_scope_fits_windows_process_arguments(
-	native_hook_root: Path, monkeypatch: pytest.MonkeyPatch, sibling_stub: bool
+	native_hook_root: Path, monkeypatch: pytest.MonkeyPatch, sibling_stub: bool | str
 ) -> None:
 	"""A supported large Python scope must reach both analyzers on Windows."""
 	bridge, _ = _load_native_bridge()
@@ -161,6 +165,11 @@ source_roots = ["tools"]
 ''',
 		encoding="utf-8",
 	)
+	if sibling_stub == "excluded":
+		manifest_path.write_text(
+			manifest_path.read_text(encoding="utf-8") + _STUB_EXCLUSION,
+			encoding="utf-8",
+		)
 	(repository / "app").mkdir()
 	(repository / "tools").mkdir()
 	# Unique, long paths exceed CreateProcess's direct command-line bound.
@@ -202,7 +211,25 @@ source_roots = ["tools"]
 	if sibling_stub:
 		assert result.returncode == _EXIT_UNCHECKED, result.stdout + result.stderr
 		assert "python.component_1.mypy: unchecked" in result.stdout
+		if sibling_stub == "excluded":
+			manifest_path.write_text(
+				manifest_path.read_text(encoding="utf-8").replace(_STUB_EXCLUSION, ""),
+				encoding="utf-8",
+			)
 		(repository / "app/api.pyi").unlink()
+		if sibling_stub == "excluded":
+			repaired_manifest = load_manifest(repository)
+			assert (
+				RuntimeManager(cache)
+				.ensure(
+					repository,
+					repaired_manifest,
+					repaired_manifest.python[0],
+					python_executable=Path(sys.executable),
+					install=reuse_tools,
+				)
+				.current
+			)
 		subprocess.run(["git", "add", "--all"], cwd=repository, check=True, capture_output=True)
 		negative = bridge.run_released_command(
 			repository,

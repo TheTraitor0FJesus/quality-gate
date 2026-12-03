@@ -230,7 +230,9 @@ class _TypingInvocation:
 			repository_root=self.root,
 		)
 		source_modules = (
-			_source_module_targets(sources, (path, *source_roots), stub_roots)
+			_source_module_targets(
+				sources, (path, *source_roots), stub_roots, repository_root=self.snapshot
+			)
 			if source_roots or stub_roots
 			else ()
 		)
