@@ -15,9 +15,9 @@ from quality_gate.python_scope import resolve_scope
 from quality_gate.runner import _OperationResults
 from quality_gate.runner_python_scope import python_scope
 
-
 EDIT_SOURCE_LIMIT = 1024
 LARGE_SOURCE_BYTES = 16 * 1024 * 1024 + 1
+ERROR_PRIVILEGE_NOT_HELD = 1314
 
 
 def test_external_tests_stubs_and_auxiliary_files_have_one_owner() -> None:
@@ -113,7 +113,10 @@ def test_staged_scope_accepts_safe_non_python_file_symlink(tmp_path: Path) -> No
 	try:
 		(docs / "current.md").symlink_to("guide.md")
 	except OSError as error:
-		if error.errno in {errno.EPERM, errno.EACCES} or getattr(error, "winerror", None) == 1314:
+		if (
+			error.errno in {errno.EPERM, errno.EACCES}
+			or getattr(error, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD
+		):
 			pytest.skip("the host does not grant permission to create symbolic links")
 		raise
 
@@ -173,7 +176,10 @@ def test_staged_scope_does_not_hide_python_behind_links(tmp_path: Path, kind: st
 	try:
 		link.symlink_to(targets[kind], target_is_directory=kind == "directory")
 	except OSError as error:
-		if error.errno in {errno.EPERM, errno.EACCES} or getattr(error, "winerror", None) == 1314:
+		if (
+			error.errno in {errno.EPERM, errno.EACCES}
+			or getattr(error, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD
+		):
 			pytest.skip("the host does not grant permission to create symbolic links")
 		raise
 	results = _OperationResults(root)

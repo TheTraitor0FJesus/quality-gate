@@ -22,6 +22,7 @@ from quality_gate.hooks import commit_gate_timeout_seconds
 from quality_gate.runtime import RuntimeManager
 
 _LONG_ARGUMENT_SCOPE_FILES = 700
+_EXIT_UNCHECKED = 2
 
 
 @pytest.mark.parametrize(
@@ -199,7 +200,7 @@ source_roots = ["tools"]
 		capture_output=True,
 	)
 	if sibling_stub:
-		assert result.returncode == 2, result.stdout + result.stderr
+		assert result.returncode == _EXIT_UNCHECKED, result.stdout + result.stderr
 		assert "python.component_1.mypy: unchecked" in result.stdout
 		(repository / "app/api.pyi").unlink()
 		subprocess.run(["git", "add", "--all"], cwd=repository, check=True, capture_output=True)
