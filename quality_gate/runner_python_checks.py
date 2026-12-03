@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from . import runner as _runner
 from .contracts import MAX_TELEMETRY_TEXT
+from .runner_python_tools import run_python_tool
 
 if TYPE_CHECKING:
 	from .runner_ruff_evidence import LookupStats
@@ -132,7 +133,7 @@ def _full_ruff_result(
 	check_id, command, timeout = specification
 	errors: list[_runner.QualityGateError] = []
 	try:
-		_runner.run(
+		run_python_tool(
 			[*command, "--no-cache"],
 			context.root,
 			_runner._ruff_environment(environment),

@@ -77,6 +77,15 @@ class _ScopeBuilder(ast.NodeVisitor):
 		binding = _Binding(target, self.conditional_depth > 0)
 		scope.bindings.setdefault(name, []).append(binding)
 
+	def _add_comprehension_binding(self, name: str, target: str | None) -> None:
+		scope = self.current
+		while scope.kind == "comprehension" and scope.parent is not None:
+			scope = scope.parent
+		previous = self.current
+		self.current = scope
+		self._add_binding(name, target)
+		self.current = previous
+
 	def visit_Name(self, node: ast.Name) -> None:
 		if isinstance(node.ctx, (ast.Store, ast.Del)):
 			self._add_binding(node.id)
@@ -109,7 +118,10 @@ class _ScopeBuilder(ast.NodeVisitor):
 			if isinstance(node.target, ast.Name)
 			else None
 		)
-		self._visit_assignment_target(node.target, alias)
+		if self.current.kind == "comprehension" and isinstance(node.target, ast.Name):
+			self._add_comprehension_binding(node.target.id, alias)
+		else:
+			self._visit_assignment_target(node.target, alias)
 
 	def _visit_assignment_target(self, target: ast.expr, alias: str | None) -> None:
 		if isinstance(target, ast.Name) and isinstance(target.ctx, ast.Store):
@@ -210,6 +222,39 @@ class _ScopeBuilder(ast.NodeVisitor):
 		self.visit(node.body)
 		self.current = previous
 
+	def visit_ListComp(self, node: ast.ListComp) -> None:
+		self._visit_comprehension(node, (node.elt,))
+
+	def visit_SetComp(self, node: ast.SetComp) -> None:
+		self._visit_comprehension(node, (node.elt,))
+
+	def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+		self._visit_comprehension(node, (node.elt,))
+
+	def visit_DictComp(self, node: ast.DictComp) -> None:
+		self._visit_comprehension(node, (node.key, node.value))
+
+	def _visit_comprehension(
+		self,
+		node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp,
+		results: Sequence[ast.expr],
+	) -> None:
+		generators = node.generators
+		if not generators:
+			return
+		self.visit(generators[0].iter)
+		previous = self.current
+		self.current = _Scope("comprehension", previous)
+		for index, generator in enumerate(generators):
+			if index:
+				self.visit(generator.iter)
+			self.visit(generator.target)
+			for condition in generator.ifs:
+				self.visit(condition)
+		for expression in results:
+			self.visit(expression)
+		self.current = previous
+
 	def visit_Global(self, node: ast.Global) -> None:
 		self.current.global_names.update(node.names)
 
@@ -285,7 +330,11 @@ class _ScopeBuilder(ast.NodeVisitor):
 
 def _lexical_parent(scope: _Scope) -> _Scope | None:
 	parent = scope.parent
-	if scope.kind in {"function", "lambda"} and parent is not None and parent.kind == "class":
+	if (
+		scope.kind in {"function", "lambda", "comprehension"}
+		and parent is not None
+		and parent.kind == "class"
+	):
 		return parent.parent
 	return parent
 

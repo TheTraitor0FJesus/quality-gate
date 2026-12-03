@@ -21,6 +21,8 @@ from quality_gate.contracts import load_manifest
 from quality_gate.hooks import commit_gate_timeout_seconds
 from quality_gate.runtime import RuntimeManager
 
+_LONG_ARGUMENT_SCOPE_FILES = 700
+
 
 @pytest.mark.parametrize(
 	"target",
@@ -129,3 +131,97 @@ stub_roots = ["stubs"]
 	repaired = check()
 	assert repaired.returncode == 0, repaired.stdout + repaired.stderr
 	assert f"python.component_1.{kind}: passed" in repaired.stdout
+
+
+@pytest.mark.parametrize("sibling_stub", [False, True])
+def test_native_staged_large_owned_scope_fits_windows_process_arguments(
+	native_hook_root: Path, monkeypatch: pytest.MonkeyPatch, sibling_stub: bool
+) -> None:
+	"""A supported large Python scope must reach both analyzers on Windows."""
+	bridge, _ = _load_native_bridge()
+	repository, staged_path, cache, _ = _prepare_native_fixture(
+		native_hook_root, Path(__file__).resolve().parents[1], bridge, monkeypatch
+	)
+	version = f"{sys.version_info.major}.{sys.version_info.minor}"
+	manifest_path = repository / "quality-gate.toml"
+	manifest_path.write_text(
+		staged_path.read_text(encoding="utf-8")
+		.replace('domains = ["repository"]', 'domains = ["repository", "python"]')
+		.replace(f"gate_timeout_seconds = {_GATE_TIMEOUT_SECONDS}", "gate_timeout_seconds = 300")
+		+ f'''\n[[python]]
+name = "app"
+path = "app"
+python_version = "{version}"
+dependency_inputs = []
+test_paths = []
+tests_applicable = false
+tests_reason = "Fixture checks large static-analysis targets."
+source_roots = ["tools"]
+''',
+		encoding="utf-8",
+	)
+	(repository / "app").mkdir()
+	(repository / "tools").mkdir()
+	# Unique, long paths exceed CreateProcess's direct command-line bound.
+	for index in range(1 if sibling_stub else _LONG_ARGUMENT_SCOPE_FILES):
+		module = f"module_{index:04d}_with_a_stable_long_name_for_argv_coverage.py"
+		(repository / "tools" / module).write_text("VALUE: int = 1\n", encoding="utf-8")
+	(repository / "app/main.py").write_text("VALUE: int = 1\n", encoding="utf-8")
+	if sibling_stub:
+		(repository / "app/api.py").write_text(
+			'def value() -> int:\n\treturn "bad"\n', encoding="utf-8"
+		)
+		(repository / "app/api.pyi").write_text("def value() -> int: ...\n", encoding="utf-8")
+	subprocess.run(["git", "add", "--", "."], cwd=repository, check=True, capture_output=True)
+	manifest = load_manifest(repository)
+
+	def reuse_tools(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
+		runtime = python.parent.parent
+		site = runtime / (
+			"Lib/site-packages" if sys.platform == "win32" else f"lib/python{version}/site-packages"
+		)
+		(site / "test-tools.pth").write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
+
+	prepared = RuntimeManager(cache).ensure(
+		repository,
+		manifest,
+		manifest.python[0],
+		python_executable=Path(sys.executable),
+		install=reuse_tools,
+	)
+	assert prepared.current, prepared.reason
+	staged = bridge._staged_manifest(repository)
+	bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = commit_gate_timeout_seconds(staged)
+	result = bridge.run_released_command(
+		repository,
+		["--root", str(repository), "check", "--verbose"],
+		manifest=staged,
+		capture_output=True,
+	)
+	if sibling_stub:
+		assert result.returncode == 2, result.stdout + result.stderr
+		assert "python.component_1.mypy: unchecked" in result.stdout
+		(repository / "app/api.pyi").unlink()
+		subprocess.run(["git", "add", "--all"], cwd=repository, check=True, capture_output=True)
+		negative = bridge.run_released_command(
+			repository,
+			["--root", str(repository), "check", "--verbose"],
+			manifest=staged,
+			capture_output=True,
+		)
+		assert negative.returncode == 1, negative.stdout + negative.stderr
+		assert "python.component_1.mypy: failed" in negative.stdout
+		(repository / "app/api.py").write_text(
+			"def value() -> int:\n\treturn 1\n", encoding="utf-8"
+		)
+		subprocess.run(["git", "add", "--all"], cwd=repository, check=True, capture_output=True)
+		result = bridge.run_released_command(
+			repository,
+			["--root", str(repository), "check", "--verbose"],
+			manifest=staged,
+			capture_output=True,
+		)
+	assert result.returncode == 0, result.stdout + result.stderr
+	assert "repository.python_analysis_scope: passed" in result.stdout
+	assert "python.component_1.ruff: passed" in result.stdout
+	assert "python.component_1.mypy: passed" in result.stdout

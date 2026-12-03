@@ -52,6 +52,7 @@ def _load_native_bridge() -> tuple[ModuleType, Path]:
 	spec = importlib.util.spec_from_file_location("native_quality_gate_queue_test", bridge_path)
 	if spec is None or spec.loader is None:
 		pytest.skip(f"native Quality Gate bridge cannot be loaded: {bridge_path}")
+	assert spec is not None and spec.loader is not None
 	bridge = importlib.util.module_from_spec(spec)
 	sys.modules[spec.name] = bridge
 	spec.loader.exec_module(bridge)
@@ -141,6 +142,7 @@ def _start_slot_holder(
 		process.kill()
 		process.wait()
 		pytest.fail("queue holder did not expose its readiness stream")
+	assert process.stdout is not None
 	if process.stdout.readline() != "ready\n":
 		stdout, stderr = process.communicate(timeout=5)
 		pytest.fail(f"queue holder failed to acquire a slot: {stdout}{stderr}")

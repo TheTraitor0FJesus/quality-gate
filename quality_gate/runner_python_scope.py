@@ -2,10 +2,61 @@
 
 from __future__ import annotations
 
+import stat
+
 from . import runner as _runner
 from .edit_protocol import EditError
-from .edit_type_inputs import inventory
+from .edit_type_inputs import assert_deadline
+from .path_safety import is_link_or_reparse
 from .python_scope import PythonScope, resolve_scope
+
+
+def _python_paths(root: _runner.Path, deadline: float) -> tuple[str, ...]:
+	"""Inventory candidate paths without importing or reading source contents."""
+	from . import snapshot
+
+	root = root.resolve()
+	paths: list[str] = []
+	pending = [root]
+	path_bytes = 0
+	while pending:
+		assert_deadline(deadline)
+		directory = pending.pop()
+		for child in directory.iterdir():
+			assert_deadline(deadline)
+			relative = child.relative_to(root).as_posix()
+			size = len(relative.encode("utf-8"))
+			path_bytes += size
+			if size > snapshot._MAX_INDEX_PATH_BYTES or path_bytes > snapshot._MAX_DISCOVERY_BYTES:
+				raise EditError("limits")
+			metadata = child.lstat()
+			if is_link_or_reparse(metadata):
+				if child.suffix.casefold() in {".py", ".pyi"} or not _safe_non_python_file_link(
+					root, child
+				):
+					raise EditError("unsafe_path")
+				continue
+			if stat.S_ISDIR(metadata.st_mode):
+				pending.append(child)
+			elif stat.S_ISREG(metadata.st_mode):
+				if child.suffix.casefold() in {".py", ".pyi"}:
+					paths.append(relative)
+			else:
+				raise EditError("unsafe_path")
+	return tuple(sorted(paths))
+
+
+def _safe_non_python_file_link(root: _runner.Path, link: _runner.Path) -> bool:
+	try:
+		resolved_root = root.resolve(strict=True)
+		resolved_target = link.resolve(strict=True)
+		return (
+			resolved_target.is_relative_to(resolved_root)
+			and resolved_target.is_file()
+			and not resolved_target.is_symlink()
+		)
+	except (OSError, RuntimeError, ValueError):
+		return False
 
 
 def python_scope(
@@ -29,10 +80,8 @@ def python_scope(
 			if operation is not None
 			else _runner.time.monotonic() + manifest.repository.gate_timeout_seconds
 		)
-		sources, _directories = inventory(
-			root, ".", managed=True, deadline=deadline, candidate=True
-		)
-		scope = resolve_scope(manifest, (source.path for source in sources))
+		paths = _python_paths(root, deadline)
+		scope = resolve_scope(manifest, paths)
 	except (EditError, OSError, _runner.ValidationError):
 		results.append(
 			_runner.CheckResult(

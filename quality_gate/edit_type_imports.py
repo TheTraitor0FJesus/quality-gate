@@ -143,12 +143,8 @@ def _source_module_targets(
 			raise EditError("dependencies")
 		previous_path = module_paths.setdefault(module, source.path)
 		if previous_path != source.path:
-			previous = Path(previous_path)
-			if previous.with_suffix("") != path.with_suffix("") or {
-				previous.suffix,
-				path.suffix,
-			} != {".py", ".pyi"}:
-				raise EditError("dependencies")
+			# Module selection prefers a sibling stub and cannot prove implementation coverage.
+			raise EditError("dependencies")
 	return tuple(sorted(module_paths))
 
 

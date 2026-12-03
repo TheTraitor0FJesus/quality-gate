@@ -126,6 +126,14 @@ Missing or conflicting owners fail the scope check. An unreadable or incomplete 
 Unavailable verification cannot be waived. Existing Ruff and mypy exception contracts are unchanged.
 Explicit `typecheck = false` still means no typing coverage.
 
+Staged ownership inventories paths without applying managed-edit content capture budgets.
+Confined links to ordinary non-Python files are preserved without traversing links. Links to
+Python files, directories, missing targets or targets outside the candidate block ownership.
+Large analyzer selections retain every owned target. Ruff uses bounded command batches when
+needed, while Mypy receives one argument file for a single analysis. If module selection would
+collapse an owned implementation and its sibling stub into one module, typing is `unchecked`.
+Use an unambiguous layout, such as a separate declaration-only stub root, before retrying.
+
 ## Compare environment examples with Python reads
 
 An engine implementing `python.environment_examples` compares a dotenv example with literal

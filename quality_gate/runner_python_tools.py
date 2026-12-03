@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
+from math import ceil
+from pathlib import Path
 from typing import Literal
 
 from . import runner as _runner
@@ -9,6 +13,88 @@ from .edit_inputs import SourceFile
 from .edit_type_imports import _source_module_targets
 from .python_scope import import_roots
 from .verification_evidence import engine_identity
+
+_MAX_TOOL_COMMAND_UNITS = 24_000
+
+
+def _command_units(command: list[str]) -> int:
+	return len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
+
+
+def run_python_tool(
+	command: list[str], root: Path, environment: dict[str, str], *, timeout: float
+) -> None:
+	"""Preserve every target while bounding Windows command-line transport."""
+	if _command_units(command) <= _MAX_TOOL_COMMAND_UNITS:
+		_runner.run(command, root, environment, timeout=timeout)
+		return
+	deadline = _runner.time.monotonic() + timeout
+	if "--config-file" in command:
+		# argparse's @file syntax treats each line as one complete argument, including spaces.
+		start = command.index("--config-file")
+		cache = Path(environment["MYPY_CACHE_DIR"])
+		cache.mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(prefix="arguments-", dir=cache) as directory:
+			arguments = Path(directory) / "mypy.args"
+			arguments.write_text("\n".join(command[start:]) + "\n", encoding="utf-8")
+			_runner.run(
+				[*command[:start], f"@{arguments}"],
+				root,
+				environment,
+				timeout=_tool_timeout(deadline),
+			)
+		return
+	_run_ruff_batches(command, root, environment, deadline)
+
+
+def _tool_timeout(deadline: float) -> float:
+	remaining = deadline - _runner.time.monotonic()
+	return min(remaining, _runner._remaining(deadline, ceil(remaining)))
+
+
+def _ruff_batches(command: list[str]) -> list[list[str]]:
+	"""Keep exact file targets, including names beginning with a dash."""
+	start = command.index("--config") + 2
+	prefix = command[:start]
+	options = [argument for argument in command[start:] if argument == "--no-cache"]
+	targets = [argument for argument in command[start:] if argument != "--no-cache"]
+	chunk = [*prefix, *options, "--"]
+	base = chunk.copy()
+	batches = []
+	for target in targets:
+		if _command_units([*base, target]) > _MAX_TOOL_COMMAND_UNITS:
+			raise _runner.QualityGateError(
+				"Python target exceeds command transport bounds",
+				check_id="runtime.command",
+				exit_code=_runner.EXIT_UNCHECKED,
+			)
+		if _command_units([*chunk, target]) > _MAX_TOOL_COMMAND_UNITS:
+			batches.append(chunk)
+			chunk = base.copy()
+		chunk.append(target)
+	if chunk != base:
+		batches.append(chunk)
+	return batches
+
+
+def _run_ruff_batches(
+	command: list[str], root: Path, environment: dict[str, str], deadline: float
+) -> None:
+	# Ruff has no response-file interface. Aggregate every batch under the original check ID.
+	message = ""
+	exit_code = 0
+	for chunk in _ruff_batches(command):
+		try:
+			_runner.run(chunk, root, environment, timeout=_tool_timeout(deadline))
+		except _runner.QualityGateError as error:
+			exit_code = max(exit_code, error.exit_code)
+			message = (message + "\n" + str(error))[: _runner.MAX_COMMAND_OUTPUT_CHARS]
+	if exit_code:
+		raise _runner.QualityGateError(
+			message,
+			check_id="runtime.command",
+			exit_code=exit_code,
+		)
 
 
 def _component_commands(
@@ -367,7 +453,7 @@ def _execute_commands(
 								manifest,
 								component_index,
 							)
-							_runner.run(
+							run_python_tool(
 								command,
 								command_root,
 								command_environment,

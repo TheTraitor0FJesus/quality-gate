@@ -196,6 +196,7 @@ def test_pinned_native_tools_reuse_native_entries_across_snapshots(
 	python = prepared.runtimes[0].python
 	if python is None:
 		pytest.fail("the selected pinned component runtime is not ready")
+	assert python is not None
 	prepared = replace(
 		prepared,
 		cache_root=short_native_cache_root(
@@ -357,6 +358,7 @@ def _invalidation_environment(
 	python = prepared.runtimes[0].python
 	if python is None:
 		pytest.fail("the selected pinned component runtime is not ready")
+	assert python is not None
 	base_prepared = replace(
 		prepared,
 		cache_root=short_native_cache_root(

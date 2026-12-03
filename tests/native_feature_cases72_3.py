@@ -495,11 +495,13 @@ def test_pinned_native_tools_reuse_and_invalidate_snapshot_cache(
 	report_raw = os.environ.get("QUALITY_GATE_NATIVE_CACHE_REPORT")
 	if not report_raw:
 		pytest.fail("QUALITY_GATE_NATIVE_CACHE_REPORT must name an external report path")
+	assert report_raw is not None
 	repository_root = Path(__file__).parents[1].resolve()
 	prepared = prepare(repository_root, repository_root=repository_root)
 	python = prepared.runtimes[0].python
 	if python is None:
 		pytest.fail("the selected pinned component runtime is not ready")
+	assert python is not None
 	cache_root = tmp_path / "provider-cache"
 	prepared = replace(prepared, cache_root=cache_root)
 	recorder = _NativeToolRunRecorder(runner.run)

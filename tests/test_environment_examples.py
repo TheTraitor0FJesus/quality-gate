@@ -148,7 +148,8 @@ def test_template_keeps_analysis_paths_on_python_component() -> None:
 	template = (Path(__file__).resolve().parents[1] / "templates/quality-gate.toml").read_text(
 		encoding="utf-8"
 	)
-	template = "# [[python]]" + template.split("# [[python]]", 1)[1].split("# Add one [[web]]", 1)[0]
+	python_section = template.split("# [[python]]", 1)[1].split("# Add one [[web]]", 1)[0]
+	template = "# [[python]]" + python_section
 	selected = (
 		"[[python]]",
 		"[[python.environment_examples]]",
@@ -306,6 +307,85 @@ def test_missing_environment_key_fails_and_exact_waiver_does_not_hide_another_ke
 		"required environment key SECOND is missing from .env.example"
 	]
 	assert waiver_target not in repr(waived_result.findings)
+
+
+def test_comprehension_target_does_not_hide_module_environment_read(tmp_path: Path) -> None:
+	_environment_fixture(
+		tmp_path,
+		source=(
+			"import os\ndef read(values):\n\t[os for os in values]\n\treturn os.getenv('TOKEN')\n"
+		),
+	)
+	(tmp_path / ".env.example").write_text("", encoding="utf-8")
+	manifest = load_manifest(tmp_path)
+
+	missing = environment_example_result(tmp_path, manifest, 0)
+
+	assert missing.status is Status.FAILED
+	assert [finding.message for finding in missing.findings] == [
+		"required environment key TOKEN is missing from .env.example"
+	]
+
+	(tmp_path / ".env.example").write_text("TOKEN=\n", encoding="utf-8")
+	repaired = environment_example_result(tmp_path, manifest, 0)
+	assert repaired.status is Status.PASSED
+
+
+@pytest.mark.parametrize(
+	"expression",
+	[
+		"[os for os in values]",
+		"{os for os in values}",
+		"{os: os for os in values}",
+		"(os for os in values)",
+	],
+)
+def test_comprehension_targets_are_local_and_outer_iterable_is_analyzed(
+	tmp_path: Path, expression: str
+) -> None:
+	comprehension = expression.replace("values", 'os.getenv("TOKEN")')
+	_environment_fixture(
+		tmp_path,
+		source=(f"import os\ndef read(values):\n\t{comprehension}\n\treturn os.getenv('TOKEN')\n"),
+	)
+	analysis = inspect_environment_reads(
+		(tmp_path / "app/settings.py").read_text(encoding="utf-8"), "app/settings.py", "3.12"
+	)
+
+	assert [read.key for read in analysis.reads] == ["TOKEN", "TOKEN"]
+	assert analysis.issues == ()
+
+
+def test_comprehension_walrus_binding_uses_enclosing_scope() -> None:
+	analysis = inspect_environment_reads(
+		"import os\n[(environment := os.environ) for item in values]\nenvironment['TOKEN']\n",
+		"app/settings.py",
+		"3.12",
+	)
+
+	assert [read.key for read in analysis.reads] == ["TOKEN"]
+	assert analysis.issues == ()
+
+
+def test_class_comprehension_target_does_not_hide_class_environment_read(
+	tmp_path: Path,
+) -> None:
+	_environment_fixture(
+		tmp_path,
+		source=(
+			"class Settings:\n"
+			"\timport os\n"
+			"\tvalues = [os for os in ()]\n"
+			"\tTOKEN = os.getenv('TOKEN')\n"
+		),
+	)
+	(tmp_path / ".env.example").write_text("", encoding="utf-8")
+	result = environment_example_result(tmp_path, load_manifest(tmp_path), 0)
+
+	assert result.status is Status.FAILED
+	assert [finding.message for finding in result.findings] == [
+		"required environment key TOKEN is missing from .env.example"
+	]
 
 
 def test_exact_waiver_waives_only_when_all_conclusive_findings_match(tmp_path: Path) -> None:
