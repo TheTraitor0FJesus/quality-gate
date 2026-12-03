@@ -189,8 +189,17 @@ def test_policy_access_error_is_unchecked(tmp_path: Path, monkeypatch: pytest.Mo
 	)
 	assert documents.status is runner.Status.PASSED
 	python_checks = [
-		result for result in verdict.results if result.check_id.startswith("python.component_")
+		result
+		for result in verdict.results
+		if result.check_id.startswith("python.component_")
+		and result.check_id != "python.component_1.environment_examples"
 	]
+	environment = next(
+		result
+		for result in verdict.results
+		if result.check_id == "python.component_1.environment_examples"
+	)
+	assert environment.status is runner.Status.NOT_APPLICABLE
 	assert python_checks
 	assert all(result.status is runner.Status.UNCHECKED for result in python_checks)
 	assert all(
