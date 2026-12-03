@@ -127,11 +127,11 @@ def _selected_ruff_artifact(
 		except (DistributionError, OSError) as error:
 			last_error = error
 
-	error = last_error or DistributionError(f"pinned release {pinned_release} is unavailable")
+	failure = last_error or DistributionError(f"pinned release {pinned_release} is unavailable")
 	raise AssertionError(
 		f"Prepare the pinned policy release {pinned_release} in the local cache with "
-		f"quality-gate sync and quality-gate setup before running this suite: {error}"
-	) from error
+		f"quality-gate sync and quality-gate setup before running this suite: {failure}"
+	) from failure
 
 
 @pytest.fixture(scope="module")
@@ -200,16 +200,17 @@ def prepare_edit_cache(cache: Path, version: str = "v2.4.2") -> Path:
 			)
 		)
 		if source_tool is not None:
-			tool_version = source_tool.version
+			source_version = source_tool.version
 			content = ruff_content
 		else:
+			source_version = tool_version
 			content = b"tool fixture"
 		(release / path).write_bytes(content)
 		manifest.extend(
 			[
 				"[[release.tools]]",
 				f'name = "{name}"',
-				f'version = "{tool_version}"',
+				f'version = "{source_version}"',
 				f'path = "{path}"',
 				f'sha256 = "{digest(content)}"',
 			]
@@ -378,7 +379,7 @@ def process_alive(pid: int) -> bool:
 		import ctypes
 		from ctypes import wintypes
 
-		kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+		kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 		kernel.OpenProcess.restype = wintypes.HANDLE
 		kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 		kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]

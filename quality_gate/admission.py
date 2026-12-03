@@ -405,7 +405,8 @@ def _unlock_preserving_error(
 ) -> BaseException | None:
 	try:
 		_unlock(handle, lock_offset=lock_offset)
-	except BaseException as unlock_error:
+	# Continue lock cleanup even when the primary operation was cancelled.
+	except BaseException as unlock_error:  # noqa: BLE001
 		return error or unlock_error
 	return error
 
@@ -419,7 +420,8 @@ def _release(lease: _Lease) -> None:
 		control = _wait_for_control(lease.root)
 		if control is not None:
 			_clear_lease(lease.handle)
-	except BaseException as error:
+	# Retain cancellation while completing best-effort lease and lock cleanup.
+	except BaseException as error:  # noqa: BLE001
 		release_error = error
 	release_error = _unlock_preserving_error(
 		lease.handle, release_error, lock_offset=_SLOT_LOCK_OFFSET

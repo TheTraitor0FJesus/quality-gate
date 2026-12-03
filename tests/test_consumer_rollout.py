@@ -19,17 +19,17 @@ from quality_gate import consumer_rollout
 from quality_gate.consumer_rollout import load_consumers, update_workflow_references
 from quality_gate.publication import PublicationError
 from quality_gate.publication_github import GitHubCLI
-from quality_gate.release_rollout import RolloutError, _update_rollout
+from quality_gate.release_rollout import GitHub, RolloutError, _update_rollout
 
 
 def _workflow_update(
-	client: FakeGitHub,
+	client: GitHub,
 	tree: Mapping[str, str],
 	version: str,
 	provider_sha: str,
 ) -> dict[str, str]:
 	workflow_sha = next(sha for path, sha in tree.items() if path.endswith("quality.yml"))
-	content = client.blobs[workflow_sha]
+	content = cast(FakeGitHub, client).blobs[workflow_sha]
 	updated = update_workflow_references(content, PROVIDER, provider_sha, version)
 	return {".github/workflows/quality.yml": updated} if updated != content else {}
 
@@ -91,7 +91,10 @@ def test_v5_rollout_keeps_retargeted_prs_reachable_without_duplicate_events(trig
 
 
 def test_v5_rollout_rejects_unhandled_event_syntax_instead_of_silently_missing_tests() -> None:
-	workflow = f"on: [pull_request, push]\njobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	workflow = (
+		f"on: [pull_request, push]\njobs:\n  quality-gate:\n   "
+		f" uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
 	with pytest.raises(RolloutError, match="block-style pull_request"):
 		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.0")
 
@@ -100,13 +103,14 @@ def test_v5_rollout_rejects_unhandled_event_syntax_instead_of_silently_missing_t
 def test_rollout_grants_pr_metadata_read_to_legacy_callers(job_permissions: str) -> None:
 	workflow = (
 		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
-		f"jobs:\n  quality-gate:\n{job_permissions}    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		f"jobs:\n  quality-gate:\n{job_permissions}"
+		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 		"    with:\n      runner-os: windows-latest\n"
 	)
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	assert "permissions:\n  contents: read\n  pull-requests: read\n" in updated
 	if job_permissions:
-		assert "    permissions:\n      contents: read\n      pull-requests: read\n" in updated
+		assert ("    permissions:\n      contents: read\n      pull-requests: read\n") in updated
 	assert "write" not in updated
 	assert "runner-os: windows-latest" in updated
 	assert f"@{PROVIDER_SHA} # v5.0.1" in updated
@@ -116,7 +120,12 @@ def test_rollout_grants_pr_metadata_read_to_legacy_callers(job_permissions: str)
 def test_rollout_migrates_skills_caller_and_additional_template_together() -> None:
 	_, consumers = load_consumers(Path(".github/quality-gate-consumers.json"))
 	target = next(consumer for consumer in consumers if consumer.name == "skills")
-	workflow = f"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\njobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n    with:\n      runner-os: windows-latest\n"
+	workflow = (
+		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
+		"jobs:\n  quality-gate:\n    "
+		f"uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		"    with:\n      runner-os: windows-latest\n"
+	)
 	client = FakeGitHub(
 		{
 			"quality-gate.toml": '[quality]\npolicy_release = "v5.0.0"\n',
@@ -141,8 +150,11 @@ def test_rollout_migrates_skills_caller_and_additional_template_together() -> No
 	["permissions: read-all\n", "permissions:\n  contents: write\n"],
 )
 def test_rollout_rejects_ambiguous_or_conflicting_grants(permissions: str) -> None:
-	workflow = f"on:\n  pull_request:\n  push:\n{permissions}jobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-	with pytest.raises(RolloutError, match="permissions|requires contents"):
+	workflow = (
+		f"on:\n  pull_request:\n  push:\n{permissions}jobs:\n  quality-gate:\n"
+		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
+	with pytest.raises(RolloutError, match=r"permissions|requires contents"):
 		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 
 
@@ -196,7 +208,7 @@ def test_newer_release_refreshes_same_open_pull_request_without_touching_main() 
 def test_closed_rollout_is_not_reopened_but_next_release_gets_a_new_pr() -> None:
 	client = _fake_client()
 
-	def update(api: FakeGitHub, tree: Mapping[str, str]) -> dict[str, str]:
+	def update(api: GitHub, tree: Mapping[str, str]) -> dict[str, str]:
 		return _workflow_update(api, tree, "4.2.1", PROVIDER_SHA)
 
 	_update_rollout(client, "TheTraitor0FJesus", "ARGUS_TG", "4.2.1", PROVIDER_SHA, update)

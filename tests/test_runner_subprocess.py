@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from runner_operation_fixtures import (
-	isolate_runner_unit_tests_from_host_gate_slots as isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace as use_long_windows_staging_limit_for_gate_temp_workspace,
+	isolate_runner_unit_tests_from_host_gate_slots,
+	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
 	EXPECTED_TIMEOUT_WAIT_CALLS,
@@ -295,6 +295,7 @@ def test_check_sets_a_writable_temporary_directory(
 ) -> None:
 	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
+	(root / "app/main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	calls: list[tuple[list[str], dict[str, str]]] = []
 	expected_call_count = 3
 
@@ -430,3 +431,53 @@ def test_progress_does_not_claim_preparation_after_admission_failure(
 	output = capsys.readouterr().err
 	assert "wait for completion without polling" in output
 	assert "preparation completed" not in output
+
+
+__all__ = [
+	"annotations",
+	"io",
+	"os",
+	"shutil",
+	"subprocess",
+	"sys",
+	"AbstractContextManager",
+	"contextmanager",
+	"nullcontext",
+	"Path",
+	"SimpleNamespace",
+	"TYPE_CHECKING",
+	"cast",
+	"pytest",
+	"isolate_runner_unit_tests_from_host_gate_slots",
+	"use_long_windows_staging_limit_for_gate_temp_workspace",
+	"EXPECTED_TIMEOUT_WAIT_CALLS",
+	"FIXTURES",
+	"UNCHECKED_EXIT",
+	"operation",
+	"runner",
+	"runner_subprocess",
+	"AdmissionError",
+	"ExternalTool",
+	"ReleaseFile",
+	"ReleaseManifest",
+	"PreparedEnvironment",
+	"render",
+	"test_load_components_accepts_python_component",
+	"test_decode_subprocess_output_handles_windows_encoding",
+	"test_wheel_tool_runs_from_the_prepared_runtime",
+	"test_run_reports_non_utf8_subprocess_output",
+	"test_run_returns_decoded_stdout",
+	"test_bounded_output_marks_truncated_external_output",
+	"test_run_bounds_subprocess_output",
+	"test_bounded_subprocess_kills_and_joins_after_timeout",
+	"test_load_components_accepts_repository_without_python",
+	"test_check_skips_python_tools_without_components",
+	"test_load_components_rejects_path_outside_repository",
+	"test_web_budget_is_unchecked_when_component_root_cannot_be_resolved",
+	"test_web_budget_does_not_measure_an_asset_through_an_external_link",
+	"test_check_sets_a_writable_temporary_directory",
+	"test_safe_environment_isolated_from_user_python_state",
+	"test_profile_separates_queue_and_sums_commands_in_one_stage",
+	"test_expired_admission_returns_before_snapshot_construction",
+	"test_progress_does_not_claim_preparation_after_admission_failure",
+]

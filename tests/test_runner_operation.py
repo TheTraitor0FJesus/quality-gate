@@ -6,87 +6,39 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 from runner_operation_fixtures import (
-	isolate_runner_unit_tests_from_host_gate_slots as isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace as use_long_windows_staging_limit_for_gate_temp_workspace,
+	isolate_runner_unit_tests_from_host_gate_slots,
+	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import FIXTURES, _fake_candidate_snapshot
 
-from quality_gate import native_cache as native_cache_module, runner
-from quality_gate import runner_python_tools as python_tools_module
+from quality_gate import native_cache as native_cache_module
 from quality_gate import operation as operation_module
+from quality_gate import runner
+from quality_gate import runner_python_tools as python_tools_module
 from quality_gate.distribution import ExternalTool, ReleaseManifest
 from quality_gate.launcher import PreparedEnvironment
 from quality_gate.operation import GateOperation
 from quality_gate.runtime import RuntimeIdentity
 
+EXPECTED_COMMAND_TIMEOUT_SECONDS = 17
+EXPECTED_GATE_TIMEOUT_SECONDS = 7
+TIMEOUT_SNAPSHOT_SECONDS = 2
+COMPLETED_SNAPSHOT_SECONDS = 5
+EXPECTED_LOOKUP_MS = 12
+EXPECTED_NATIVE_CACHE_IDENTITIES = 2
+
+
 EXPECTED_NATIVE_CACHE_EXECUTIONS = 2
-
-
-def test_deptry_timing_scope_uses_repository_relative_dependency_paths(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	component = runner.PythonComponent(
-		path=tmp_path / "quality_gate",
-		tests=None,
-		requirements=None,
-		typecheck=True,
-		dependency_inputs=(tmp_path / "pyproject.toml", tmp_path / "requirements.in"),
-	)
-	observed: dict[str, str] = {}
-
-	def capture(
-		check_id: str,
-		scope: str,
-		_check: object,
-		*,
-		process_required: bool = False,
-	) -> runner.CheckResult:
-		observed["check_id"] = check_id
-		observed["scope"] = scope
-		assert process_required
-		return runner.CheckResult(
-			check_id,
-			runner.Status.NOT_APPLICABLE,
-			"captured telemetry scope",
-			recovery_action="none required for this fixture",
-		)
-
-	monkeypatch.setattr(runner, "observe_check", capture)
-	result = runner._dependency_hygiene_result(
-		tmp_path,
-		runner.load_manifest(FIXTURES / "valid"),
-		component,
-		cast(PreparedEnvironment, SimpleNamespace()),
-		1,
-		None,
-		tmp_path / "deptry.json",
-		time.monotonic() + 30,
-	)
-
-	assert result.check_id == "python.component_1.deptry"
-	assert observed == {
-		"check_id": "python.component_1.deptry",
-		"scope": "quality_gate; dependencies=pyproject.toml,requirements.in",
-	}
-
-
-def test_unmeasured_deptry_scope_uses_repository_relative_dependency_paths() -> None:
-	root = FIXTURES / "valid"
-	results = runner._OperationResults(root)
-	manifest = runner.load_manifest(root)
-	component = replace(manifest.python[0], dependency_inputs=("pyproject.toml",))
-	results.manifest = replace(manifest, python=(component,))
-
-	assert results.scope_for("python.component_1.deptry") == ("app; dependencies=pyproject.toml")
 
 
 def test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity(
@@ -124,7 +76,7 @@ def test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity(
 
 	verdict = runner._run_snapshot(tmp_path)
 
-	assert observed["timeout_seconds"] == 17
+	assert observed["timeout_seconds"] == EXPECTED_COMMAND_TIMEOUT_SECONDS
 	assert observed["deadline"] == observed["operation_deadline"]
 	assert observed["register_cleanup"] == observed["operation_cleanup"]
 	assert verdict.operation is not None
@@ -153,14 +105,17 @@ def test_review_snapshot_manifest_replaces_preliminary_budget(
 		assert runner._load_snapshot_manifest(tmp_path, results) is not None
 		completed = True
 	assert gate.deadline == 100.0 + snapshot_seconds
-	assert gate.command_timeout_seconds == 7
-	assert gate.timed_out == (snapshot_seconds == 2)
-	assert completed == (snapshot_seconds == 5)
+	assert gate.command_timeout_seconds == EXPECTED_GATE_TIMEOUT_SECONDS
+	assert gate.timed_out == (snapshot_seconds == TIMEOUT_SNAPSHOT_SECONDS)
+	assert completed == (snapshot_seconds == COMPLETED_SNAPSHOT_SECONDS)
 
 
 @pytest.mark.parametrize("storage,reason", [("persistent", None), ("private", "lock-busy")])
 def test_operation_cache_selection_is_reported_without_skipping_tool(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, storage: str, reason: str | None
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	storage: Literal["persistent", "private"],
+	reason: str | None,
 ) -> None:
 	now = [100.0]
 	monkeypatch.setattr(operation_module.time, "monotonic", lambda: now[0])
@@ -195,7 +150,7 @@ def test_operation_cache_selection_is_reported_without_skipping_tool(
 			[("python.component_1.mypy", [sys.executable, "-m", "mypy", "app"], 1)],
 			1,
 			gate.deadline,
-			prepared=SimpleNamespace(cache_root=tmp_path / "provider"),
+			prepared=cast(PreparedEnvironment, SimpleNamespace(cache_root=tmp_path / "provider")),
 			component=runner.PythonComponent(tmp_path / "app", None, None, True),
 			component_index=1,
 		)
@@ -204,7 +159,7 @@ def test_operation_cache_selection_is_reported_without_skipping_tool(
 	assert result.status is runner.Status.PASSED
 	assert result.telemetry is not None
 	assert result.telemetry.disposition == "executed"
-	assert result.telemetry.lookup_ms == 12
+	assert result.telemetry.lookup_ms == EXPECTED_LOOKUP_MS
 	assert result.telemetry.tool_cache == f"native-{storage}"
 	assert result.telemetry.reason == (reason or "")
 	report = runner.render(gate.verdict(), profile=True)
@@ -219,22 +174,25 @@ def test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_
 	configuration = policy_root / "quality_gate" / "policy" / "ruff.toml"
 	configuration.parent.mkdir(parents=True)
 	configuration.write_text('[lint]\nselect = ["F"]\n', encoding="utf-8")
-	prepared = SimpleNamespace(
-		policy_root=policy_root,
-		cache_root=tmp_path / "provider-cache",
-		release_manifest=ReleaseManifest(
-			"v4.2.0",
-			(),
-			(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
-		),
-		runtime_identities=(
-			RuntimeIdentity(
-				repository="C:/repositories/example",
-				policy_release="v4.2.0",
-				component="python",
-				python_version="3.11",
-				component_contract={"path": "src"},
-				dependency_inputs=(),
+	prepared = cast(
+		PreparedEnvironment,
+		SimpleNamespace(
+			policy_root=policy_root,
+			cache_root=tmp_path / "provider-cache",
+			release_manifest=ReleaseManifest(
+				"v4.2.0",
+				(),
+				(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+			),
+			runtime_identities=(
+				RuntimeIdentity(
+					repository="C:/repositories/example",
+					policy_release="v4.2.0",
+					component="python",
+					python_version="3.11",
+					component_contract={"path": "src"},
+					dependency_inputs=(),
+				),
 			),
 		),
 	)
@@ -297,22 +255,25 @@ def test_unconfirmed_engine_identity_executes_with_private_native_cache(
 	configuration = policy_root / "quality_gate" / "policy" / "ruff.toml"
 	configuration.parent.mkdir(parents=True)
 	configuration.write_text('[lint]\nselect = ["F"]\n', encoding="utf-8")
-	prepared = SimpleNamespace(
-		policy_root=policy_root,
-		cache_root=tmp_path / "provider-cache",
-		release_manifest=ReleaseManifest(
-			"v4.2.0",
-			(),
-			(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
-		),
-		runtime_identities=(
-			RuntimeIdentity(
-				repository="C:/repositories/example",
-				policy_release="v4.2.0",
-				component="python",
-				python_version="3.11",
-				component_contract={"path": "src"},
-				dependency_inputs=(),
+	prepared = cast(
+		PreparedEnvironment,
+		SimpleNamespace(
+			policy_root=policy_root,
+			cache_root=tmp_path / "provider-cache",
+			release_manifest=ReleaseManifest(
+				"v4.2.0",
+				(),
+				(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+			),
+			runtime_identities=(
+				RuntimeIdentity(
+					repository="C:/repositories/example",
+					policy_release="v4.2.0",
+					component="python",
+					python_version="3.11",
+					component_contract={"path": "src"},
+					dependency_inputs=(),
+				),
 			),
 		),
 	)
@@ -365,10 +326,7 @@ def test_unconfirmed_engine_identity_executes_with_private_native_cache(
 	assert observed == [(snapshot_root, str(private_cache))]
 
 
-def test_native_cache_selection_reuses_namespace_across_git_worktrees(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _git_worktree_pair(tmp_path: Path) -> tuple[Path, Path]:
 	repository = tmp_path / "repository"
 	second_worktree = tmp_path / "second-worktree"
 	empty_hooks = tmp_path / "empty-hooks"
@@ -407,15 +365,15 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 	run_git("commit", "--quiet", "-m", "test fixture")
 	run_git("worktree", "add", "--quiet", "--detach", str(second_worktree), "HEAD")
 
-	policy_root = tmp_path / "policy"
-	configuration = policy_root / "quality_gate" / "policy" / "ruff.toml"
-	configuration.parent.mkdir(parents=True)
-	configuration.write_text('[lint]\nselect = ["F"]\n', encoding="utf-8")
-	shared_cache_root = tmp_path / "provider-cache"
-	persistent_started = threading.Event()
-	private_started = threading.Event()
-	observed: list[tuple[Path, str, str]] = []
+	return repository, second_worktree
 
+
+def _inspect_concurrent_cache(
+	shared_cache_root: Path,
+	persistent_started: threading.Event,
+	private_started: threading.Event,
+	observed: list[tuple[Path, str, str]],
+) -> Callable[..., str]:
 	def inspect_invocation(
 		_command: list[str],
 		root: Path,
@@ -439,6 +397,29 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 		observed.append((root, str(cache_path), storage))
 		return ""
 
+	return inspect_invocation
+
+
+def test_native_cache_selection_reuses_namespace_across_git_worktrees(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	repository, second_worktree = _git_worktree_pair(tmp_path)
+	policy_root = tmp_path / "policy"
+	configuration = policy_root / "quality_gate" / "policy" / "ruff.toml"
+	configuration.parent.mkdir(parents=True)
+	configuration.write_text('[lint]\nselect = ["F"]\n', encoding="utf-8")
+	shared_cache_root = tmp_path / "provider-cache"
+	persistent_started = threading.Event()
+	private_started = threading.Event()
+	observed: list[tuple[Path, str, str]] = []
+
+	inspect_invocation = _inspect_concurrent_cache(
+		shared_cache_root,
+		persistent_started,
+		private_started,
+		observed,
+	)
 	monkeypatch.setattr(runner, "run", inspect_invocation)
 	worktrees = (repository, second_worktree)
 	identities: list[str] = []
@@ -455,15 +436,18 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 			component_contract={"path": "src"},
 			dependency_inputs=(),
 		)
-		prepared = SimpleNamespace(
-			policy_root=policy_root,
-			cache_root=shared_cache_root,
-			release_manifest=ReleaseManifest(
-				"v4.2.0",
-				(),
-				(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+		prepared = cast(
+			PreparedEnvironment,
+			SimpleNamespace(
+				policy_root=policy_root,
+				cache_root=shared_cache_root,
+				release_manifest=ReleaseManifest(
+					"v4.2.0",
+					(),
+					(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+				),
+				runtime_identities=(identity,),
 			),
-			runtime_identities=(identity,),
 		)
 		with candidate_snapshot(worktree) as snapshot:
 			root = snapshot.root
@@ -495,7 +479,7 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 		first.result(timeout=30)
 		second.result(timeout=30)
 
-	assert len(observed) == 2
+	assert len(observed) == EXPECTED_NATIVE_CACHE_IDENTITIES
 	assert len(set(identities)) == 1
 	persistent = next(item for item in observed if item[2] == "persistent")
 	private = next(item for item in observed if item[2] == "private")
@@ -513,8 +497,11 @@ def test_missing_component_path_marks_dependent_checks_not_run(
 	manifest = manifest.replace('policy_release = "v2.0.1"', 'policy_release = "v4.2.0"')
 	manifest = manifest.replace('path = "app"', 'path = "missing-app"')
 	manifest = manifest.replace(
-		'test_paths = []\ntests_applicable = false\ntests_reason = "Fixture validates manifest loading without running tests."',
-		'test_paths = ["tests"]\ntests_applicable = true\ntypecheck = true',
+		(
+			"test_paths = []\ntests_applicable = false\ntests_reason = "
+			'"Fixture validates manifest loading without running tests."'
+		),
+		('test_paths = ["tests"]\ntests_applicable = true\ntypecheck = true'),
 	)
 	(root / "quality-gate.toml").write_text(manifest, encoding="utf-8")
 	(root / "tests").mkdir()
@@ -571,3 +558,40 @@ def test_missing_component_path_marks_dependent_checks_not_run(
 		assert result.telemetry is not None
 		assert result.telemetry.disposition == "not-run"
 		assert result.telemetry.reason == "declared component path is unavailable"
+
+
+__all__ = [
+	"annotations",
+	"subprocess",
+	"sys",
+	"threading",
+	"time",
+	"ThreadPoolExecutor",
+	"AbstractContextManager",
+	"nullcontext",
+	"replace",
+	"Path",
+	"SimpleNamespace",
+	"cast",
+	"pytest",
+	"isolate_runner_unit_tests_from_host_gate_slots",
+	"use_long_windows_staging_limit_for_gate_temp_workspace",
+	"FIXTURES",
+	"native_cache_module",
+	"operation_module",
+	"runner",
+	"python_tools_module",
+	"ExternalTool",
+	"ReleaseManifest",
+	"PreparedEnvironment",
+	"GateOperation",
+	"RuntimeIdentity",
+	"EXPECTED_NATIVE_CACHE_EXECUTIONS",
+	"test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity",
+	"test_review_snapshot_manifest_replaces_preliminary_budget",
+	"test_operation_cache_selection_is_reported_without_skipping_tool",
+	"test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_tool",
+	"test_unconfirmed_engine_identity_executes_with_private_native_cache",
+	"test_native_cache_selection_reuses_namespace_across_git_worktrees",
+	"test_missing_component_path_marks_dependent_checks_not_run",
+]

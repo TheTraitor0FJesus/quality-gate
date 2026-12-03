@@ -32,6 +32,7 @@ def _host_hooks_root() -> Path:
 		profile = os.environ.get("USERPROFILE") if os.name == "nt" else os.environ.get("HOME")
 		if not profile:
 			pytest.skip("The active Codex root is unavailable in this test environment")
+		assert profile is not None
 		root = str(Path(profile) / ".codex")
 	hooks = Path(root) / "hooks"
 	if not (hooks / "file_integrity" / "check.py").is_file():
@@ -193,7 +194,8 @@ class CandidateHost:
 			contextlib.redirect_stdout(stdout),
 		):
 			self.coordinator.main()
-		return json.loads(stdout.getvalue())
+		result: dict[str, object] = json.loads(stdout.getvalue())
+		return result
 
 
 @pytest.mark.parametrize("managed", [False, True])

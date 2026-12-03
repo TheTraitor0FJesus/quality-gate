@@ -65,8 +65,10 @@ def _archive(
 			member = tarfile.TarInfo(name)
 			member.size = len(content)
 			archive.addfile(member, io.BytesIO(content))
-		for member, content in extra_entries:
-			archive.addfile(member, io.BytesIO(content) if content is not None else None)
+		for member, extra_content in extra_entries:
+			archive.addfile(
+				member, io.BytesIO(extra_content) if extra_content is not None else None
+			)
 	return output.getvalue()
 
 
@@ -299,7 +301,7 @@ def test_image_repository_bound_fits_the_longest_supported_version_tag() -> None
 	assert len(f"{repository}:v{version}") == MAX_IMAGE_TAGGED_REFERENCE_LENGTH
 
 	class MissingTag:
-		def __call__(self, _arguments: list[str], *, limit: int) -> bytes:
+		def __call__(self, arguments: list[str], *, limit: int) -> bytes:
 			raise MissingResourceError("registry tag is absent")
 
 	preflight_image_archive(_archive(), SOURCE, f"{repository}:v{version}", MissingTag())
@@ -318,7 +320,11 @@ def test_image_archive_rejects_unsafe_layer_paths(filename: str) -> None:
 def test_image_archive_rejects_multiple_images() -> None:
 	content = _archive()
 	with tarfile.open(fileobj=io.BytesIO(content), mode="r:") as archive:
-		files = {member.name: archive.extractfile(member).read() for member in archive.getmembers()}
+		files: dict[str, bytes] = {}
+		for member in archive.getmembers():
+			stream = archive.extractfile(member)
+			assert stream is not None
+			files[member.name] = stream.read()
 	files["manifest.json"] = json.dumps(json.loads(files["manifest.json"]) * 2).encode()
 	output = io.BytesIO()
 	with tarfile.open(fileobj=output, mode="w") as archive:
@@ -532,7 +538,7 @@ def test_existing_matching_tag_is_reused_without_a_push() -> None:
 
 def test_writer_rejects_an_invalid_target_before_running_docker() -> None:
 	class Command:
-		def __call__(self, _arguments: Sequence[str], *, limit: int) -> bytes:
+		def __call__(self, arguments: Sequence[str], *, limit: int) -> bytes:
 			raise AssertionError("docker must not run for an invalid target")
 
 	with pytest.raises(PublicationError, match="tagged registry reference"):

@@ -14,6 +14,9 @@ environments with `quality-gate --root <repository> runtimes --json`.
 
 When adding, moving, or removing a Python component, its test directory, or its development requirements file, update `quality-gate.toml` in the same change. Keep shared Ruff and mypy policy and quality CI in Quality Gate; do not add project-local overrides or duplicate quality CI jobs.
 
+Before changing Python ownership declarations or analyzer selection, read
+[the Python scope contract](docs/consumer-setup.md#account-for-python-analysis-files).
+
 ### Architecture map maintenance
 
 Update [the architecture map](docs/architecture.md) when code changes make its navigation facts inaccurate.
@@ -27,6 +30,11 @@ The hook runs the pinned released Quality Gate against staged changes. The v5 en
 quality without executing pytest or Coverage. Behavioral verification uses the independent test
 runner under the global test-selection rules. Shared CI and product test routes are documented in
 [testing guidance](docs/testing.md).
+
+## Independent pytest failures
+
+Fix unhandled thread exceptions, unraisable exceptions, and unawaited coroutines at their source.
+Do not suppress these warnings with filters or delete, skip, xfail, or weaken affected tests.
 
 ## Release and public contract changes
 

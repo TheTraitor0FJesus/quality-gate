@@ -75,6 +75,8 @@ from snapshot_feature_split72_support import (
 	time as time,
 )
 
+REPLACEMENT_READ_INDEX = 2
+
 
 def test_candidate_snapshot_preserves_index_and_worktree_and_cleans_up(tmp_path: Path) -> None:
 	(tmp_path / "tracked.txt").write_text("staged\n", encoding="utf-8")
@@ -171,13 +173,20 @@ def test_candidate_rejects_incomplete_snapshot_inputs(
 		open_path = Path.open
 		reads = 0
 
-		def open_index(path: Path, *args: object, **kwargs: object) -> object:
+		def open_index(
+			path: Path,
+			mode: str = "r",
+			buffering: int = -1,
+			encoding: str | None = None,
+			errors: str | None = None,
+			newline: str | None = None,
+		) -> object:
 			nonlocal reads
 			if path == index:
 				reads += 1
-				if reads == 2:
+				if reads == REPLACEMENT_READ_INDEX:
 					return BytesIO(bytes([captured[0] ^ 1]) + captured[1:])
-			return open_path(path, *args, **kwargs)
+			return open_path(path, mode, buffering, encoding, errors, newline)
 
 		monkeypatch.setattr(Path, "open", open_index)
 		expected = "copied Git index does not match"
@@ -452,9 +461,7 @@ def test_candidate_snapshot_registers_root_when_batch_worker_cannot_start(
 		allocated.append(path)
 		return str(path)
 
-	real_thread = threading.Thread
-
-	class FailingBatchWorker(real_thread):
+	class FailingBatchWorker(threading.Thread):
 		def start(self) -> None:
 			raise RuntimeError("could not start Git batch worker")
 

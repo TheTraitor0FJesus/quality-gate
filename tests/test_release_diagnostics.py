@@ -323,17 +323,15 @@ def test_release_audit_requests_traceback_for_mypy_only() -> None:
 		("python.component_1.ruff", ["python", "-m", "ruff"], 60),
 	)
 	runner = ModuleType("runner")
-	runner._component_commands = lambda: list(commands)
+	runner.__dict__["_component_commands"] = lambda: list(commands)
 
 	enable_mypy_traceback_diagnostics(runner)
-	actual = runner._component_commands()
+	actual = runner.__dict__["_component_commands"]()
 
 	assert actual == [
 		("python.component_1.mypy", ["python", "-m", "mypy", "--show-traceback"], 60),
 		("python.component_1.ruff", ["python", "-m", "ruff"], 60),
 	]
-
-
 
 
 def test_audit_failure_diagnostic_reports_safe_exception_metadata(tmp_path: Path) -> None:

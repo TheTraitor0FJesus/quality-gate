@@ -113,8 +113,13 @@ def _module_name(path: Path) -> str | None:
 
 
 def _source_module_targets(
-	sources: list[SourceFile], scopes: tuple[str, ...], stub_roots: tuple[str, ...]
+	sources: list[SourceFile],
+	scopes: tuple[str, ...],
+	stub_roots: tuple[str, ...],
+	*,
+	repository_root: Path | None = None,
 ) -> tuple[str, ...]:
+	scopes = (*scopes, *stub_roots)
 	local_modules = _local_modules(sources, scopes)
 	imports = {
 		name
@@ -125,8 +130,6 @@ def _source_module_targets(
 	module_paths: dict[str, str] = {}
 	for source in sources:
 		path = Path(source.path)
-		if any(path.is_relative_to(root) for root in map(Path, stub_roots)):
-			continue
 		candidates = {name for name in (_module_name(path),) if name is not None}
 		for scope in scopes:
 			root = Path(scope)
@@ -144,13 +147,29 @@ def _source_module_targets(
 			raise EditError("dependencies")
 		previous_path = module_paths.setdefault(module, source.path)
 		if previous_path != source.path:
-			previous = Path(previous_path)
-			if previous.with_suffix("") != path.with_suffix("") or {
-				previous.suffix,
-				path.suffix,
-			} != {".py", ".pyi"}:
-				raise EditError("dependencies")
+			# Module selection prefers a sibling stub and cannot prove implementation coverage.
+			raise EditError("dependencies")
+	if repository_root is not None:
+		_validate_module_paths(repository_root, module_paths, scopes)
 	return tuple(sorted(module_paths))
+
+
+def _validate_module_paths(root: Path, modules: dict[str, str], scopes: tuple[str, ...]) -> None:
+	for module, source in modules.items():
+		relative = Path(*module.split("."))
+		for scope in (".", *scopes):
+			base = root / scope / relative
+			candidates = (
+				base.with_suffix(".py"),
+				base.with_suffix(".pyi"),
+				base / "__init__.py",
+				base / "__init__.pyi",
+			)
+			if any(
+				path.is_file() and path.resolve() != (root / source).resolve()
+				for path in candidates
+			):
+				raise EditError("dependencies")
 
 
 def _source_imports(source: SourceFile, local_modules: set[str]) -> list[list[str]]:

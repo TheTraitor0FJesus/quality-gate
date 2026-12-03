@@ -402,14 +402,15 @@ python_version = "{sys.version_info.major}.{sys.version_info.minor}"
 dependency_inputs = ["requirements.txt"]
 test_paths = []
 tests_applicable = false
-tests_reason = "Opt-out fixture for shared-source selection."
+tests_reason = "Independent opt-out component."
 typecheck = false
-source_roots = ["scripts"]
 '''
 
 
 def _prepare_argus_layout(root: Path, *, signature: str = "str") -> None:
 	(root / "bot").mkdir(parents=True)
+	(root / "worker").mkdir()
+	(root / "worker/main.py").write_text("value: int = 1\n", encoding="utf-8")
 	(root / "bot/__init__.py").write_text("", encoding="utf-8")
 	(root / "bot/stubs").mkdir()
 	(root / "bot/stubs/local_api.pyi").write_text(

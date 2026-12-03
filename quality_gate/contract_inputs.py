@@ -7,7 +7,11 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
-from .contract_supplemental import ValidationError
+from .contract_supplemental import (
+	MAX_SUPPLEMENTAL_TARGET_LENGTH,
+	MAX_SUPPLEMENTAL_TARGET_PATTERNS,
+	ValidationError,
+)
 
 MAX_COMPONENT_STUB_ROOTS = 32
 MAX_COMPONENT_SOURCE_ROOTS = 32
@@ -136,3 +140,56 @@ def _component_source_roots(value: object, path: str, component_path: str) -> tu
 				path, "source roots must not overlap each other or the component path"
 			)
 	return tuple(sorted(roots))
+
+
+def _asset_pattern(value: object, path: str, suffix: str | None = None) -> str:
+	pattern = _relative_path(value, path)
+	parts = pattern.split("/")
+	if "\x00" in pattern or ":" in pattern or "{" in pattern or "}" in pattern:
+		raise ValidationError(path, "must be a safe repository-relative glob pattern")
+	if any(part in {"", "."} for part in parts):
+		raise ValidationError(path, "must not contain empty or current-directory segments")
+	if pattern.count("[") != pattern.count("]"):
+		raise ValidationError(path, "contains an unbalanced character class")
+	if any("**" in part and part != "**" for part in parts):
+		raise ValidationError(path, "may use ** only as a complete path segment")
+	if suffix is not None and not pattern.casefold().endswith(suffix):
+		raise ValidationError(path, f"must select only {suffix} assets")
+	return pattern
+
+
+def _pattern_list(value: object, path: str, suffix: str | None = None) -> tuple[str, ...]:
+	patterns = tuple(
+		_asset_pattern(item, f"{path}[{index}]", suffix)
+		for index, item in enumerate(_list(value, path))
+	)
+	if len(set(patterns)) != len(patterns):
+		raise ValidationError(path, "must contain unique patterns")
+	return patterns
+
+
+def _test_target(value: object, path: str) -> str:
+	target = _asset_pattern(value, path)
+	if len(target.encode("utf-8")) > MAX_SUPPLEMENTAL_TARGET_LENGTH:
+		raise ValidationError(
+			path, f"must use at most {MAX_SUPPLEMENTAL_TARGET_LENGTH} UTF-8 bytes"
+		)
+	if target.startswith("-"):
+		raise ValidationError(path, "must not begin with a command-line option")
+	if any(ord(character) < ASCII_C0_END or ord(character) == ASCII_DELETE for character in target):
+		raise ValidationError(path, "must not contain control characters")
+	return target
+
+
+def _test_target_list(value: object, path: str) -> tuple[str, ...]:
+	targets = tuple(
+		_test_target(item, f"{path}[{index}]") for index, item in enumerate(_list(value, path))
+	)
+	if not targets:
+		raise ValidationError(path, "must declare at least one target")
+	if len(targets) > MAX_SUPPLEMENTAL_TARGET_PATTERNS:
+		raise ValidationError(
+			path, f"must contain at most {MAX_SUPPLEMENTAL_TARGET_PATTERNS} targets"
+		)
+	_ensure_unique(targets, path, "must contain unique targets")
+	return targets

@@ -103,9 +103,40 @@ jobs:
 		("commit", "-m", "source"),
 	):
 		result = subprocess.run(
-			["git", *arguments], cwd=root, env=environment, capture_output=True, text=True
+			["git", *arguments],
+			cwd=root,
+			env=environment,
+			capture_output=True,
+			check=False,
+			text=True,
 		)
 		assert result.returncode == 0, result.stderr
+
+
+def _add_unified_inventory(
+	version: str,
+	files: list[tuple[str, str, bytes]],
+	tools: list[tuple[str, str, str, bytes]],
+) -> None:
+	if supports_unified_inventory(f"v{version}"):
+		files.extend(
+			(
+				f"{name}-{dependency_version}-py3-none-any.whl",
+				"dependency",
+				f"dependency:{name}".encode(),
+			)
+			for name, dependency_version in release_dependencies(version).items()
+		)
+		files.extend(
+			(path, "policy", f"policy:{path}".encode()) for path in UNIFIED_RELEASE_POLICY_FILES
+		)
+		platform = "windows" if os.name == "nt" else "linux"
+		for name, tool_version in release_tools(version).items():
+			if name in {"gitleaks", "biome"}:
+				path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform][name]
+			else:
+				path = f"{name}-{tool_version}-py3-none-any.whl"
+			tools.append((name, tool_version, path, f"tool:{name}".encode()))
 
 
 def make_artifact(
@@ -232,25 +263,7 @@ def make_artifact(
 	else:
 		wheel.write_bytes(b"not a wheel")
 	files.append((wheel.name, "artifact", wheel.read_bytes()))
-	if supports_unified_inventory(f"v{version}"):
-		files.extend(
-			(
-				f"{name}-{dependency_version}-py3-none-any.whl",
-				"dependency",
-				f"dependency:{name}".encode(),
-			)
-			for name, dependency_version in release_dependencies(version).items()
-		)
-		files.extend(
-			(path, "policy", f"policy:{path}".encode()) for path in UNIFIED_RELEASE_POLICY_FILES
-		)
-		platform = "windows" if os.name == "nt" else "linux"
-		for name, tool_version in release_tools(version).items():
-			if name in {"gitleaks", "biome"}:
-				path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform][name]
-			else:
-				path = f"{name}-{tool_version}-py3-none-any.whl"
-			tools.append((name, tool_version, path, f"tool:{name}".encode()))
+	_add_unified_inventory(version, files, tools)
 	manifest = ["[release]", f'version = "v{version}"', ""]
 	for path, kind, content in files:
 		file_path = artifact / path

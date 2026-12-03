@@ -78,11 +78,15 @@ def test_api_errors_are_not_interpreted_as_absent_resources() -> None:
 def test_compare_exception_preserves_api_path_rejections(method: str, path: str) -> None:
 	command = Command([])
 	api = GitHubCLI("o/r", timeout_seconds=120, command=command)
-	with pytest.raises(PublicationError, match="invalid repository API path"):
+
+	def request_rejected_path() -> None:
 		if method == "GET":
 			api.get(path)
 		else:
 			api.post(path, {})
+
+	with pytest.raises(PublicationError, match="invalid repository API path"):
+		request_rejected_path()
 	assert command.calls == []
 
 
@@ -94,11 +98,14 @@ def test_commit_api_error_objects_remain_fail_closed(method: str, path: str) -> 
 	command = Command([b'{"message":"forbidden"}'])
 	api = GitHubCLI("o/r", timeout_seconds=120, command=command)
 
-	with pytest.raises(PublicationError, match="GitHub returned an API error object") as error:
+	def request_commit_api() -> None:
 		if method == "GET":
 			api.get(path)
 		else:
 			api.post(path, {"message": "update", "tree": "b" * 40, "parents": ["a" * 40]})
+
+	with pytest.raises(PublicationError, match="GitHub returned an API error object") as error:
+		request_commit_api()
 
 	assert not isinstance(error.value, MissingResourceError)
 	assert command.calls[0][2] == f"repos/o/r{path}"
@@ -114,11 +121,14 @@ def test_github_http_errors_remain_fail_closed_for_commit_endpoints(
 	calls = _controlled_exit_command(monkeypatch, detail=b"HTTP 403\n")
 	api = GitHubCLI("o/r", timeout_seconds=5, command=BoundedCommand(5))
 
-	with pytest.raises(PublicationError, match=r"command failed \(exit 1, HTTP 403\)") as error:
+	def request_commit_api() -> None:
 		if method == "GET":
 			api.get(path)
 		else:
 			api.post(path, {"message": "update", "tree": "b" * 40, "parents": ["a" * 40]})
+
+	with pytest.raises(PublicationError, match=r"command failed \(exit 1, HTTP 403\)") as error:
+		request_commit_api()
 
 	assert not isinstance(error.value, MissingResourceError)
 	assert calls[0][2] == f"repos/o/r{path}"
@@ -127,7 +137,7 @@ def test_github_http_errors_remain_fail_closed_for_commit_endpoints(
 def test_tag_creation_403_explains_fail_closed_manual_recovery() -> None:
 	class DeniedCommand:
 		def __call__(
-			self, _arguments: Sequence[str], *, content: bytes | None = None, limit: int
+			self, arguments: Sequence[str], *, content: bytes | None = None, limit: int
 		) -> bytes:
 			raise PublicationError(
 				"gh api POST repos/o/r/git/refs: command failed (exit 1, HTTP 403)"

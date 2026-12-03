@@ -274,7 +274,7 @@ def test_validation_cli_does_not_create_a_candidate_envelope(
 		if revision == SOURCE:
 			api.files[(PR_HEAD, path)] = content
 	before_artifacts = copy.deepcopy(api.artifacts)
-	event = {"action": "edited", "pull_request": copy.deepcopy(api.pull)}
+	event: dict[str, object] = {"action": "edited", "pull_request": copy.deepcopy(api.pull)}
 	exit_code, output_path, candidate_directory = _run_prepare_cli(
 		monkeypatch,
 		_publisher(api),

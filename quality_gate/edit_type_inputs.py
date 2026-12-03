@@ -7,7 +7,7 @@ import os
 import re
 import stat
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -106,10 +106,12 @@ def request_files(root: Path, entries: list[Any]) -> list[dict[str, Any]]:
 	]
 
 
-def directory_entries(path: Path, *, managed: bool) -> list[dict[str, str]]:
+def directory_entries(
+	path: Path, *, managed: bool, candidate: bool = False
+) -> list[dict[str, str]]:
 	entries = []
 	for child in path.iterdir():
-		if child.name.startswith(".") or child.name in MYPY_EXCLUSIONS:
+		if not candidate and (child.name.startswith(".") or child.name in MYPY_EXCLUSIONS):
 			continue
 		if not managed and child.name in UNMANAGED_EXCLUSIONS and child.is_dir():
 			continue
@@ -136,6 +138,8 @@ def inventory(
 	managed: bool,
 	deadline: float,
 	source_roots: tuple[str, ...] = (),
+	candidate: bool = False,
+	descend: Callable[[str], bool] | None = None,
 ) -> tuple[list[SourceFile], list[dict[str, Any]]]:
 	_roots, missing_reasons = _inventory_roots(relative, source_roots)
 	queue = [(value, missing_reasons[value]) for value in reversed(_roots)]
@@ -148,7 +152,7 @@ def inventory(
 		relative_directory, missing_reason = queue.pop()
 		directory = _safe_directory(root, relative_directory, missing_reason=missing_reason)
 		before = directory.lstat()
-		entries = directory_entries(directory, managed=managed)
+		entries = directory_entries(directory, managed=managed, candidate=candidate)
 		current = _safe_directory(root, relative_directory, missing_reason=missing_reason)
 		after = current.lstat()
 		if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
@@ -160,7 +164,8 @@ def inventory(
 		for entry in entries:
 			path = directory / entry["name"]
 			if entry["kind"] == "directory":
-				queue.append((path.relative_to(root).as_posix(), missing_reason))
+				if descend is None or descend(path.relative_to(root).as_posix()):
+					queue.append((path.relative_to(root).as_posix(), missing_reason))
 			elif path.suffix in {".py", ".pyi"}:
 				relative_path = path.relative_to(root).as_posix()
 				content = read_bounded(regular_path(root, relative_path), MAX_SOURCE_BYTES)

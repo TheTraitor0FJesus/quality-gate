@@ -9,11 +9,26 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
+from .contract_environment_examples import (
+	parse_environment_examples as _parse_environment_examples,
+)
+from .contract_environment_examples import (
+	validate_environment_example_waiver as _validate_environment_example_waiver,
+)
+from .contract_inputs import (
+	ASCII_C0_END as ASCII_C0_END,
+)
+from .contract_inputs import (
+	ASCII_DELETE as ASCII_DELETE,
+)
 from .contract_inputs import (
 	MAX_COMPONENT_SOURCE_ROOTS as MAX_COMPONENT_SOURCE_ROOTS,
 )
 from .contract_inputs import (
 	MAX_COMPONENT_STUB_ROOTS as MAX_COMPONENT_STUB_ROOTS,
+)
+from .contract_inputs import (
+	_asset_pattern as _asset_pattern,
 )
 from .contract_inputs import (
 	_component_source_roots,
@@ -22,16 +37,19 @@ from .contract_inputs import (
 	_ensure_unique,
 	_keys,
 	_list,
+	_pattern_list,
 	_positive_int,
 	_relative_path,
 	_string,
 	_table,
+	_test_target_list,
 	_type,
 )
 from .contract_models import (
 	_CHECK_ID,
 	Manifest,
 	PythonComponent,
+	PythonScopeExclusion,
 	RepositoryContract,
 	SupplementalTest,
 	Waiver,
@@ -68,7 +86,16 @@ from .contract_supplemental import (
 	MAX_SUPPLEMENTAL_TARGET_BYTES as MAX_SUPPLEMENTAL_TARGET_BYTES,
 )
 from .contract_supplemental import (
+	MAX_SUPPLEMENTAL_TARGET_LENGTH as MAX_SUPPLEMENTAL_TARGET_LENGTH,
+)
+from .contract_supplemental import (
 	MAX_SUPPLEMENTAL_TARGET_MATCHES as MAX_SUPPLEMENTAL_TARGET_MATCHES,
+)
+from .contract_supplemental import (
+	MAX_SUPPLEMENTAL_TARGET_PATTERNS as MAX_SUPPLEMENTAL_TARGET_PATTERNS,
+)
+from .contract_supplemental import (
+	MAX_SUPPLEMENTAL_TESTS as MAX_SUPPLEMENTAL_TESTS,
 )
 from .contract_supplemental import (
 	MAX_SUPPLEMENTAL_TOTAL_BYTES as MAX_SUPPLEMENTAL_TOTAL_BYTES,
@@ -79,6 +106,9 @@ from .contract_supplemental import (
 from .contract_supplemental import (
 	ValidationError,
 	_validate_supplemental_targets,
+)
+from .environment_example_inputs import (
+	resolve_environment_examples as _resolve_environment_examples,
 )
 
 MANIFEST_NAME = "quality-gate.toml"
@@ -93,9 +123,6 @@ DEFAULT_JAVASCRIPT_TOTAL_KIB = 250
 DEFAULT_CSS_TOTAL_KIB = 100
 MAX_FINDINGS_PER_CHECK = 20
 MAX_FINDINGS_TOTAL = 100
-MAX_SUPPLEMENTAL_TESTS = 32
-MAX_SUPPLEMENTAL_TARGET_PATTERNS = 32
-MAX_SUPPLEMENTAL_TARGET_LENGTH = 256
 _FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
 _WILDCARD = re.compile(r"[*?\[\]{}]")
 _HUMAN_BLOCKLIST = {"bot", "automation", "automated", "dependabot", "github-actions"}
@@ -118,6 +145,8 @@ def _parse_component(value: object, index: int) -> PythonComponent:
 			"typecheck",
 			"stub_roots",
 			"source_roots",
+			"analysis_paths",
+			"environment_examples",
 		},
 		path,
 	)
@@ -161,61 +190,16 @@ def _parse_component(value: object, index: int) -> PythonComponent:
 		timeout_seconds=_positive_int(table.get("timeout_seconds", 300), f"{path}.timeout_seconds"),
 		typecheck=cast(bool, _type(table.get("typecheck", True), bool, f"{path}.typecheck")),
 		stub_roots=_component_stub_roots(table.get("stub_roots", []), f"{path}.stub_roots"),
+		analysis_paths=_test_target_list(table["analysis_paths"], f"{path}.analysis_paths")
+		if "analysis_paths" in table
+		else (),
 		source_roots=_component_source_roots(
 			table.get("source_roots", []), f"{path}.source_roots", component_path
 		),
+		environment_examples=_parse_environment_examples(
+			table.get("environment_examples", []), f"{path}.environment_examples"
+		),
 	)
-
-
-def _asset_pattern(value: object, path: str, suffix: str | None = None) -> str:
-	pattern = _relative_path(value, path)
-	parts = pattern.split("/")
-	if "\x00" in pattern or ":" in pattern or "{" in pattern or "}" in pattern:
-		raise ValidationError(path, "must be a safe repository-relative glob pattern")
-	if any(part in {"", "."} for part in parts):
-		raise ValidationError(path, "must not contain empty or current-directory segments")
-	if pattern.count("[") != pattern.count("]"):
-		raise ValidationError(path, "contains an unbalanced character class")
-	if any("**" in part and part != "**" for part in parts):
-		raise ValidationError(path, "may use ** only as a complete path segment")
-	if suffix is not None and not pattern.casefold().endswith(suffix):
-		raise ValidationError(path, f"must select only {suffix} assets")
-	return pattern
-
-
-def _pattern_list(value: object, path: str, suffix: str | None = None) -> tuple[str, ...]:
-	patterns = tuple(
-		_asset_pattern(item, f"{path}[{index}]", suffix)
-		for index, item in enumerate(_list(value, path))
-	)
-	if len(set(patterns)) != len(patterns):
-		raise ValidationError(path, "must contain unique patterns")
-	return patterns
-
-
-def _test_target(value: object, path: str) -> str:
-	target = _asset_pattern(value, path)
-	if len(target.encode("utf-8")) > MAX_SUPPLEMENTAL_TARGET_LENGTH:
-		raise ValidationError(
-			path, f"must use at most {MAX_SUPPLEMENTAL_TARGET_LENGTH} UTF-8 bytes"
-		)
-	if target.startswith("-"):
-		raise ValidationError(path, "must not begin with a command-line option")
-	return target
-
-
-def _test_target_list(value: object, path: str) -> tuple[str, ...]:
-	targets = tuple(
-		_test_target(item, f"{path}[{index}]") for index, item in enumerate(_list(value, path))
-	)
-	if not targets:
-		raise ValidationError(path, "must declare at least one target")
-	if len(targets) > MAX_SUPPLEMENTAL_TARGET_PATTERNS:
-		raise ValidationError(
-			path, f"must contain at most {MAX_SUPPLEMENTAL_TARGET_PATTERNS} targets"
-		)
-	_ensure_unique(targets, path, "must contain unique targets")
-	return targets
 
 
 def _parse_supplemental_test(value: object, index: int) -> SupplementalTest:
@@ -284,6 +268,21 @@ def _parse_web_component(value: object, index: int) -> WebComponent:
 	)
 
 
+def _validate_scope_waiver(check_id: str, target: str, path: str) -> None:
+	if check_id == "repository.python_analysis_scope":
+		relative, separator, finding_kind = target.rpartition("::")
+		if not separator or finding_kind not in {
+			"missing_owner",
+			"ambiguous_owner",
+			"ambiguous_exclusion",
+		}:
+			raise ValidationError(f"{path}.target", "must be relative Python path::finding_kind")
+		_relative_path(relative, f"{path}.target")
+		if not relative.endswith((".py", ".pyi")):
+			raise ValidationError(f"{path}.target", "must target a Python file")
+	_validate_environment_example_waiver(check_id, target, path)
+
+
 def _parse_waiver(value: object, index: int) -> Waiver:
 	path = f"waivers[{index}]"
 	table = _table(value, path)
@@ -310,6 +309,7 @@ def _parse_waiver(value: object, index: int) -> Waiver:
 	target = _string(table.get("target"), f"{path}.target")
 	if _WILDCARD.search(target):
 		raise ValidationError(f"{path}.target", "must identify one exact target")
+	_validate_scope_waiver(check_id, target, path)
 	approved_by = _string(table.get("approved_by"), f"{path}.approved_by")
 	approver = approved_by.casefold().split("@", 1)[0]
 	if approved_by.casefold() in _HUMAN_BLOCKLIST or any(
@@ -362,11 +362,47 @@ def _parse_supplemental_tests(root: Mapping[str, object]) -> tuple[SupplementalT
 	return supplemental_tests
 
 
+def _parse_scope_exclusions(root: Mapping[str, object]) -> tuple[PythonScopeExclusion, ...]:
+	exclusions = []
+	for index, value in enumerate(
+		_list(root.get("python_scope_exclusions", []), "python_scope_exclusions")
+	):
+		path = f"python_scope_exclusions[{index}]"
+		table = _table(value, path)
+		_keys(table, {"name", "paths", "reason"}, path)
+		name = _string(table.get("name"), f"{path}.name")
+		if not _CHECK_ID.fullmatch(name):
+			raise ValidationError(f"{path}.name", "must be a stable lowercase identifier")
+		exclusions.append(
+			PythonScopeExclusion(
+				name,
+				_test_target_list(table.get("paths"), f"{path}.paths"),
+				_string(table.get("reason"), f"{path}.reason"),
+			)
+		)
+	if len(exclusions) > MAX_SUPPLEMENTAL_TESTS:
+		raise ValidationError("python_scope_exclusions", "too many declarations")
+	_ensure_unique(
+		(item.name.casefold() for item in exclusions),
+		"python_scope_exclusions",
+		"duplicate exclusion name",
+	)
+	return tuple(exclusions)
+
+
 def _load_table(raw: Mapping[str, object]) -> Manifest:
 	root = _table(raw, "manifest")
 	_keys(
 		root,
-		{"quality", "repository", "python", "web", "supplemental_tests", "waivers"},
+		{
+			"quality",
+			"repository",
+			"python",
+			"web",
+			"supplemental_tests",
+			"waivers",
+			"python_scope_exclusions",
+		},
 		"manifest",
 	)
 	quality = _table(root.get("quality"), "quality")
@@ -435,6 +471,15 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 		_parse_component(value, index)
 		for index, value in enumerate(_list(root.get("python", []), "python"))
 	)
+	_ensure_unique(
+		(
+			declaration.name.casefold()
+			for component in components
+			for declaration in component.environment_examples
+		),
+		"python.environment_examples",
+		"duplicate name",
+	)
 	_validate_typing_policy(root, policy_release)
 	if ("python" in domains) != bool(components):
 		raise ValidationError("repository.domains", "python domain must match the component list")
@@ -450,6 +495,7 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 		"duplicate component name",
 	)
 	supplemental_tests = _parse_supplemental_tests(root)
+	exclusions = _parse_scope_exclusions(root)
 	waivers = tuple(
 		_parse_waiver(value, index)
 		for index, value in enumerate(_list(root.get("waivers", []), "waivers"))
@@ -458,7 +504,13 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 	if len(set(keys)) != len(keys):
 		raise ValidationError("waivers", "duplicate waiver")
 	return Manifest(
-		policy_release, contract, components, web_components, supplemental_tests, waivers
+		policy_release,
+		contract,
+		components,
+		web_components,
+		supplemental_tests,
+		waivers,
+		tuple(exclusions),
 	)
 
 
@@ -493,4 +545,13 @@ def load_manifest(root: Path | str = ".", manifest_name: str = MANIFEST_NAME) ->
 	except (OSError, UnicodeError) as exc:
 		raise ValidationError("manifest", "cannot read valid UTF-8 TOML") from exc
 	_validate_supplemental_targets(path.parent, manifest.supplemental_tests)
-	return manifest
+	declarations = tuple(
+		SupplementalTest(component.name, "python-scope", component.analysis_paths)
+		for component in manifest.python
+		if component.analysis_paths
+	) + tuple(
+		SupplementalTest(item.name, "python-scope", item.paths)
+		for item in manifest.python_scope_exclusions
+	)
+	_validate_supplemental_targets(path.parent, declarations)
+	return _resolve_environment_examples(path.parent, manifest)

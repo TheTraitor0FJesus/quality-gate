@@ -474,13 +474,15 @@ class GateOperation:
 		try:
 			if roots or self._native_cache_cleanup:
 				self._remove_roots(roots, end)
-		except Exception as error:
+		# Adapter failures are recorded after cleanup attempts finish.
+		except Exception as error:  # noqa: BLE001
 			cleanup_error = error
 		finally:
 			for release in reversed(self._deferred_releases):
 				try:
 					release()
-				except Exception as error:
+				# Continue releasing remaining leases after any adapter failure.
+				except Exception as error:  # noqa: BLE001
 					cleanup_error = cleanup_error or error
 			if cleanup_error is not None:
 				self.complete = False

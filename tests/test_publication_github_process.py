@@ -7,6 +7,7 @@ import io
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 from test_publication_github import (
@@ -46,21 +47,21 @@ def test_windows_job_contains_the_helper_that_launches_the_target(
 	assigned_process_ids: list[int] = []
 	original_assign = publication_process._WindowsJob.assign
 
-	def record_assignment(job: object, process_id: int) -> None:
-		original_assign(job, process_id)  # type: ignore[arg-type]
+	def record_assignment(job: publication_process._WindowsJob, process_id: int) -> None:
+		original_assign(job, process_id)
 		assigned_process_ids.append(process_id)
 
 	monkeypatch.setattr(publication_process._WindowsJob, "assign", record_assignment)
 	from ctypes import wintypes
 
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 	get_module_file_name = kernel32.GetModuleFileNameW
 	get_module_file_name.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
 	get_module_file_name.restype = wintypes.DWORD
 	executable_buffer = ctypes.create_unicode_buffer(WINDOWS_MODULE_PATH_BUFFER_CHARS)
 	path_length = get_module_file_name(None, executable_buffer, len(executable_buffer))
 	if path_length == 0:
-		error_code = ctypes.get_last_error()  # type: ignore[attr-defined]
+		error_code = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
 		raise OSError(error_code, "GetModuleFileNameW failed")
 	if path_length >= len(executable_buffer):
 		raise OSError("running Python executable path exceeds the Windows path limit")
@@ -88,14 +89,18 @@ def test_timeout_stays_primary_when_reader_fails_during_cleanup(
 		stdin = None
 
 	control = FakeControl()
-	session = publication_process._CommandSession(  # type: ignore[arg-type]
-		FakeProcess(), control
+	session = publication_process._CommandSession(
+		cast(subprocess.Popen[bytes], FakeProcess()),
+		control,  # type: ignore[arg-type]
 	)
 
 	def fail_reader_during_cleanup(
 		_session: publication_process._CommandSession, _threads: list[object]
 	) -> None:
-		output.fail("external command stdout stream could not be closed", control)  # type: ignore[arg-type]
+		output.fail(
+			"external command stdout stream could not be closed",
+			control,  # type: ignore[arg-type]
+		)
 		return None
 
 	monkeypatch.setattr(
@@ -189,7 +194,7 @@ def test_incomplete_process_cleanup_is_reported(
 		publication_command,
 		"_spawn_bounded_command",
 		lambda _arguments, _environment: publication_process._CommandSession(
-			UnreapedProcess(),
+			UnreapedProcess(),  # type: ignore[arg-type]
 			FailedControl(),  # type: ignore[arg-type]
 		),
 	)
@@ -243,7 +248,7 @@ def test_output_limit_error_survives_cleanup_failure(
 		publication_command,
 		"_spawn_bounded_command",
 		lambda _arguments, _environment: publication_process._CommandSession(
-			CompletedProcess(),
+			CompletedProcess(),  # type: ignore[arg-type]
 			FailingControl(),  # type: ignore[arg-type]
 		),
 	)
@@ -272,14 +277,14 @@ def test_command_reader_errors_trigger_teardown() -> None:
 	output = publication_process._CommandOutput()
 	control = Control()
 	BoundedCommand._capture_stream(
-		BrokenStream(),
+		BrokenStream(),  # type: ignore[arg-type]
 		bytearray(),
 		64,
 		"size limit",
 		output,
-		control,
+		control,  # type: ignore[arg-type]
 		"stdout",
-		b"",  # type: ignore[arg-type]
+		b"",
 	)
 
 	assert control.terminated

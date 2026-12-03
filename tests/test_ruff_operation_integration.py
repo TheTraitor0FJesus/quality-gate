@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar, cast
 
 import pytest
 
@@ -17,7 +18,7 @@ def test_format_timeout_keeps_completed_ruff_failure(
 ) -> None:
 	class EvidencePlan:
 		lint_complete = True
-		cached: dict[str, object] = {}
+		cached: ClassVar[dict[str, object]] = {}
 
 		def lint_checked(self, _fallback: object) -> CheckResult:
 			return CheckResult(
@@ -33,13 +34,16 @@ def test_format_timeout_keeps_completed_ruff_failure(
 	monkeypatch.setattr(runner_ruff, "prepare_ruff_evidence", lambda *args: EvidencePlan())
 	component = SimpleNamespace(timeout_seconds=30)
 	manifest = SimpleNamespace(repository=SimpleNamespace(command_timeout_seconds=30))
-	context = SimpleNamespace(
-		root=tmp_path,
-		component=component,
-		prepared=object(),
-		component_index=1,
-		manifest=manifest,
-		deadline=time.monotonic() + 30,
+	context = cast(
+		runner._PythonCheckContext,
+		SimpleNamespace(
+			root=tmp_path,
+			component=component,
+			prepared=object(),
+			component_index=1,
+			manifest=manifest,
+			deadline=time.monotonic() + 30,
+		),
 	)
 	results = runner._OperationResults(tmp_path)
 	gate = operation.GateOperation(tmp_path, "check", timeout_seconds=30)
@@ -64,13 +68,16 @@ def test_unavailable_evidence_keeps_full_feature_commands(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	monkeypatch.setattr(runner_ruff, "prepare_ruff_evidence", lambda *args: None)
-	context = SimpleNamespace(
-		root=tmp_path,
-		component=SimpleNamespace(timeout_seconds=30),
-		prepared=object(),
-		component_index=1,
-		manifest=SimpleNamespace(repository=SimpleNamespace(command_timeout_seconds=30)),
-		deadline=time.monotonic() + 30,
+	context = cast(
+		runner._PythonCheckContext,
+		SimpleNamespace(
+			root=tmp_path,
+			component=SimpleNamespace(timeout_seconds=30),
+			prepared=object(),
+			component_index=1,
+			manifest=SimpleNamespace(repository=SimpleNamespace(command_timeout_seconds=30)),
+			deadline=time.monotonic() + 30,
+		),
 	)
 	results = runner._OperationResults(tmp_path)
 	gate = operation.GateOperation(tmp_path, "check", timeout_seconds=30)

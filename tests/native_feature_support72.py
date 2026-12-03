@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from ctypes import CDLL
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,8 +25,8 @@ import quality_gate.native_cache as native_cache_module
 from quality_gate import operation as operation_module
 from quality_gate import runner
 from quality_gate.contracts import CheckResult, Status
-from quality_gate.evidence_identity import EngineIdentity
 from quality_gate.edit_protocol import EditError
+from quality_gate.evidence_identity import EngineIdentity
 from quality_gate.file_lock import open_locked_file
 from quality_gate.launcher import PreparedEnvironment, prepare
 from quality_gate.native_cache import (
@@ -51,8 +53,9 @@ def short_native_cache_root(
 	"""Keep subprocess caches short and inside the fixture-owned temporary root."""
 	session_root = cache_temp_root
 	test_path = tmp_path.as_posix()
-	token = hashlib.sha256(f"{test_path}:{label}".encode("utf-8")).hexdigest()[:8]
-	return session_root / f"nc-{token}"
+	digest = hashlib.sha256(f"{test_path}:{label}".encode()).digest()[:4]
+	token = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+	return session_root / token
 
 
 @pytest.fixture(autouse=True)
@@ -146,12 +149,12 @@ def _assert_persistent_mypy_run(
 	return str(rows[0]["namespace_id"])
 
 
-def _open_file_without_shared_reads(path: Path) -> tuple[object, object]:
+def _open_file_without_shared_reads(path: Path) -> tuple[CDLL, object]:
 	"""Hold a Windows source handle that prevents Ruff from reopening the file."""
 	import ctypes
 	from ctypes import wintypes
 
-	kernel32 = getattr(ctypes, "WinDLL")("kernel32", use_last_error=True)
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
 	create_file = kernel32.CreateFileW
 	create_file.argtypes = [
 		wintypes.LPCWSTR,
@@ -173,18 +176,18 @@ def _open_file_without_shared_reads(path: Path) -> tuple[object, object]:
 		None,
 	)
 	if handle == ctypes.c_void_p(-1).value or handle is None:
-		raise getattr(ctypes, "WinError")(ctypes.get_last_error())
+		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
 	return kernel32, handle
 
 
-def _close_file_handle(kernel32: object, handle: object) -> None:
+def _close_file_handle(kernel32: CDLL, handle: object) -> None:
 	import ctypes
 
-	close_handle = getattr(kernel32, "CloseHandle")
+	close_handle = kernel32.CloseHandle
 	close_handle.argtypes = [ctypes.c_void_p]
 	close_handle.restype = ctypes.c_int
 	if not close_handle(handle):
-		raise getattr(ctypes, "WinError")(ctypes.get_last_error())
+		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
 
 
 def _native_tool_command_templates(
@@ -285,7 +288,8 @@ def _prepared_with_fixture_dependencies(
 ) -> PreparedEnvironment:
 	"""Add content hashes for isolated fixture dependencies to the prepared runtime."""
 	runtime_identity = prepared.runtime_identities[0]
-	dependency_inputs = tuple(
+	assert runtime_identity is not None
+	dependency_inputs: tuple[dict[str, object], ...] = tuple(
 		{
 			"path": path.replace("\\", "/"),
 			"sha256": hashlib.sha256(contents.encode("utf-8")).hexdigest(),

@@ -168,7 +168,7 @@ def test_candidate_wheel_routes_shared_tree_additions_renames_and_configuration(
 		argus_project, candidate_typing_cache, candidate_engine_wheel, "scripts/temporary.py"
 	)
 	assert (code, result["status"]) == (0, "passed"), result
-	assert [record["name"] for record in result["components"]] == ["bot", "worker"]
+	assert [record["name"] for record in result["components"]] == ["bot"]
 	assert "scripts/temporary.py" in {item["path"] for item in result["components"][0]["inventory"]}
 
 	renamed = argus_project / "scripts/renamed.py"

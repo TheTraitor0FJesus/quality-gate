@@ -568,6 +568,7 @@ class PythonComponent:
 	missing_test_paths: tuple[Path, ...] = ()
 	path_exists: bool = True
 	dependency_inputs: tuple[Path, ...] = ()
+	analysis_targets: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)

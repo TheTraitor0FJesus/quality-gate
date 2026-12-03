@@ -21,6 +21,8 @@ from quality_gate.verification_evidence import (
 	identity_digest,
 )
 
+EXPECTED_EVIDENCE_RECORDS = 3
+
 
 def _engine(form: str = "source") -> EngineIdentity:
 	return EngineIdentity(form=form, version="4.6.0", digest="a" * 64)
@@ -218,7 +220,7 @@ def test_concurrent_publications_keep_authenticated_records_within_capacity(
 	with ThreadPoolExecutor(max_workers=3) as executor:
 		list(executor.map(publish, identities[3:]))
 	paths = set(store.root.glob("*.json"))
-	assert len(paths) == 3
+	assert len(paths) == EXPECTED_EVIDENCE_RECORDS
 	assert len(paths & {store.root / f"{identity_digest(item)}.json" for item in identities[3:]})
 	for identity in identities:
 		hit = store.lookup(identity, expected_engine=engine)

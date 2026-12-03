@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 from test_edit_check import (
 	EXIT_UNCHECKED,
-	EXPECTED_SELECTIONS,
-	REUSED_TWO_SELECTION_PROCESSES,
+	REUSED_PROCESSES,
 	assert_project_files_after_cleanup,
 	digest,
 	invoke,
@@ -239,20 +238,24 @@ def test_stale_input_never_rewrites_any_file(tmp_path: Path, edit_cache: Path) -
 	assert path.read_bytes() == b"value=  2\n"
 
 
-def test_managed_old_pin_and_outside_component_baseline_are_distinct(
+def test_managed_old_pin_rejects_unknown_ownership_without_baseline_fallback(
 	tmp_path: Path, edit_cache: Path
 ) -> None:
 	managed(tmp_path, edit_cache)
 	(tmp_path / "outside.py").write_bytes(b"other=  2\n")
 	exit_code, result = invoke(request(tmp_path, edit_cache, "src/example.py", "outside.py"))
+	assert (exit_code, result["reason"]) == (2, "configuration"), result
+	assert (tmp_path / "outside.py").read_bytes() == b"other=  2\n"
+	assert (tmp_path / "src/example.py").read_bytes() == b"value=  1\n"
+	exit_code, result = invoke(request(tmp_path, edit_cache, "src/example.py"))
 	assert exit_code == 0, result
-	assert [file["coverage"] for file in result["files"]] == ["managed", "baseline"]
+	assert [file["coverage"] for file in result["files"]] == ["managed"]
 	assert {selection["policy_release"] for selection in result["selections"]} == {"v2.4.2"}
-	assert len(result["selections"]) == EXPECTED_SELECTIONS
+	assert len(result["selections"]) == 1
 	assert result["files"][0]["component"] == "app"
-	assert (tmp_path / "outside.py").read_bytes() == b"other = 2\n"
-	exit_code, reused = invoke(request(tmp_path, edit_cache, "src/example.py", "outside.py"))
-	assert exit_code == 0 and reused["process_count"] == REUSED_TWO_SELECTION_PROCESSES, reused
+	assert (tmp_path / "outside.py").read_bytes() == b"other=  2\n"
+	exit_code, reused = invoke(request(tmp_path, edit_cache, "src/example.py"))
+	assert exit_code == 0 and reused["process_count"] == REUSED_PROCESSES, reused
 	manifest = load_manifest(tmp_path)
 	manager = RuntimeManager(edit_cache)
 	metadata = (
@@ -262,7 +265,7 @@ def test_managed_old_pin_and_outside_component_baseline_are_distinct(
 	original_metadata = metadata.read_bytes()
 	try:
 		metadata.write_bytes(b"{}")
-		exit_code, invalid = invoke(request(tmp_path, edit_cache, "src/example.py", "outside.py"))
+		exit_code, invalid = invoke(request(tmp_path, edit_cache, "src/example.py"))
 		assert (exit_code, invalid["reason"]) == (2, "runtime"), invalid
 	finally:
 		metadata.write_bytes(original_metadata)

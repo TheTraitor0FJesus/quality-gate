@@ -89,6 +89,20 @@ def runtime_identity(
 			"timeout_seconds": component.timeout_seconds,
 			# Preserve exact older runtime identities for the default true contract.
 			**({"typecheck": False} if not component.typecheck else {}),
+			**(
+				{"analysis_paths": list(component.analysis_paths)}
+				if component.analysis_paths
+				else {}
+			),
+			**(
+				{
+					"python_scope_exclusions": [
+						asdict(item) for item in manifest.python_scope_exclusions
+					]
+				}
+				if manifest.python_scope_exclusions
+				else {}
+			),
 		},
 		dependency_inputs=tuple(
 			_file_identity(root, dependency) for dependency in component.dependency_inputs
@@ -316,5 +330,5 @@ def _write_runtime_metadata(path: Path, identity: RuntimeIdentity) -> None:
 
 
 def _runtime_metadata(identity: RuntimeIdentity) -> dict[str, object]:
-	canonical = json.loads(json.dumps(asdict(identity), sort_keys=True))
+	canonical: dict[str, object] = json.loads(json.dumps(asdict(identity), sort_keys=True))
 	return canonical | {"fingerprint": runtime_fingerprint(identity)}

@@ -244,7 +244,9 @@ class Configuration:
 def component_for_path(manifest: Manifest | None, path: str) -> PythonComponent | None:
 	if manifest is None:
 		return None
-	return next(
-		(component for component in manifest.python if Path(path).is_relative_to(component.path)),
-		None,
-	)
+	from .python_scope import resolve_scope
+
+	scope = resolve_scope(manifest, (path,), validate_patterns=False)
+	if scope.issues:
+		raise EditError("configuration")
+	return manifest.python[scope.owners[0][1]] if scope.owners else None

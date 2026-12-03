@@ -102,6 +102,84 @@ See [independent testing](testing.md) for events, evidence and failure behavior.
 pytest workflow or test-path list is needed. Preserve any required runner selection, including
 Windows for the skills repository.
 
+## Account for Python analysis files
+
+An engine implementing `repository.python_analysis_scope` accounts for every staged `.py`
+and `.pyi` when Python components are declared. A file belongs to one component through its
+production path, test paths, source roots or optional `analysis_paths`. These additional paths
+are repository-relative globs. Component-local `stub_roots` remain inside the production path.
+Selections within one component are deduplicated. Different components selecting the same file
+are ambiguous, including when their runtimes match. Ruff lint, formatting and enabled mypy use
+the owned files. Production dependency checks keep their production boundary.
+
+Use top-level `[[python_scope_exclusions]]` with a unique lowercase `name`, nonempty `paths`
+and a `reason` for intentional omissions. Exclusions apply before ownership. Each file may match
+only one exclusion; overlapping patterns within that exclusion are deduplicated. Excluded files
+are visible omissions and provide no analysis evidence. Patterns use the existing supplemental
+declaration, path and expansion budgets. Escaping, unsafe and empty selections are rejected.
+The [manifest template](../templates/quality-gate.toml) shows the declaration placement.
+
+Missing or conflicting owners fail the scope check. An unreadable or incomplete inventory is
+`unchecked`, which blocks the Gate. Exact existing waivers for this check use
+`relative/file.py::missing_owner`, `relative/file.py::ambiguous_owner` or
+`relative/file.py::ambiguous_exclusion`; a waiver for one file and kind cannot cover another.
+Unavailable verification cannot be waived. Existing Ruff and mypy exception contracts are unchanged.
+Explicit `typecheck = false` still means no typing coverage.
+
+Staged ownership inventories paths without applying managed-edit content capture budgets.
+Confined links to ordinary non-Python files are preserved without traversing links. Links to
+Python files, directories, missing targets or targets outside the candidate block ownership.
+Large analyzer selections retain every owned target. Ruff uses bounded command batches when
+needed, while Mypy receives one argument file for a single analysis. If module selection would
+collapse an owned implementation and its sibling stub into one module, typing is `unchecked`.
+Use an unambiguous layout, such as a separate declaration-only stub root, before retrying.
+
+## Compare environment examples with Python reads
+
+An engine implementing `python.environment_examples` compares a dotenv example with literal
+environment keys read by one production Python component. Place each declaration inside its
+`[[python]]` table:
+
+```toml
+[[python]]
+name = "backend"
+path = "src"
+python_version = "3.12"
+dependency_inputs = []
+test_paths = []
+tests_applicable = false
+tests_reason = "This component has no automated tests."
+timeout_seconds = 300
+
+[[python.environment_examples]]
+name = "backend-config"
+example = ".env.example"
+sources = ["src/**/*.py"]
+```
+
+The engine resolves every source glob to files owned only by that production component; empty,
+unsafe or out-of-repository selections are rejected. Overlapping globs within one declaration are
+deduplicated, while a Python source cannot belong to multiple environment examples. The check reads
+the exact staged candidate and parses each source file using the component's declared Python
+grammar. It recognizes literal `os.getenv(...)`,
+`os.environ[...]` and `os.environ.get(...)` reads, including standard-library import aliases.
+Nested and unreachable branches are included. Environment example values are never evaluated or
+included in findings. Blank values, comments, `export` assignments and extra keys are allowed;
+duplicate or malformed assignments and missing required keys fail.
+
+Computed keys, conditional or rebound bindings, parse errors and unavailable inputs are
+`unchecked` and block the Gate. Wrappers, framework configuration, other languages and runtime
+behavior are not analyzed; review those inputs separately. Without a declaration the check is
+`not_applicable`, not evidence that the component has no environment dependencies. Exact waivers
+identify one finding, for example
+`backend-config::src/settings.py::18::missing_key::SERVICE_TOKEN` or
+`backend-config::.env.example::4::duplicate_assignment::SERVICE_TOKEN`. Unavailable or
+statically incomplete analysis cannot be waived.
+
+Older engines reject the new fields. Adopt them through the reviewed engine/policy update route,
+without changing pins solely to exercise a candidate. Existing `source_roots` can account for a
+whole auxiliary directory when that established import-root contract fits the repository.
+
 ## Migrate a schema 1 manifest
 
 `quality-gate migrate` prints a schema 2 proposal without editing files. Review the proposal and

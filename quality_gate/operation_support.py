@@ -129,7 +129,7 @@ def observe_check(
 		):
 			result = check()
 			completed_result = result
-	except OperationTimeoutError as error:
+	except OperationTimeoutError:
 		operation.record_result(
 			completed_result
 			if completed_result is not None
@@ -142,7 +142,7 @@ def observe_check(
 				),
 			)
 		)
-		raise error
+		raise
 	return operation.record_result(result)
 
 

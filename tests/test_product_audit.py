@@ -2,16 +2,18 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal, cast
 
 import pytest
 
 from quality_gate import runner
 from quality_gate.contracts import CheckResult, Status, load_manifest
+from quality_gate.launcher import PreparedEnvironment
 
 
 @pytest.mark.parametrize(("mode", "complete"), [("product", False), ("audit", True)])
 def test_product_and_release_audits_scan_full_history_with_distinct_lesson_readiness(
-	monkeypatch: pytest.MonkeyPatch, mode: str, complete: bool
+	monkeypatch: pytest.MonkeyPatch, mode: Literal["product", "audit"], complete: bool
 ) -> None:
 	root = Path(__file__).parent / "fixtures" / "valid"
 	manifest = load_manifest(root)
@@ -19,6 +21,14 @@ def test_product_and_release_audits_scan_full_history_with_distinct_lesson_readi
 
 	def passed(check_id: str) -> CheckResult:
 		return CheckResult(check_id, Status.PASSED, "passed")
+
+	def record_lessons(*args: object, **kwargs: object) -> CheckResult:
+		seen.append(kwargs["is_complete_required"])
+		return passed("lessons")
+
+	def record_history(*args: object, **kwargs: object) -> CheckResult:
+		seen.append("full-history")
+		return passed("audit")
 
 	monkeypatch.setattr(runner, "required_documents_result", lambda *_: passed("documents"))
 	monkeypatch.setattr(runner, "git_integrity_results", lambda *_, **__: [])
@@ -28,13 +38,13 @@ def test_product_and_release_audits_scan_full_history_with_distinct_lesson_readi
 	monkeypatch.setattr(
 		runner,
 		"lessons_result",
-		lambda *_, **kw: seen.append(kw["is_complete_required"]) or passed("lessons"),
+		record_lessons,
 	)
 	monkeypatch.setattr(runner, "secret_candidate_result", lambda *_, **__: passed("candidate"))
 	monkeypatch.setattr(
 		runner,
 		"secret_audit_result",
-		lambda *_, **__: seen.append("full-history") or passed("audit"),
+		record_history,
 	)
 	monkeypatch.setattr(
 		runner, "secret_history_result", lambda *_, **__: pytest.fail("range-only history")
@@ -47,7 +57,7 @@ def test_product_and_release_audits_scan_full_history_with_distinct_lesson_readi
 	runner._append_snapshot_secret_checks(
 		root,
 		manifest,
-		SimpleNamespace(),
+		cast(PreparedEnvironment, SimpleNamespace()),
 		results,
 		repository_root=root,
 		base=None,

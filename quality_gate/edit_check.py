@@ -219,10 +219,15 @@ def _source_batches(
 	records: list[dict[str, Any]] = []
 	for file in files:
 		component = _component(manifest, file.path)
+		excluded = False
+		if manifest is not None and manifest.python:
+			from .python_scope import resolve_scope
+
+			excluded = bool(resolve_scope(manifest, (file.path,), validate_patterns=False).excluded)
 		record: dict[str, Any] = {
 			"path": file.path,
 			"status": "not_applicable",
-			"coverage": "managed" if component else "baseline",
+			"coverage": "excluded" if excluded else "managed" if component else "baseline",
 			"component": component.name if component else None,
 			"input_sha256": file.sha256,
 			"sha256": file.sha256,
@@ -232,7 +237,7 @@ def _source_batches(
 			"findings": [],
 			"format": "not_applicable",
 		}
-		if Path(file.path).suffix in {".py", ".pyi"}:
+		if Path(file.path).suffix in {".py", ".pyi"} and not excluded:
 			selection = invocation.select(manifest, component)
 			if selection not in selections:
 				selections.append(selection)

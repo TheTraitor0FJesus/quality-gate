@@ -10,7 +10,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = "github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch"
+REQUIRED = (
+	"github.event_name == 'pull_request' && github.event.pull_request.base.ref "
+	"== github.event.repository.default_branch"
+)
 
 
 def _job(name: str) -> str:
@@ -93,7 +96,11 @@ def test_required_gate_fails_closed_for_missing_or_failed_tests(
 def test_stale_or_incomplete_pr_identity_is_rejected(changed: str) -> None:
 	from quality_gate.ci_candidate import validate_pull
 
-	pull = {"state": "open", "base": {"ref": "main", "sha": "base"}, "head": {"sha": "head"}}
+	pull: dict[str, object] = {
+		"state": "open",
+		"base": {"ref": "main", "sha": "base"},
+		"head": {"sha": "head"},
+	}
 	validate_pull(pull, "main", "base", "head")
 	if changed == "state":
 		pull["state"] = "closed"
@@ -101,7 +108,9 @@ def test_stale_or_incomplete_pr_identity_is_rejected(changed: str) -> None:
 		pull = {}
 	else:
 		section, key = changed.split("_")
-		pull[section][key] = "changed"
+		details = pull[section]
+		assert isinstance(details, dict)
+		details[key] = "changed"
 	with pytest.raises(ValueError, match="fresh complete check"):
 		validate_pull(pull, "main", "base", "head")
 
@@ -123,9 +132,10 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	capsys: pytest.CaptureFixture[str],
 ) -> None:
 	from cli_feature_support72 import _disposable_repository, _git
-	from scripts import release_adapter
+
 	from quality_gate.contracts import load_manifest
 	from quality_gate.distribution import PolicyCache, verify_release
+	from scripts import release_adapter
 
 	configured = os.environ.get("QUALITY_GATE_POLICY_ROOT")
 	policy_root = (

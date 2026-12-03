@@ -20,6 +20,9 @@ from quality_gate.temp_workspace import (
 	temporary_workspace,
 )
 
+FILE_DISPOSITION_INFO_EX = 21
+REMOVAL_BUDGET_SECONDS = 2
+
 
 def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 	tmp_path: Path,
@@ -28,7 +31,10 @@ def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 	foreign = tmp_path / "temp" / "keep.txt"
 	foreign.parent.mkdir()
 	foreign.write_text("keep", encoding="utf-8")
-	with pytest.raises(RuntimeError, match="body failed"):
+	workspace: Path | None = None
+
+	def fail_inside_workspace() -> None:
+		nonlocal workspace
 		with temporary_workspace(
 			tmp_path,
 			cleanup_owner=lambda temp_root, run_directory: transferred.append(
@@ -37,6 +43,10 @@ def test_temporary_workspace_handoff_is_reclaimed_by_the_verified_owner(
 		) as workspace:
 			(workspace / "candidate.txt").write_text("temporary", encoding="utf-8")
 			raise RuntimeError("body failed")
+
+	with pytest.raises(RuntimeError, match="body failed"):
+		fail_inside_workspace()
+	assert workspace is not None
 	assert workspace.is_dir()
 	assert len(transferred) == 1
 	cleanup_handed_off_workspace(*transferred[0])
@@ -101,8 +111,8 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 
 	def set_information(_handle: int, kind: int, _data: object, _size: int) -> bool:
 		calls.append(kind)
-		if kind == 21:  # FileDispositionInfoEx
-			workspace_windows.ctypes.set_last_error(error_code)
+		if kind == FILE_DISPOSITION_INFO_EX:  # FileDispositionInfoEx
+			workspace_windows.ctypes.set_last_error(error_code)  # type: ignore[attr-defined, unused-ignore]
 			return False
 		return True
 
@@ -111,9 +121,9 @@ def test_windows_disposition_falls_back_only_when_unsupported(
 		workspace_windows._mark_windows_handle_for_deletion(1, kernel)
 		assert calls == [21, 4]
 	else:
-		with pytest.raises(OSError) as observed:
+		with pytest.raises(OSError, match=rf"\[WinError {error_code}\]") as observed:
 			workspace_windows._mark_windows_handle_for_deletion(1, kernel)
-		assert observed.value.winerror == error_code
+		assert observed.value.winerror == error_code  # type: ignore[attr-defined, unused-ignore]
 		assert calls == [21]
 
 
@@ -150,7 +160,7 @@ def test_temporary_workspace_root_lock_wait_uses_the_operation_deadline(
 		with pytest.raises(TemporaryWorkspaceError, match="deadline"):
 			with temporary_workspace(repository, deadline=started + 0.25):
 				pytest.fail("workspace creation must stop at the locked root deadline")
-		assert time.monotonic() - started < 2
+		assert time.monotonic() - started < REMOVAL_BUDGET_SECONDS
 		assert not tuple(temp_root.glob("qg-*"))
 	finally:
 		process.terminate()
@@ -228,7 +238,7 @@ def test_gate_workspace_preparation_reaps_locked_root_probe_at_deadline(
 		assert verdict.operation is not None
 		assert verdict.operation.timed_out
 		assert verdict.operation.current_stage == "temporary.workspace"
-		assert time.monotonic() - started < 2
+		assert time.monotonic() - started < REMOVAL_BUDGET_SECONDS
 		assert not tuple(temp_root.glob("qg-*"))
 	finally:
 		process.terminate()

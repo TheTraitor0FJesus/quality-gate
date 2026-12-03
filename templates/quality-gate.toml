@@ -1,4 +1,9 @@
 waivers = []
+# Optional reasoned omissions. Place top-level exclusions before component tables.
+# [[python_scope_exclusions]]
+# name = "generated-fixtures"
+# paths = ["generated/**/*.py", "generated/**/*.pyi"]
+# reason = "Generated parser fixtures are reviewed at their generator."
 
 [quality]
 schema = 2
@@ -35,6 +40,15 @@ gate_timeout_seconds = 600
 # timeout_seconds = 300
 # stub_roots = ["stubs"]
 # source_roots = ["scripts", "stubs"]
+# analysis_paths = ["tools/**/*.py", "migrations/**/*.py", "stubs/**/*.pyi"]
+# Optional staged-candidate check for environment keys read by this component.
+# [[python.environment_examples]]
+# name = "backend-config"
+# example = ".env.example"
+# sources = ["src/**/*.py"]
+# Analysis includes production, test_paths and source_roots. Overlapping paths within
+# one component are deduplicated; files selected by different components are ambiguous.
+# New analysis_paths and python_scope_exclusions require an engine that implements them.
 # Paths describe component layout; they do not override shared quality rules.
 # The consumer's GitHub workflow must call the reusable workflow at a full commit SHA.
 # Its optional python-version input may override the versions declared by the components.

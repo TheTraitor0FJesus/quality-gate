@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from . import runner as _runner
 from .contracts import MAX_TELEMETRY_TEXT
+from .runner_python_tools import PythonToolTimeout, run_python_tool
 
 if TYPE_CHECKING:
 	from .runner_ruff_evidence import LookupStats
@@ -132,7 +133,7 @@ def _full_ruff_result(
 	check_id, command, timeout = specification
 	errors: list[_runner.QualityGateError] = []
 	try:
-		_runner.run(
+		run_python_tool(
 			[*command, "--no-cache"],
 			context.root,
 			_runner._ruff_environment(environment),
@@ -142,6 +143,15 @@ def _full_ruff_result(
 		)
 	except _runner.QualityGateError as error:
 		errors.append(_runner._command_error(check_id, error))
+	except PythonToolTimeout as error:
+		operation = _runner.current_operation()
+		if operation is not None:
+			operation.record_result(
+				_runner._command_results(
+					[check_id], [_runner._command_error(check_id, error.failure)], {}
+				)[0]
+			)
+		raise
 	return _runner._command_results([check_id], errors, {})[0]
 
 
@@ -232,14 +242,43 @@ def _run_ready_python_component_checks(
 ) -> tuple[list[str], list[_runner.QualityGateError], dict[str, str]]:
 	results.append(context.dependency_result(python_executable))
 	component = context.component
-	commands = _runner._component_commands(
-		context.root,
-		context.manifest,
-		component,
-		context.prepared,
-		context.component_index,
-		python_executable,
-	)
+	if component.analysis_targets == ():
+		for suffix in ("ruff", "format", *(("mypy",) if component.typecheck else ())):
+			results.append(
+				_runner.CheckResult(
+					f"python.component_{context.component_index}.{suffix}",
+					_runner.Status.NOT_APPLICABLE,
+					"no owned Python analysis files remain",
+					recovery_action="review declared exclusions; excluded files are not verified",
+				)
+			)
+		return [], [], {}
+	try:
+		commands = _runner._component_commands(
+			context.root,
+			context.manifest,
+			component,
+			context.prepared,
+			context.component_index,
+			python_executable,
+		)
+	except (_runner.EditError, OSError, ValueError):
+		results.append(
+			_runner.CheckResult(
+				f"python.component_{context.component_index}.mypy",
+				_runner.Status.UNCHECKED,
+				"Python import layout is unavailable or ambiguous",
+				recovery_action="restore a supported unambiguous import layout and retry",
+			)
+		)
+		commands = _runner._component_commands(
+			context.root,
+			context.manifest,
+			_runner.replace(component, typecheck=False),
+			context.prepared,
+			context.component_index,
+			python_executable,
+		)
 	commands = _run_ruff_with_evidence(results, context, python_executable, environment, commands)
 	return _runner._execute_commands(
 		context.root,

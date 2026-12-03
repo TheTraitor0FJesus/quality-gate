@@ -41,14 +41,16 @@ def _eligible_files(
 		raise ValueError("Ruff could not enumerate the selected files")
 	resolved_root = root.resolve(strict=True)
 	eligible: list[str] = []
-	for line in show_output.split("\n"):
-		if not line:
+	for raw_line in show_output.split("\n"):
+		if not raw_line:
 			continue
-		line = line.removesuffix("\r")
+		line = raw_line.removesuffix("\r")
 		candidate = Path(line)
 		candidate = candidate if candidate.is_absolute() else root / candidate
 		path = candidate.resolve(strict=True).relative_to(resolved_root).as_posix()
-		if not Path(path).is_relative_to(arguments[0]) or Path(path).suffix not in {
+		if not any(Path(path).is_relative_to(argument) for argument in arguments) or Path(
+			path
+		).suffix not in {
 			".py",
 			".pyi",
 		}:

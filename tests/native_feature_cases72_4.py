@@ -141,10 +141,10 @@ from native_feature_support72 import (
 	runner as runner,
 )
 from native_feature_support72 import (
-	shutil as shutil,
+	short_native_cache_root as short_native_cache_root,
 )
 from native_feature_support72 import (
-	short_native_cache_root as short_native_cache_root,
+	shutil as shutil,
 )
 from native_feature_support72 import (
 	stat as stat,
@@ -159,7 +159,7 @@ from native_feature_support72 import (
 	time as time,
 )
 from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox as use_long_windows_staging_limit_for_test_sandbox,
+	use_long_windows_staging_limit_for_test_sandbox,
 )
 
 
@@ -196,6 +196,7 @@ def test_pinned_native_tools_reuse_native_entries_across_snapshots(
 	python = prepared.runtimes[0].python
 	if python is None:
 		pytest.fail("the selected pinned component runtime is not ready")
+	assert python is not None
 	prepared = replace(
 		prepared,
 		cache_root=short_native_cache_root(
@@ -257,19 +258,107 @@ def test_pinned_native_tools_reuse_native_entries_across_snapshots(
 	assert "build finished" in mypy_warm_output and "with 0 modules" in mypy_warm_output
 
 
-def test_pinned_native_cache_invalidation_matches_clean_cache(
+def _stub_fixture_policy(tmp_path: Path, base_prepared: PreparedEnvironment) -> PreparedEnvironment:
+	source_policy_dir = base_prepared.policy_root / "quality_gate" / "policy"
+	fixture_policy_root = tmp_path / "fixture-policy"
+	fixture_policy_dir = fixture_policy_root / "quality_gate" / "policy"
+	shutil.copytree(source_policy_dir, fixture_policy_dir)
+	mypy_config = fixture_policy_dir / "mypy.ini"
+	original_config = mypy_config.read_text(encoding="utf-8")
+	assert "follow_imports = normal" in original_config
+	assert "ignore_missing_imports = False" in original_config
+	fixture_config = original_config.replace("follow_imports = normal", "follow_imports = skip")
+	fixture_config = fixture_config.replace(
+		"ignore_missing_imports = False", "ignore_missing_imports = True"
+	)
+	fixture_config += "\nmypy_path = src\nexplicit_package_bases = True\n"
+	assert fixture_config != original_config
+	assert "follow_imports = skip" in fixture_config
+	assert "ignore_missing_imports = True" in fixture_config
+	assert "mypy_path = src" in fixture_config
+	assert "explicit_package_bases = True" in fixture_config
+	mypy_config.write_text(fixture_config, encoding="utf-8")
+	prepared = replace(base_prepared, policy_root=fixture_policy_root)
+	return prepared
+
+
+def _assert_changed_policy_cache(
 	tmp_path: Path,
 	native_cache_temp_root: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	"""Changed imported stubs and policy inputs match fresh native-cache findings."""
-	if os.environ.get("QUALITY_GATE_NATIVE_CACHE_INTEGRATION") != "1":
-		pytest.skip("set QUALITY_GATE_NATIVE_CACHE_INTEGRATION=1 for pinned-tool evidence")
+	prepared: PreparedEnvironment,
+	python: Path,
+	recorder: _NativeToolRunRecorder,
+	module_source: str,
+	string_dependency: dict[str, str],
+	changed_snapshot_mtimes: dict[str, int],
+	changed_stub_errors: list[tuple[str, int, str]],
+) -> object:
+	changed_policy_root = tmp_path / "changed-policy"
+	changed_policy_dir = changed_policy_root / "quality_gate" / "policy"
+	fixture_policy_dir = prepared.policy_root / "quality_gate" / "policy"
+	shutil.copytree(fixture_policy_dir, changed_policy_dir)
+	mypy_config = changed_policy_dir / "mypy.ini"
+	mypy_config.write_text(
+		mypy_config.read_text(encoding="utf-8") + "\n# changed native-cache compatibility input\n",
+		encoding="utf-8",
+	)
+	changed_config_prepared = replace(prepared, policy_root=changed_policy_root)
+	changed_config_commands = _mypy_tool_command_templates(changed_config_prepared, python)
+	changed_config_errors = _execute_measured_snapshot(
+		tmp_path,
+		changed_config_prepared,
+		recorder,
+		changed_config_commands,
+		"config-cache-changed",
+		module_source,
+		string_dependency,
+		package_init=False,
+		mtime_overrides_ns=changed_snapshot_mtimes,
+	)
+	clean_config_prepared = replace(
+		changed_config_prepared,
+		cache_root=short_native_cache_root(
+			tmp_path,
+			"clean-config",
+			cache_temp_root=native_cache_temp_root,
+		),
+	)
+	clean_config_errors = _execute_measured_snapshot(
+		tmp_path,
+		clean_config_prepared,
+		recorder,
+		_mypy_tool_command_templates(clean_config_prepared, python),
+		"config-clean-changed",
+		module_source,
+		string_dependency,
+		package_init=False,
+		mtime_overrides_ns=changed_snapshot_mtimes,
+	)
+	assert changed_config_errors == clean_config_errors
+	assert changed_config_errors == changed_stub_errors
+
+	changed_config_namespace = next(
+		row["namespace_id"]
+		for row in recorder.observed
+		if row["run"] == "config-cache-changed" and row["tool"] == "mypy"
+	)
+	assert (
+		_assert_persistent_mypy_run(recorder, prepared.cache_root, "config-cache-changed")
+		== changed_config_namespace
+	)
+	return changed_config_namespace
+
+
+def _invalidation_environment(
+	tmp_path: Path,
+	native_cache_temp_root: Path,
+) -> tuple[PreparedEnvironment, Path]:
 	repository_root = Path(__file__).parents[1].resolve()
 	prepared = prepare(repository_root, repository_root=repository_root)
 	python = prepared.runtimes[0].python
 	if python is None:
 		pytest.fail("the selected pinned component runtime is not ready")
+	assert python is not None
 	base_prepared = replace(
 		prepared,
 		cache_root=short_native_cache_root(
@@ -278,20 +367,21 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 			cache_temp_root=native_cache_temp_root,
 		),
 	)
-	recorder = _NativeToolRunRecorder(runner.run)
-	monkeypatch.setattr(runner, "run", recorder)
+	return base_prepared, python
+
+
+def _default_policy_namespace(
+	tmp_path: Path,
+	base_prepared: PreparedEnvironment,
+	python: Path,
+	recorder: _NativeToolRunRecorder,
+) -> str:
 	base_commands = _mypy_tool_command_templates(base_prepared, python)
 	baseline_source = (
 		"from support import VALUE\n\ndef add(value: int) -> int:\n\treturn value + VALUE\n"
 	)
-	module_source = (
-		"from typing import assert_type\n"
-		"from support import VALUE\n\n"
-		"assert_type(VALUE, int)\n\n"
-		"def add(value: int) -> int:\n\treturn value + VALUE\n"
-	)
 	integer_dependency = {"support.py": "VALUE = 1\n", "support.pyi": "VALUE: int\n"}
-	assert not _execute_measured_snapshot(
+	findings = _execute_measured_snapshot(
 		tmp_path,
 		base_prepared,
 		recorder,
@@ -301,32 +391,35 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 		integer_dependency,
 		package_init=False,
 	)
-	default_policy_namespace = next(
+	assert not findings, findings
+	return next(
 		str(row["namespace_id"])
 		for row in recorder.observed
 		if row["run"] == "default-policy" and row["tool"] == "mypy"
 	)
 
-	source_policy_dir = base_prepared.policy_root / "quality_gate" / "policy"
-	fixture_policy_root = tmp_path / "fixture-policy"
-	fixture_policy_dir = fixture_policy_root / "quality_gate" / "policy"
-	shutil.copytree(source_policy_dir, fixture_policy_dir)
-	mypy_config = fixture_policy_dir / "mypy.ini"
-	original_config = mypy_config.read_text(encoding="utf-8")
-	assert "follow_imports = skip" in original_config
-	assert "ignore_missing_imports = True" in original_config
-	fixture_config = original_config.replace("follow_imports = skip", "follow_imports = normal")
-	fixture_config = fixture_config.replace(
-		"ignore_missing_imports = True", "ignore_missing_imports = False"
+
+def test_pinned_native_cache_invalidation_matches_clean_cache(
+	tmp_path: Path,
+	native_cache_temp_root: Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""Changed imported stubs and policy inputs match fresh native-cache findings."""
+	if os.environ.get("QUALITY_GATE_NATIVE_CACHE_INTEGRATION") != "1":
+		pytest.skip("set QUALITY_GATE_NATIVE_CACHE_INTEGRATION=1 for pinned-tool evidence")
+	base_prepared, python = _invalidation_environment(tmp_path, native_cache_temp_root)
+	recorder = _NativeToolRunRecorder(runner.run)
+	monkeypatch.setattr(runner, "run", recorder)
+	module_source = (
+		"from typing import assert_type\n"
+		"from support import VALUE\n\n"
+		"assert_type(VALUE, int)\n\n"
+		"def add(value: int) -> int:\n\treturn value + VALUE\n"
 	)
-	fixture_config += "\nmypy_path = src\nexplicit_package_bases = True\n"
-	assert fixture_config != original_config
-	assert "follow_imports = normal" in fixture_config
-	assert "ignore_missing_imports = False" in fixture_config
-	assert "mypy_path = src" in fixture_config
-	assert "explicit_package_bases = True" in fixture_config
-	mypy_config.write_text(fixture_config, encoding="utf-8")
-	prepared = replace(base_prepared, policy_root=fixture_policy_root)
+	integer_dependency = {"support.py": "VALUE = 1\n", "support.pyi": "VALUE: int\n"}
+	default_policy_namespace = _default_policy_namespace(tmp_path, base_prepared, python, recorder)
+
+	prepared = _stub_fixture_policy(tmp_path, base_prepared)
 	commands = _mypy_tool_command_templates(prepared, python)
 	assert not _execute_measured_snapshot(
 		tmp_path,
@@ -399,58 +492,18 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 	)
 	assert base_mypy_namespace != default_policy_namespace
 
-	changed_policy_root = tmp_path / "changed-policy"
-	changed_policy_dir = changed_policy_root / "quality_gate" / "policy"
-	shutil.copytree(fixture_policy_dir, changed_policy_dir)
-	mypy_config = changed_policy_dir / "mypy.ini"
-	mypy_config.write_text(
-		mypy_config.read_text(encoding="utf-8") + "\n# changed native-cache compatibility input\n",
-		encoding="utf-8",
-	)
-	changed_config_prepared = replace(prepared, policy_root=changed_policy_root)
-	changed_config_commands = _mypy_tool_command_templates(changed_config_prepared, python)
-	changed_config_errors = _execute_measured_snapshot(
+	changed_config_namespace = _assert_changed_policy_cache(
 		tmp_path,
-		changed_config_prepared,
+		native_cache_temp_root,
+		prepared,
+		python,
 		recorder,
-		changed_config_commands,
-		"config-cache-changed",
 		module_source,
 		string_dependency,
-		package_init=False,
-		mtime_overrides_ns=changed_snapshot_mtimes,
+		changed_snapshot_mtimes,
+		changed_stub_errors,
 	)
-	clean_config_prepared = replace(
-		changed_config_prepared,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"clean-config",
-			cache_temp_root=native_cache_temp_root,
-		),
-	)
-	clean_config_errors = _execute_measured_snapshot(
-		tmp_path,
-		clean_config_prepared,
-		recorder,
-		_mypy_tool_command_templates(clean_config_prepared, python),
-		"config-clean-changed",
-		module_source,
-		string_dependency,
-		package_init=False,
-		mtime_overrides_ns=changed_snapshot_mtimes,
-	)
-	assert changed_config_errors == clean_config_errors
-	assert changed_config_errors == changed_stub_errors
 
-	changed_config_namespace = next(
-		row["namespace_id"]
-		for row in recorder.observed
-		if row["run"] == "config-cache-changed" and row["tool"] == "mypy"
-	)
-	assert (
-		_assert_persistent_mypy_run(recorder, base_prepared.cache_root, "config-cache-changed")
-		== changed_config_namespace
-	)
 	assert changed_config_namespace != base_mypy_namespace
 
 	dependency_source = (
@@ -520,3 +573,8 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 		package_init=False,
 	)
 	assert dependency_after_errors == clean_dependency_errors
+
+
+__all__ = [
+	"use_long_windows_staging_limit_for_test_sandbox",
+]

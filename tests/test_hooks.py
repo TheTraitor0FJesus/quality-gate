@@ -22,6 +22,12 @@ from quality_gate.hooks import (
 )
 from quality_gate.operation import OPERATION_CLEANUP_SECONDS
 
+MAX_PUSH_LINES = 256
+OVERSIZED_PUSH_LINE_BYTES = 4097
+MAX_PUSH_LINE_BYTES = 4096
+LARGE_PUSH_REF_COUNT = 1000
+
+
 UNCHECKED_EXIT = 2
 
 
@@ -124,10 +130,10 @@ def test_read_push_refs_rejects_invalid_local_or_remote_ref(record: str) -> None
 
 def test_read_push_refs_rejects_oversized_payload_before_line_or_record_limits() -> None:
 	line = _push_record_of_length(4096)
-	assert len(line) == 4096
+	assert len(line) == MAX_PUSH_LINE_BYTES
 	payload = (line + "\n") * 256
 	assert len(payload.encode("utf-8")) > 1024 * 1024
-	assert len(payload.splitlines()) == 256
+	assert len(payload.splitlines()) == MAX_PUSH_LINES
 
 	with pytest.raises(HookInputError) as error:
 		read_push_refs(payload)
@@ -142,12 +148,12 @@ def test_read_push_refs_accepts_payload_at_size_limit() -> None:
 	payload += f"{_push_record_of_length(remaining_bytes - 1)}\n"
 	assert len(payload.encode("utf-8")) == 1024 * 1024
 
-	assert len(read_push_refs(payload)) == 256
+	assert len(read_push_refs(payload)) == MAX_PUSH_LINES
 
 
 def test_read_push_refs_rejects_overlong_line_within_payload_and_record_limits() -> None:
 	line = _push_record_of_length(4097)
-	assert len(line) == 4097
+	assert len(line) == OVERSIZED_PUSH_LINE_BYTES
 	assert len(line.encode("utf-8")) < 1024 * 1024
 
 	with pytest.raises(HookInputError) as error:
@@ -159,14 +165,14 @@ def test_read_push_refs_rejects_overlong_line_within_payload_and_record_limits()
 def test_read_push_refs_accepts_line_at_length_limit() -> None:
 	line = _push_record_of_length(4096)
 
-	assert len(line) == 4096
+	assert len(line) == MAX_PUSH_LINE_BYTES
 	assert len(read_push_refs(f"{line}\n")) == 1
 
 
 def test_read_push_refs_rejects_too_many_records_within_payload_limit() -> None:
 	payload = (_push_record() + "\n") * 1001
 	assert len(payload.encode("utf-8")) < 1024 * 1024
-	assert all(len(line) < 4096 for line in payload.splitlines())
+	assert all(len(line) < MAX_PUSH_LINE_BYTES for line in payload.splitlines())
 
 	with pytest.raises(HookInputError) as error:
 		read_push_refs(payload)
@@ -177,7 +183,7 @@ def test_read_push_refs_rejects_too_many_records_within_payload_limit() -> None:
 def test_read_push_refs_accepts_record_count_at_limit() -> None:
 	payload = (_push_record() + "\n") * 1000
 
-	assert len(read_push_refs(payload)) == 1000
+	assert len(read_push_refs(payload)) == LARGE_PUSH_REF_COUNT
 
 
 def test_read_push_refs_keeps_deletion_as_a_push_ref() -> None:

@@ -52,6 +52,7 @@ def _load_native_bridge() -> tuple[ModuleType, Path]:
 	spec = importlib.util.spec_from_file_location("native_quality_gate_queue_test", bridge_path)
 	if spec is None or spec.loader is None:
 		pytest.skip(f"native Quality Gate bridge cannot be loaded: {bridge_path}")
+	assert spec is not None and spec.loader is not None
 	bridge = importlib.util.module_from_spec(spec)
 	sys.modules[spec.name] = bridge
 	spec.loader.exec_module(bridge)
@@ -100,7 +101,7 @@ def _write_candidate_wheel(
 	with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as wheel:
 		for name, content in sorted(entries.items()):
 			wheel.writestr(name, content)
-	digest = hashlib.sha256(wheel_path.read_bytes()).hexdigest()
+	wheel_digest = hashlib.sha256(wheel_path.read_bytes()).hexdigest()
 	release_path = temporary_release / "release.toml"
 	release_text = release_path.read_text(encoding="utf-8")
 	release = tomllib.loads(release_text)
@@ -108,7 +109,9 @@ def _write_candidate_wheel(
 		item["sha256"] for item in release["release"]["files"] if item["path"] == wheel_name
 	)
 	assert release_text.count(previous_digest) == 1
-	release_path.write_text(release_text.replace(previous_digest, digest, 1), encoding="utf-8")
+	release_path.write_text(
+		release_text.replace(previous_digest, wheel_digest, 1), encoding="utf-8"
+	)
 	return wheel_path
 
 
@@ -139,6 +142,7 @@ def _start_slot_holder(
 		process.kill()
 		process.wait()
 		pytest.fail("queue holder did not expose its readiness stream")
+	assert process.stdout is not None
 	if process.stdout.readline() != "ready\n":
 		stdout, stderr = process.communicate(timeout=5)
 		pytest.fail(f"queue holder failed to acquire a slot: {stdout}{stderr}")
@@ -283,8 +287,7 @@ gate_timeout_seconds = {gate_timeout_seconds}
 	assert bridge._release_wheel(release_version) == candidate_wheel
 	outer_timeout = commit_gate_timeout_seconds(actual_staged_manifest)
 	assert (
-		outer_timeout
-		== gate_timeout_seconds + _QUEUE_TIMEOUT_SECONDS + OPERATION_CLEANUP_SECONDS
+		outer_timeout == gate_timeout_seconds + _QUEUE_TIMEOUT_SECONDS + OPERATION_CLEANUP_SECONDS
 	)
 	return repository, staged_manifest_path, queue_root, outer_timeout
 
@@ -437,7 +440,7 @@ def test_native_bridge_launches_its_verified_staged_release_wheel() -> None:
 		pytest.skip(
 			f"the staged policy wheel is unavailable for native launch integration: {error}"
 		)
-	bridge.COMMIT_GATE_TIMEOUT_SECONDS = _GATE_TIMEOUT_SECONDS
+	bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = _GATE_TIMEOUT_SECONDS
 	result = bridge.run_released_command(
 		project_root, ["version"], manifest=staged_manifest, capture_output=True
 	)

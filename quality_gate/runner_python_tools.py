@@ -2,10 +2,118 @@
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
+from math import ceil
+from pathlib import Path
 from typing import Literal
 
 from . import runner as _runner
+from .edit_inputs import SourceFile
+from .edit_type_imports import _source_module_targets
+from .python_scope import import_roots
 from .verification_evidence import engine_identity
+
+_MAX_TOOL_COMMAND_UNITS = 24_000
+
+
+class PythonToolTimeout(_runner.OperationTimeoutError):
+	"""An interrupted batch sequence with completed diagnostic evidence."""
+
+	def __init__(
+		self, timeout: _runner.OperationTimeoutError, failure: _runner.QualityGateError
+	) -> None:
+		super().__init__(str(timeout))
+		self.failure = failure
+
+
+def _command_units(command: list[str]) -> int:
+	return len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
+
+
+def run_python_tool(
+	command: list[str], root: Path, environment: dict[str, str], *, timeout: float
+) -> None:
+	"""Preserve every target while bounding Windows command-line transport."""
+	if _command_units(command) <= _MAX_TOOL_COMMAND_UNITS:
+		_runner.run(command, root, environment, timeout=timeout)
+		return
+	deadline = _runner.time.monotonic() + timeout
+	if "--config-file" in command:
+		# argparse's @file syntax treats each line as one complete argument, including spaces.
+		start = command.index("--config-file")
+		cache = Path(environment["MYPY_CACHE_DIR"])
+		cache.mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(prefix="arguments-", dir=cache) as directory:
+			arguments = Path(directory) / "mypy.args"
+			arguments.write_text("\n".join(command[start:]) + "\n", encoding="utf-8")
+			_runner.run(
+				[*command[:start], f"@{arguments}"],
+				root,
+				environment,
+				timeout=_tool_timeout(deadline),
+			)
+		return
+	_run_ruff_batches(command, root, environment, deadline)
+
+
+def _tool_timeout(deadline: float) -> float:
+	remaining = deadline - _runner.time.monotonic()
+	return min(remaining, _runner._remaining(deadline, ceil(remaining)))
+
+
+def _ruff_batches(command: list[str]) -> list[list[str]]:
+	"""Keep exact file targets, including names beginning with a dash."""
+	start = command.index("--config") + 2
+	prefix = command[:start]
+	options = [argument for argument in command[start:] if argument == "--no-cache"]
+	targets = [argument for argument in command[start:] if argument != "--no-cache"]
+	chunk = [*prefix, *options, "--"]
+	base = chunk.copy()
+	batches = []
+	for target in targets:
+		if _command_units([*base, target]) > _MAX_TOOL_COMMAND_UNITS:
+			raise _runner.QualityGateError(
+				"Python target exceeds command transport bounds",
+				check_id="runtime.command",
+				exit_code=_runner.EXIT_UNCHECKED,
+			)
+		if _command_units([*chunk, target]) > _MAX_TOOL_COMMAND_UNITS:
+			batches.append(chunk)
+			chunk = base.copy()
+		chunk.append(target)
+	if chunk != base:
+		batches.append(chunk)
+	return batches
+
+
+def _run_ruff_batches(
+	command: list[str], root: Path, environment: dict[str, str], deadline: float
+) -> None:
+	# Ruff has no response-file interface. Aggregate every batch under the original check ID.
+	message = ""
+	exit_code = 0
+	for chunk in _ruff_batches(command):
+		try:
+			_runner.run(chunk, root, environment, timeout=_tool_timeout(deadline))
+		except _runner.QualityGateError as error:
+			exit_code = max(exit_code, error.exit_code)
+			message = (message + "\n" + str(error))[: _runner.MAX_COMMAND_OUTPUT_CHARS]
+		except _runner.OperationTimeoutError as error:
+			if exit_code:
+				raise PythonToolTimeout(
+					error,
+					_runner.QualityGateError(
+						message, check_id="runtime.command", exit_code=exit_code
+					),
+				) from error
+			raise
+	if exit_code:
+		raise _runner.QualityGateError(
+			message,
+			check_id="runtime.command",
+			exit_code=exit_code,
+		)
 
 
 def _component_commands(
@@ -17,7 +125,11 @@ def _component_commands(
 	python_executable: _runner.Path,
 ) -> list[tuple[str, list[str], int]]:
 	prefix = f"python.component_{component_index}"
-	arguments = [str(component.path.relative_to(actual_root))]
+	arguments = (
+		list(component.analysis_targets)
+		if component.analysis_targets is not None
+		else [str(component.path.relative_to(actual_root))]
+	)
 	commands: list[tuple[str, list[str], int]] = [
 		(
 			f"{prefix}.ruff",
@@ -44,6 +156,18 @@ def _component_commands(
 		),
 	]
 	if component.typecheck:
+		declaration = manifest.python[component_index - 1]
+		roots = import_roots(declaration)
+		mypy_arguments = arguments
+		if (roots or declaration.stub_roots) and component.analysis_targets is not None:
+			sources = [
+				SourceFile(path, (actual_root / path).read_bytes(), "") for path in arguments
+			]
+			stubs = tuple(f"{declaration.path}/{root}" for root in declaration.stub_roots)
+			modules = _source_module_targets(
+				sources, (declaration.path, *roots), stubs, repository_root=actual_root
+			)
+			mypy_arguments = [f"--module={module}" for module in modules]
 		commands.append(
 			(
 				f"{prefix}.mypy",
@@ -51,12 +175,35 @@ def _component_commands(
 					*_runner._tool_command(prepared, python_executable, "mypy"),
 					"--config-file",
 					str(prepared.policy_root / "quality_gate" / "policy" / "mypy.ini"),
-					*arguments,
+					*mypy_arguments,
 				],
 				manifest.repository.command_timeout_seconds,
 			)
 		)
 	return commands
+
+
+def _mypy_import_environment(
+	environment: dict[str, str],
+	check_id: str,
+	root: _runner.Path,
+	manifest: _runner.Manifest | None,
+	component_index: int | None,
+) -> None:
+	if not check_id.endswith(".mypy") or manifest is None or component_index is None:
+		return
+	declaration = manifest.python[component_index - 1]
+	roots = import_roots(declaration)
+	if roots or declaration.stub_roots:
+		environment["MYPYPATH"] = _runner.os.pathsep.join(
+			str(root / path)
+			for path in (
+				".",
+				declaration.path,
+				*roots,
+				*(f"{declaration.path}/{stub}" for stub in declaration.stub_roots),
+			)
+		)
 
 
 def _native_tool_configuration(
@@ -320,7 +467,14 @@ def _execute_commands(
 								and tool_configuration[0] == "ruff"
 								else command_base_environment
 							)
-							_runner.run(
+							_mypy_import_environment(
+								command_environment,
+								check_id,
+								command_root,
+								manifest,
+								component_index,
+							)
+							run_python_tool(
 								command,
 								command_root,
 								command_environment,
@@ -331,6 +485,8 @@ def _execute_commands(
 				except (_runner.NativeToolCacheError, _runner.QualityGateError) as error:
 					run_errors.append(_runner._command_error(check_id, error))
 		except _runner.OperationTimeoutError as error:
+			if isinstance(error, PythonToolTimeout):
+				run_errors.append(_runner._command_error(check_id, error.failure))
 			if not any(
 				item.check_id == check_id and item.exit_code != _runner.EXIT_UNCHECKED
 				for item in run_errors

@@ -225,6 +225,7 @@ def test_candidate_wheel_checks_argus_sibling_sources_and_local_stubs(
 		candidate_typing_cache,
 		candidate_engine_wheel,
 		"scripts/rendering.py",
+		"worker/main.py",
 		network_guard=True,
 	)
 	assert (code, result["status"]) == (1, "failed"), json.dumps(result, indent=2)
@@ -265,6 +266,7 @@ def test_candidate_wheel_checks_argus_sibling_sources_and_local_stubs(
 		candidate_typing_cache,
 		candidate_engine_wheel,
 		"scripts/rendering.py",
+		"worker/main.py",
 		network_guard=True,
 	)
 	assert (code, result["status"]) == (0, "passed"), result

@@ -79,7 +79,11 @@ class RuffEvidenceChecks:
 		self.runtime, self.store, self.candidate = runtime, store, candidate
 		self.policy_sha, self.release_sha, self.python_sha = policy_sha, release_sha, python_sha
 		self.policy = prepared.policy_root / "quality_gate" / "policy" / "ruff.toml"
-		self.arguments = [component.path.relative_to(root).as_posix()]
+		self.arguments = (
+			list(component.analysis_targets)
+			if component.analysis_targets is not None
+			else [component.path.relative_to(root).as_posix()]
+		)
 		self.common = ["--config", str(self.policy), *RUFF_LOCAL_COMMON, "--quiet"]
 		self.started_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
 		self.started_monotonic = time.monotonic()
@@ -119,7 +123,7 @@ class RuffEvidenceChecks:
 		"""Run fresh import rules and missing file-local lint before recording Ruff."""
 		if any(
 			("\n" in path or "\r" in path or entry.mode == b"120000")
-			and Path(path).is_relative_to(self.arguments[0])
+			and any(Path(path).is_relative_to(argument) for argument in self.arguments)
 			for path, entry in self.candidate.entries.items()
 		):
 			raise ValueError("Ruff discovery cannot prove unambiguous paths")

@@ -27,13 +27,15 @@ from native_feature_support72 import (
 	EditError as EditError,
 )
 from native_feature_support72 import (
+	EngineIdentity as EngineIdentity,
+)
+from native_feature_support72 import (
 	GateOperation as GateOperation,
 )
 from native_feature_support72 import (
 	Literal as Literal,
 )
 from native_feature_support72 import (
-	EngineIdentity as EngineIdentity,
 	NativeToolCache as NativeToolCache,
 )
 from native_feature_support72 import (
@@ -157,8 +159,10 @@ from native_feature_support72 import (
 	time as time,
 )
 from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox as use_long_windows_staging_limit_for_test_sandbox,
+	use_long_windows_staging_limit_for_test_sandbox,
 )
+
+EXPECTED_STAGE_READS = 4
 
 
 def test_markerless_native_tool_source_workspace_is_preserved_and_falls_back(
@@ -247,7 +251,7 @@ def test_unreadable_source_staging_uses_private_fallback(
 			assert effective.path == private_cache
 			assert effective.fallback_reason == "unsafe-source-path"
 			assert workspace_root == snapshot_root
-	assert stage_reads == 4
+	assert stage_reads == EXPECTED_STAGE_READS
 
 
 def test_failed_initial_source_parent_setup_is_recoverable(
@@ -556,3 +560,8 @@ def test_source_workspace_falls_back_when_namespace_changes_after_lease(
 
 		assert foreign_state.read_text(encoding="utf-8") == "preserve"
 		assert (preserved_namespace / ".quality-gate-native-cache.json").is_file()
+
+
+__all__ = [
+	"use_long_windows_staging_limit_for_test_sandbox",
+]

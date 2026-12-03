@@ -10,6 +10,8 @@ import pytest
 from quality_gate.distribution import PolicyCache, verify_release
 from quality_gate.hooks import pre_push
 
+UNCHECKED_EXIT = 2
+
 
 MANIFEST = """\
 waivers = []
@@ -105,7 +107,8 @@ def test_push_rejects_partial_clone_without_fetching(tmp_path: Path) -> None:
 	)
 	head = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
 	assert (
-		pre_push(tmp_path, "origin", f"refs/heads/main {head} refs/heads/feature {'0' * 40}\n") == 2
+		pre_push(tmp_path, "origin", f"refs/heads/main {head} refs/heads/feature {'0' * 40}\n")
+		== UNCHECKED_EXIT
 	)
 
 
@@ -133,7 +136,10 @@ def test_push_rejects_shallow_history(tmp_path: Path) -> None:
 	_git(tmp_path, "clone", "--depth=1", source.as_uri(), str(clone))
 	_git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 	head = _git(clone, "rev-parse", "HEAD").stdout.strip()
-	assert pre_push(clone, "origin", f"refs/heads/main {head} refs/heads/feature {'0' * 40}\n") == 2
+	assert (
+		pre_push(clone, "origin", f"refs/heads/main {head} refs/heads/feature {'0' * 40}\n")
+		== UNCHECKED_EXIT
+	)
 
 
 def test_push_rejects_noncommit_tag_target(tmp_path: Path) -> None:
@@ -145,7 +151,10 @@ def test_push_rejects_noncommit_tag_target(tmp_path: Path) -> None:
 	file = tmp_path / "blob.txt"
 	file.write_text("not a commit\n", encoding="utf-8")
 	blob = _git(tmp_path, "hash-object", "-w", str(file)).stdout.strip()
-	assert pre_push(tmp_path, "origin", f"refs/tags/blob {blob} refs/tags/blob {'0' * 40}\n") == 2
+	assert (
+		pre_push(tmp_path, "origin", f"refs/tags/blob {blob} refs/tags/blob {'0' * 40}\n")
+		== UNCHECKED_EXIT
+	)
 
 
 def test_first_push_blocks_secret_removed_from_tip(

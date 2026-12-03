@@ -17,7 +17,7 @@ if __package__ in {None, ""}:
 	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 	__package__ = "quality_gate"
 
-from .release_contract import (  # noqa: E402
+from .release_contract import (
 	ReleaseInventoryError,
 	validate_release_inventory,
 )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import BinaryIO, cast
+
 from distribution_runtime_feature_split72_support import (
 	EXIT_UNCHECKED as EXIT_UNCHECKED,
 )
@@ -75,6 +77,9 @@ from distribution_runtime_feature_split72_support import (
 	zipfile as zipfile,
 )
 
+INSPECTION_BUDGET_SECONDS = 0.5
+MAX_INSPECTION_READS = 6
+
 
 def test_sync_installs_verified_release_and_keeps_previous_for_rollback(tmp_path: Path) -> None:
 	source = tmp_path / "source"
@@ -109,7 +114,7 @@ def test_review_policy_validation_is_bounded(
 	reads = 0
 
 	class SlowReader:
-		def __init__(self, stream: object) -> None:
+		def __init__(self, stream: BinaryIO) -> None:
 			self.stream = stream
 
 		def read(self, size: int) -> bytes:
@@ -119,10 +124,17 @@ def test_review_policy_validation_is_bounded(
 			return self.stream.read(min(size, 1))
 
 	@contextmanager
-	def slow_open(path: Path, *args: object, **kwargs: object) -> Iterator[object]:
-		with real_open(path, *args, **kwargs) as stream:
+	def slow_open(
+		path: Path,
+		mode: str = "r",
+		buffering: int = -1,
+		encoding: str | None = None,
+		errors: str | None = None,
+		newline: str | None = None,
+	) -> Iterator[object]:
+		with real_open(path, mode, buffering, encoding, errors, newline) as stream:
 			if path.parent == selected and path.suffix == ".whl" and phase == "hash":
-				yield SlowReader(stream)
+				yield SlowReader(cast(BinaryIO, stream))
 			else:
 				yield stream
 
@@ -144,10 +156,10 @@ def test_review_policy_validation_is_bounded(
 			completed = True
 	assert gate.timed_out
 	assert not completed
-	assert time.monotonic() - started < 0.5
+	assert time.monotonic() - started < INSPECTION_BUDGET_SECONDS
 	assert selected.is_dir(), "an interrupted validation must not quarantine a valid release"
 	if phase == "hash":
-		assert reads < 6
+		assert reads < MAX_INSPECTION_READS
 
 
 def test_prepare_preserves_lexical_policy_cache_root_for_native_cache(tmp_path: Path) -> None:

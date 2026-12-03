@@ -364,7 +364,8 @@ class BoundedCommand:
 			if startup_prefix:
 				output.ready(BoundedCommand._read_helper_identity(stream, startup_prefix))
 			BoundedCommand._capture_response(stream, collected, limit, overflow_message)
-		except Exception as error:
+		# Scrub platform-specific stream failures at this bounded command boundary.
+		except Exception as error:  # noqa: BLE001
 			detail = (
 				str(error)
 				if isinstance(error, PublicationError)
@@ -468,10 +469,12 @@ class BoundedCommand:
 	def _terminate_process_tree(session: _CommandSession) -> str | None:
 		try:
 			session.control.close()
-		except Exception:
+		# Process-control adapters are platform-specific; try the termination fallback.
+		except Exception:  # noqa: BLE001
 			try:
 				session.control.terminate()
-			except Exception:
+			# Report a controlled failure when the fallback also fails.
+			except Exception:  # noqa: BLE001
 				return "process-tree termination and fallback failed"
 			return "process-tree termination failed"
 		return None

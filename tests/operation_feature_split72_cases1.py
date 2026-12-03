@@ -87,6 +87,9 @@ from operation_feature_split72_support import (
 	time as time,
 )
 
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 120
+MIN_CLEANUP_ELAPSED_MS = 375
+
 
 def test_preparation_consumes_the_original_operation_deadline(
 	monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -116,7 +119,7 @@ def test_command_timeout_keeps_the_manifest_integer_for_snapshot_contract(
 	gate = GateOperation(tmp_path, "check")
 	gate.configure_budget(12.0, 120)
 
-	assert gate.command_timeout_seconds == 120
+	assert gate.command_timeout_seconds == DEFAULT_COMMAND_TIMEOUT_SECONDS
 	assert isinstance(gate.command_timeout_seconds, int)
 
 
@@ -418,7 +421,7 @@ def test_cleanup_stage_reports_time_spent_in_the_shared_cleanup_phase(
 	verdict = gate.verdict()
 	assert verdict.operation is not None
 	cleanup = next(stage for stage in verdict.operation.stages if stage.stage == "cleanup")
-	assert cleanup.elapsed_ms >= 375
+	assert cleanup.elapsed_ms >= MIN_CLEANUP_ELAPSED_MS
 	assert cleanup.disposition == "executed"
 
 

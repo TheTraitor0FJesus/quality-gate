@@ -367,17 +367,22 @@ def test_busy_control_lock_does_not_retain_slot_on_error_exit(
 	cache_root = tmp_path / "machine-cache" / "quality-gate"
 	control_holder: tuple[subprocess.Popen[str], Path] | None = None
 	started: float | None = None
+	slot: int | None = None
+
+	def fail_gate_after_starting_control_holder() -> None:
+		nonlocal control_holder, started, slot
+		with admission.gate_admission(cache_root=cache_root):
+			slot = int(admission.child_admission_environment()[admission._LEASE_SLOT_ENVIRONMENT])
+			control_holder = _start_control_holder(cache_root, tmp_path / "control-lock-owner")
+			started = time.monotonic()
+			raise RuntimeError("original Gate error")
+
 	try:
 		with pytest.raises(RuntimeError, match="original Gate error"):
-			with admission.gate_admission(cache_root=cache_root):
-				slot = int(
-					admission.child_admission_environment()[admission._LEASE_SLOT_ENVIRONMENT]
-				)
-				control_holder = _start_control_holder(cache_root, tmp_path / "control-lock-owner")
-				started = time.monotonic()
-				raise RuntimeError("original Gate error")
+			fail_gate_after_starting_control_holder()
 		assert started is not None
 		assert time.monotonic() - started < MAX_RELEASE_CLEANUP_SECONDS
+		assert slot is not None
 		assert control_holder is not None and control_holder[0].poll() is None
 		assert _probe_slot(cache_root, slot) == "available"
 		assert "stale lease data will be replaced" in capsys.readouterr().err
@@ -405,8 +410,11 @@ def test_cancellation_during_release_wait_closes_the_slot_handle(
 	monkeypatch.setenv(admission.QUEUE_TIMEOUT_ENV, "0")
 	cache_root = tmp_path / "machine-cache" / "quality-gate"
 	control_holder: tuple[subprocess.Popen[str], Path] | None = None
-	try:
-		with pytest.raises(KeyboardInterrupt), monkeypatch.context() as cancellation:
+	slot: int | None = None
+
+	def cancel_release_wait() -> None:
+		nonlocal control_holder, slot
+		with monkeypatch.context() as cancellation:
 			with admission.gate_admission(cache_root=cache_root):
 				slot = int(
 					admission.child_admission_environment()[admission._LEASE_SLOT_ENVIRONMENT]
@@ -419,6 +427,11 @@ def test_cancellation_during_release_wait_closes_the_slot_handle(
 					"sleep",
 					lambda _seconds: (_ for _ in ()).throw(KeyboardInterrupt),
 				)
+
+	try:
+		with pytest.raises(KeyboardInterrupt):
+			cancel_release_wait()
+		assert slot is not None
 		assert control_holder is not None and control_holder[0].poll() is None
 		assert _probe_slot(cache_root, slot) == "available"
 	finally:

@@ -36,6 +36,14 @@ class RepositoryContract:
 
 
 @dataclass(frozen=True, slots=True)
+class EnvironmentExample:
+	name: str
+	example: str
+	sources: tuple[str, ...]
+	selected_sources: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class PythonComponent:
 	name: str
 	path: str
@@ -48,6 +56,15 @@ class PythonComponent:
 	typecheck: bool = True
 	stub_roots: tuple[str, ...] = ()
 	source_roots: tuple[str, ...] = ()
+	analysis_paths: tuple[str, ...] = ()
+	environment_examples: tuple[EnvironmentExample, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class PythonScopeExclusion:
+	name: str
+	paths: tuple[str, ...]
+	reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +116,7 @@ class Manifest:
 	web: tuple[WebComponent, ...]
 	supplemental_tests: tuple[SupplementalTest, ...]
 	waivers: tuple[Waiver, ...]
+	python_scope_exclusions: tuple[PythonScopeExclusion, ...] = ()
 
 	def resolve_waiver(
 		self, check_id: str, target: str, fingerprint: str | None = None
