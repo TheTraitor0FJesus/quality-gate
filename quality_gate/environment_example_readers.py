@@ -140,7 +140,9 @@ class _ScopeBuilder(ast.NodeVisitor):
 		for item in node.names:
 			bound = item.asname or item.name
 			target = (
-				item.name if node.module == "os" and item.name in {"getenv", "environ"} else None
+				item.name
+				if node.level == 0 and node.module == "os" and item.name in {"getenv", "environ"}
+				else None
 			)
 			self._add_binding(bound, target)
 

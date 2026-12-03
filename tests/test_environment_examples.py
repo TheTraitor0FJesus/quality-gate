@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tomllib
 from datetime import date, timedelta
 from pathlib import Path
 from shutil import copytree
@@ -127,6 +128,44 @@ third = imported_environment["THIRD"]
 
 	assert {read.key for read in analysis.reads} == {"FIRST", "SECOND", "THIRD"}
 	assert analysis.issues == ()
+
+
+@pytest.mark.parametrize("prefix", [".", ".."])
+@pytest.mark.parametrize("reader", ["getenv", "environ"])
+def test_reader_does_not_classify_relative_os_imports(prefix: str, reader: str) -> None:
+	call = 'read("TOKEN")' if reader == "getenv" else 'read["TOKEN"]'
+	analysis = inspect_environment_reads(
+		f"from {prefix}os import {reader} as read\nVALUE = {call}\n",
+		"app/settings.py",
+		"3.12",
+	)
+
+	assert analysis.reads == ()
+	assert analysis.issues == ()
+
+
+def test_template_keeps_analysis_paths_on_python_component() -> None:
+	template = (Path(__file__).resolve().parents[1] / "templates/quality-gate.toml").read_text(
+		encoding="utf-8"
+	)
+	template = "# [[python]]" + template.split("# [[python]]", 1)[1].split("# Add one [[web]]", 1)[0]
+	selected = (
+		"[[python]]",
+		"[[python.environment_examples]]",
+		"analysis_paths =",
+		"name =",
+		"example =",
+		"sources =",
+	)
+	example = "\n".join(
+		line.removeprefix("# ")
+		for line in template.splitlines()
+		if line.startswith("# ") and line.removeprefix("# ").startswith(selected)
+	)
+	component = tomllib.loads(example)["python"][0]
+
+	assert component["analysis_paths"] == ["tools/**/*.py", "migrations/**/*.py", "stubs/**/*.pyi"]
+	assert "analysis_paths" not in component["environment_examples"][0]
 
 
 def test_reader_ignores_environment_writes_and_shadowed_parameters() -> None:
