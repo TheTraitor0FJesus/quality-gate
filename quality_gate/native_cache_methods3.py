@@ -1,5 +1,3 @@
-"""Native cache namespace and eviction methods."""
-
 from __future__ import annotations
 
 from . import native_cache as _native

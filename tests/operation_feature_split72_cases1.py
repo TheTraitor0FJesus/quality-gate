@@ -1,5 +1,3 @@
-"""Feature test partition."""
-
 from __future__ import annotations
 
 from operation_feature_split72_support import (

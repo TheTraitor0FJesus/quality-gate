@@ -1,5 +1,3 @@
-"""Bounded helpers shared by the Gate operation supervisor."""
-
 from __future__ import annotations
 
 import json

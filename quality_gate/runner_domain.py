@@ -1,5 +1,3 @@
-"""Quality Gate runner: domain operations."""
-
 from __future__ import annotations
 
 from typing import Literal
