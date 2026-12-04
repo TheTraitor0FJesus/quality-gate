@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import shutil
-import stat
 import subprocess
 import sys
 import zipfile
@@ -17,6 +16,8 @@ from quality_gate import runtime_cli
 from quality_gate.contracts import load_manifest
 from quality_gate.distribution import PolicyCache
 from quality_gate.runtime import RuntimeIdentity, RuntimeInspection, RuntimeManager
+
+pytest_plugins = ("test_edit_check",)
 
 UNAVAILABLE_EXIT = 2
 
@@ -438,43 +439,9 @@ def test_runtime_command_help_has_no_side_effects(tmp_path: Path) -> None:
 
 
 def test_runtimes_json_runs_from_candidate_wheel_on_pythonpath(
-	tmp_path: Path, short_runtime_cache: Path
+	tmp_path: Path, short_runtime_cache: Path, engine_wheel: Path
 ) -> None:
-	repository = Path(__file__).resolve().parents[1]
-	source = tmp_path / "quality-gate-source"
-	shutil.copytree(
-		repository,
-		source,
-		ignore=shutil.ignore_patterns(
-			".git", ".venv", ".quality-gate-tmp", "build", "temp", "*.egg-info", "__pycache__"
-		),
-	)
-	# The checked candidate can have read-only directories. Build from a writable copy.
-	for path in (source, *source.rglob("*")):
-		if not path.is_symlink():
-			path.chmod(path.stat().st_mode | stat.S_IWUSR)
-	wheel_directory = tmp_path / "wheel"
-	wheel_directory.mkdir()
-	build_python = Path(sys.base_prefix) / ("python.exe" if os.name == "nt" else "bin/python3")
-	built = subprocess.run(
-		[
-			str(build_python),
-			"-m",
-			"pip",
-			"wheel",
-			"--no-deps",
-			"--no-build-isolation",
-			str(source),
-			"--wheel-dir",
-			str(wheel_directory),
-		],
-		capture_output=True,
-		text=True,
-		timeout=300,
-		check=False,
-	)
-	assert built.returncode == 0, built.stderr
-	wheel = next(wheel_directory.glob("quality_gate-*.whl"))
+	wheel = engine_wheel
 	with zipfile.ZipFile(wheel) as archive:
 		metadata_path = next(
 			path for path in archive.namelist() if path.endswith(".dist-info/METADATA")

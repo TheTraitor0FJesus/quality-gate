@@ -18,9 +18,10 @@ tools = [
     "ruff==0.17.6",
 ]
 test = ["deptry==0.25.1", "pytest==9.2.0"]
+test-parallel = ["execnet==2.1.2", "pytest-xdist==3.8.0"]
 
 [tool.deptry]
-optional_dependencies_dev_groups = ["test", "tools"]
+optional_dependencies_dev_groups = ["test", "test-parallel", "tools"]
 
 [project.scripts]
 quality-gate = "quality_gate.cli:main"
@@ -35,6 +36,9 @@ quality_gate = ["policy/*.ini", "policy/*.json", "policy/*.toml"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.quality_gate_tests]
+workers = 4
 
 [tool.ruff]
 extend = "quality_gate/policy/ruff.toml"
