@@ -1,57 +1,30 @@
 # Quality Gate
 
-Python 3.11+ CLI providing a shared quality contract for local Git hooks and GitHub CI.
+## Task routes
 
-## Project map
+Before acting, read the matching guidance:
 
-At the start of a task, from the Quality Gate repository root, run `quality-gate --help` once.
-Before first using a command, read its `--help`. When applicable, locate existing Python
-environments with `quality-gate --root <repository> runtimes --json`.
+- First use of a Quality Gate command: its `--help`. For Python interpreter selection, use
+  `quality-gate --root <repository> runtimes --json`.
+- Unfamiliar code: [architecture](docs/architecture.md).
+- Cleanup, deadlines, telemetry, native hooks or caches: [internal contracts](docs/internal-contracts.md).
+- Manifest fields: [manifest reference](docs/manifest.md).
+- Python ownership or analyzer selection: [scope contract](docs/consumer-setup.md#account-for-python-analysis-files).
+- Runner, shared tool policy, manifest contract or reusable quality CI changes:
+  [policy change guide](docs/quality-policy-changes.md).
+- Commit-hook verification or recovery: [operations](docs/operations.md).
+- Behavioral verification or CI test routes: [testing](docs/testing.md).
+- PR preparation, public contract changes or release setup: [release contract](docs/release.md).
+- Shared publication, consumer wiring or recovery: [publisher interface](docs/publication.md).
+- Domain terminology: [glossary](GLOSSARY.md).
 
-## Agent skills
+## Repository rules
 
-### Quality contract
-
-When adding, moving, or removing a Python component, its test directory, or its development requirements file, update `quality-gate.toml` in the same change. Keep shared Ruff and mypy policy and quality CI in Quality Gate; do not add project-local overrides or duplicate quality CI jobs.
-
-Before changing Python ownership declarations or analyzer selection, read
-[the Python scope contract](docs/consumer-setup.md#account-for-python-analysis-files).
-
-### Architecture map maintenance
-
-Update [the architecture map](docs/architecture.md) when code changes make its navigation facts inaccurate.
-
-## When changing shared quality behavior
-
-Before changing the runner, a shared tool policy, the manifest contract, or the reusable CI workflow, read [the quality policy change guide](docs/quality-policy-changes.md). Consumers select an immutable policy release and a pinned reusable-workflow SHA; activation requires an explicit consumer update, as described in [consumer setup](docs/consumer-setup.md).
-
-For commit-hook recovery or verification, read [operations guidance](docs/operations.md).
-The hook runs the pinned released Quality Gate against staged changes. The v5 engine checks code
-quality without executing pytest or Coverage. Behavioral verification uses the independent test
-runner under the global test-selection rules. Shared CI and product test routes are documented in
-[testing guidance](docs/testing.md).
-
-## Independent pytest failures
-
-Fix unhandled thread exceptions, unraisable exceptions, and unawaited coroutines at their source.
-Do not suppress these warnings with filters or delete, skip, xfail, or weaken affected tests.
-
-## Release and public contract changes
-
-When preparing a pull request, changing a public contract, or configuring release setup, read
-[the local release contract](docs/release.md). The local contract owns this repository's executable
-declaration format. Before changing shared publication, consumer wiring, or recovery, read
-[the shared publisher interface](docs/publication.md); retain product builds in the local adapter.
-
-## Pull request and local release follow-through
-
-- Track every pull request this agent opens or actively handles through merge or closure. Register it
-  with the current T3 thread immediately, then use the available pull request watcher and respond to
-  review comments, failing checks, or branch conflicts within the authorized scope. Resume watching
-  after each update; do not poll manually. If event-based watching is unavailable, report that the
-  pull request is not being monitored.
-- After a Quality Gate pull request is merged and its immutable release is published, update this
-  machine's local gate to that newest release and verify the active version. Do not update on pull
-  request creation. Keep CI on its existing release unless the user asks to change it. Before
-  changing a local selector, confirm that it is separate from the manifest and workflow pins used by
-  CI; if no local-only selector exists, report the gap instead of changing shared pins.
+- Keep `quality-gate.toml` component, test-path and development-requirements declarations aligned
+  with Python additions, moves and removals in the same change.
+- Keep Ruff/mypy policy and quality CI shared in Quality Gate; use those sources rather than
+  consumer-local overrides or duplicate quality jobs.
+- Update the architecture map when code changes invalidate its navigation.
+- Record escaped defects using the [lesson format](docs/lessons.md).
+- Fix unhandled thread exceptions, unraisable exceptions and unawaited coroutines at their source;
+  never hide them with warning filters or deleted, skipped, xfailed or weakened tests.
