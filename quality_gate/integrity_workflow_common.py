@@ -1,5 +1,3 @@
-"""Shared workflow finding construction."""
-
 from __future__ import annotations
 
 from .contracts import Finding

@@ -1,5 +1,3 @@
-"""Collect the feature tests from their supporting modules."""
-
 from operation_feature_split72_cases1 import (
 	test_cleanup_failure_retains_completed_red_findings,
 	test_cleanup_refuses_a_root_without_operation_ownership,

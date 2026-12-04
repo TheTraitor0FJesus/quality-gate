@@ -1,5 +1,3 @@
-"""Quality Gate runner: dependencies operations."""
-
 from __future__ import annotations
 
 from . import runner as _runner

@@ -1,5 +1,3 @@
-"""Feature-preserving test partition."""
-
 from __future__ import annotations
 
 from native_feature_support72 import (
