@@ -1,5 +1,3 @@
-"""Quality Gate runner: python checks operations."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

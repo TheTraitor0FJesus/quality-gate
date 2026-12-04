@@ -1,5 +1,3 @@
-"""Collect the feature tests from their supporting modules."""
-
 import os
 from pathlib import Path
 

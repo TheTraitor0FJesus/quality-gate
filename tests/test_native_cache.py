@@ -1,5 +1,3 @@
-"""Collect the existing feature tests from cohesive modules."""
-
 from native_feature_cases72_1 import (
 	test_compatible_native_cache_is_reused_across_private_snapshot_directories,
 	test_interrupted_native_tool_source_workspace_is_recovered_under_lease,

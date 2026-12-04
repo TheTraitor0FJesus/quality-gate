@@ -1,5 +1,3 @@
-"""Native tool cache support."""
-
 from __future__ import annotations
 
 from . import native_cache as _native
