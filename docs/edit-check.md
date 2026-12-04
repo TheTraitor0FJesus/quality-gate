@@ -59,11 +59,14 @@ The completed response has these exact fields. The producers are
 Each file record contains `path`, `status`, `coverage`, `component`, `input_sha256`,
 `sha256`, `changed`, `evidence`, `selection`, `findings` and `format`.
 `coverage` is `managed`, `baseline` or `excluded`; `component` is a managed component
-name or `null`. `selection` is a zero-based index or `null` when inapplicable.
+name or `null`. `selection` is a zero-based index or `null` when no Ruff selection
+was assigned. A `not_applicable` file can still have a selection when Ruff excluded
+it from analysis after batch selection.
 `input_sha256` binds original bytes and `sha256` binds final bytes; `changed` records
 the difference. `evidence` is `executed`, `reused` or `not_applicable`.
-`format` is `passed`, `failed` or `not_applicable`. Each finding contains `path`,
+`format` is `passed`, `failed` or `not_applicable`. Each nested finding contains
 `check_id`, `rule`, `line`, `column` and `action`, without raw diagnostic text.
+Its file path is the enclosing `files[]` record's `path` field.
 
 Selection identities contain `policy_release`, `release_sha256`, `policy_sha256`,
 `ruff_version`, `ruff_sha256`, `python`, `python_version`, `python_sha256` and
