@@ -27,6 +27,7 @@ def _configure_parallel_suite(config: pytest.Config) -> None:
 		or config.getoption("tx", None)
 		or config.option.collectonly
 		or config.option.usepdb
+		or config.option.trace
 		or len(config.args) != 1
 		or "::" in config.args[0]
 	):
@@ -37,7 +38,9 @@ def _configure_parallel_suite(config: pytest.Config) -> None:
 	if (config.invocation_params.dir / config.args[0]).resolve() != root / "tests":
 		return
 	with config.inipath.open("rb") as stream:
-		workers = tomllib.load(stream).get("tool", {}).get("quality_gate_tests", {}).get("workers", 0)
+		workers = (
+			tomllib.load(stream).get("tool", {}).get("quality_gate_tests", {}).get("workers", 0)
+		)
 	if not isinstance(workers, int) or isinstance(workers, bool) or workers < 0:
 		raise pytest.UsageError("tool.quality_gate_tests.workers must be a nonnegative integer")
 	if workers:

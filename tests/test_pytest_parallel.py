@@ -9,11 +9,35 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from ruamel.yaml import YAML
 
 REPOSITORY = Path(__file__).resolve().parents[1]
+
+
+def test_trace_keeps_full_suite_sequential(pytestconfig: pytest.Config) -> None:
+	from conftest import _configure_parallel_suite
+
+	pytest.importorskip("xdist")
+	options = SimpleNamespace(
+		collectonly=False, usepdb=False, trace=True, numprocesses=None, dist="no"
+	)
+	config = SimpleNamespace(
+		pluginmanager=pytestconfig.pluginmanager,
+		getoption=lambda name, default=None: getattr(options, name, default),
+		option=options,
+		args=["tests"],
+		inipath=REPOSITORY / "pyproject.toml",
+		invocation_params=SimpleNamespace(dir=REPOSITORY),
+	)
+
+	_configure_parallel_suite(cast(pytest.Config, config))
+
+	assert options.numprocesses is None
+	assert options.dist == "no"
 
 
 @pytest.fixture
@@ -41,14 +65,15 @@ def test_full_suite_parallelism_respects_explicit_and_focused_selections(
 	project: Path, selection: str, options: list[str], expected: set[str], cpu_count: int | None
 ) -> None:
 	if "gw0" in expected or "-n" in options:
-		pytest.importorskip("xdist", reason="install the test-parallel extra to verify xdist scheduling")
+		pytest.importorskip(
+			"xdist", reason="install the test-parallel extra to verify xdist scheduling"
+		)
 	(project / "temp").mkdir()
 	tests = project / "tests"
 	tests.mkdir()
 	(project / ".git").mkdir()
 	(project / "pyproject.toml").write_text(
-		'[tool.pytest.ini_options]\ntestpaths=["tests"]\n'
-		"[tool.quality_gate_tests]\nworkers=2\n",
+		'[tool.pytest.ini_options]\ntestpaths=["tests"]\n[tool.quality_gate_tests]\nworkers=2\n',
 		encoding="utf-8",
 	)
 	shutil.copyfile(Path(__file__).with_name("conftest.py"), tests / "conftest.py")
@@ -96,11 +121,13 @@ def test_provider_full_pytest_ci_installs_the_parallel_extra() -> None:
 	)
 	steps = workflow["jobs"]["pytest"]["steps"]
 	install_index = next(
-		index for index, step in enumerate(steps)
+		index
+		for index, step in enumerate(steps)
 		if step.get("name") == "Install parallel pytest tools for provider tests"
 	)
 	pytest_index = next(
-		index for index, step in enumerate(steps)
+		index
+		for index, step in enumerate(steps)
 		if step.get("name") == "Run independent full pytest"
 	)
 	install_step = steps[install_index]
