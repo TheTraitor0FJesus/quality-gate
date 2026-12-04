@@ -49,15 +49,47 @@ no project imports or plugins.
 
 ## Result
 
-The response binds status, fixed reason/action, root, files, configuration, selected
-releases/runtimes, components, freshness digest, processes and timing. The writes flag
-is always false. Background responses also carry schema 2, mode and the matching event.
+The response fields are defined by [edit_types.py](../quality_gate/edit_types.py)
+and the transport in [edit_cli.py](../quality_gate/edit_cli.py).
 
-A component record describes scope, environment, state and diagnostics. Diagnostics
-contain only path, line, column and mypy code, without messages, source, values or
-exceptions. Freshness binds root, files, settings, tools and the complete source and
-directory inventory. Before delivery, root, hashes, membership, environment and event
-must still match. Any change makes the evidence stale.
+| Field | Value and constraints |
+| --- | --- |
+| `schema`, `check_id`, `engine_version` | Request schema, `"mypy"`, installed engine version |
+| `status`, `reason`, `action` | Status below; reason and recovery action are `null` on completed checks, fixed codes/text on unchecked results |
+| `writes_may_have_occurred` | Always `false` |
+| `root`, `root_identity` | Resolved absolute root and `{device, inode}` identity; `null` before successful intake |
+| `files` | Requested `{path, sha256}` records, including null digests for absent files |
+| `configuration` | `{path, sha256}` configuration identities, including absent inputs with null digests |
+| `selections` | Release and runtime provenance objects, indexed by component `selection` |
+| `components` | Scope records described below |
+| `freshness_sha256` | Digest of the completed identity; `null` when unavailable |
+| `process_count`, `elapsed_ms` | Process count and elapsed milliseconds |
+| `mode`, `event_id` | Present for accepted schema 2 background requests, with `mode: "background"` and the matching canonical UUID |
+
+Early unchecked results retain these schema-1 envelope fields with empty lists,
+null identities and a recovery action. Once a background request is decoded, its
+schema, mode and event identity are preserved on failure too. A malformed request
+may fail before that identity is available.
+
+Each component contains `name`, `path`, `coverage`, `status`, `reason`, `selection`,
+`inventory`, `directories`, `scope_sha256`, `dependency_inputs`, `diagnostics`,
+`source_count`, `import_count` and `analysis_ms`. `coverage` is `managed` or `baseline`.
+`selection` is a zero-based index, or `null` for an inapplicable component.
+`inventory` and `dependency_inputs` contain `{path, sha256}` records.
+`directories` binds directory membership; `scope_sha256` hashes inventory and directories.
+`diagnostics` contains only `{path, line, column, code}`, without messages, source,
+values or exceptions. Inapplicable components can have empty inventories and diagnostics.
+
+Selection provenance includes `policy_release`, `release_sha256`, `policy_sha256`,
+`mypy_version`, `mypy_sha256`, `python`, `python_version`, `python_sha256`,
+`base_python`, `base_python_sha256`, `runtime_fingerprint`, `environment_sha256`
+and `environment`. Its producer is
+[edit_type_environment.py](../quality_gate/edit_type_environment.py).
+
+`freshness_sha256` binds `root`, `root_identity`, `files`, `configuration`,
+`selections` and component records excluding only `analysis_ms`. Schema 2 also
+binds `schema`, `mode` and `event_id`. Before delivery, root, hashes, directory
+membership, environment and event must still match. Any change makes the evidence stale.
 
 | Status | Exit | Meaning |
 | --- | ---: | --- |

@@ -41,11 +41,47 @@ No tests, typing, secret scanning, manifest changes or dependency installation o
 
 ## Result
 
-The JSON result contains engine/root identity, status, reason, files, selections,
-inputs, process count, elapsed time and whether writes may have occurred. Explicit
-phases also return their phase. It binds input/final hashes, selected policy, Ruff,
-Python and configuration hashes. It exposes no source, tool diagnostic text or
-exception messages. Validation preserves file bytes and returns equal input/final hashes.
+The completed response has these exact fields. The producers are
+[edit_check.py](../quality_gate/edit_check.py) and
+[edit_cli.py](../quality_gate/edit_cli.py).
+
+| Field | Value and constraints |
+| --- | --- |
+| `schema`, `engine_version`, `root` | Schema `1`, installed engine version, resolved absolute project root |
+| `status`, `reason` | Status below; `reason` is `null` for completed checks |
+| `files` | One record per requested file, with the fields below |
+| `selections` | Selected release/tool/runtime identity objects, indexed by each file's `selection` |
+| `inputs` | Configuration records with `path` and `sha256`; a null digest records an absent input |
+| `process_count`, `elapsed_ms` | Process count and elapsed milliseconds |
+| `writes_may_have_occurred` | Whether any file changed on completed execution; conservative `true` on an unchecked failure unless validation forbids writing |
+| `phase` | Present only for explicit `write` or `validate`, matching the request |
+
+Each file record contains `path`, `status`, `coverage`, `component`, `input_sha256`,
+`sha256`, `changed`, `evidence`, `selection`, `findings` and `format`.
+`coverage` is `managed`, `baseline` or `excluded`; `component` is a managed component
+name or `null`. `selection` is a zero-based index or `null` when inapplicable.
+`input_sha256` binds original bytes and `sha256` binds final bytes; `changed` records
+the difference. `evidence` is `executed`, `reused` or `not_applicable`.
+`format` is `passed`, `failed` or `not_applicable`. Each finding contains `path`,
+`check_id`, `rule`, `line`, `column` and `action`, without raw diagnostic text.
+
+Selection identities contain `policy_release`, `release_sha256`, `policy_sha256`,
+`ruff_version`, `ruff_sha256`, `python`, `python_version`, `python_sha256` and
+`runtime_fingerprint`.
+Their exact construction is in [edit_invocation.py](../quality_gate/edit_invocation.py).
+They must be compared as complete identities rather than reduced to a version string.
+
+An early unchecked response uses the smaller envelope from
+[edit_protocol.unchecked](../quality_gate/edit_protocol.py): `schema`, `status`,
+`reason`, `action`, `files` and `writes_may_have_occurred`, plus transport
+`elapsed_ms` and explicit `phase` when known. Transport failures may also carry
+`stage` identifying the failure stage. It need not carry `engine_version`,
+`root`, `selections`, `inputs` or `process_count`. `action` is fixed recovery text;
+`files` may be empty. Never interpret this envelope as completed coverage.
+Validation preserves file bytes, sets `writes_may_have_occurred` and every
+`changed` to `false`, and returns equal `input_sha256` and `sha256`.
+A completed write phase returns no findings and no `failed` file or format status.
+No result exposes source, raw tool diagnostics or exception messages.
 
 | Status | Exit | Meaning |
 | --- | ---: | --- |

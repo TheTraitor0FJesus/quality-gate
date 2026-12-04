@@ -15,14 +15,37 @@ one from untrusted input.
 
 | Export | Constructor inputs and meaning |
 | --- | --- |
-| `CheckResult` | `check_id`, `status`, `summary`, optional findings and recovery action; one check outcome |
+| `CheckResult` | `check_id`, `status`, `summary`, `findings=()`, `recovery_action=None`, `waiver_target=None`; status constraints below; one check outcome |
 | `Finding` | Optional `path`, `line`, `message`, `action`; one attributed diagnostic |
 | `Manifest` | Policy release, repository contract, Python/web components, supplemental tests, waivers and optional exclusions |
 | `Status` | String enum with passed, failed, unchecked, not_applicable and waived values |
 | `SupplementalTest` | `name`, `runner`, `targets`; a validated external test declaration |
 | `Verdict` | `results`, optional operation telemetry and admission wait; aggregate with blocking exit precedence |
-| `Waiver` | Kind, check ID, exact target, reason, approver, review/expiry dates and optional secret fingerprint |
+| `Waiver` | Kind, check ID, exact target, reason, approver, review/expiry dates and required `fingerprint: str | None`, with no default |
 | `WebComponent` | Name, root, JavaScript/CSS patterns, exclusions and four size limits |
+
+### CheckResult constraints
+
+`CheckResult(check_id, status, summary, findings=(), recovery_action=None,
+waiver_target=None, _secrets=(), omitted_findings=0, telemetry=None,
+profile_details=(), profile_outcome=None)` raises `ValueError` when:
+
+- `check_id` does not match `^[a-z][a-z0-9_.-]{1,63}$`, or `summary` is blank.
+- `omitted_findings` is neither `None` nor a nonnegative integer. Booleans are rejected.
+- `status` is `FAILED`, `UNCHECKED` or `NOT_APPLICABLE` and `recovery_action` is empty.
+- `status` is `WAIVED` and `waiver_target` is blank or contains `*`, `?`, `[`, `]`, `{` or `}`.
+- `status` is `PASSED` and `findings` is nonempty or `omitted_findings` is not zero.
+
+A parameter with a default can therefore still be required for a particular status.
+`telemetry` is a `StageTiming` or `None`; `_secrets` supplies redaction values.
+`profile_details` and `profile_outcome` carry optional profiling data.
+`Verdict` rejects duplicate check IDs and invalid `admission_wait_ms`, which must be
+`None` or a nonnegative integer, excluding booleans. Its exit code is 2 for unchecked
+results or incomplete operation telemetry, otherwise 1 for failed results, otherwise 0.
+All `Waiver` fields are required arguments, including `fingerprint=None` for a waiver
+without a secret fingerprint. `Manifest.python_scope_exclusions` defaults to `()`;
+all other `Manifest` fields and every `WebComponent` and `SupplementalTest` field
+are required. `Finding` defaults are `path=""`, `line=None`, `message=""`, `action=""`.
 
 See the [manifest reference](manifest.md) for declaration fields and
 [verification meaning](concepts.md#readiness-and-verification) for result semantics.

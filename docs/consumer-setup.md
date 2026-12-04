@@ -24,7 +24,16 @@ of truth for command behavior.
    `sync --url` is also available when downloading a release is intended. Network use belongs to
    this explicit sync step. Use a published immutable policy release; the selected policy release
    and Quality Gate workflow SHA must form a compatible pair.
-4. Review the first pull request's Quality Gate result and set the repository's merge protections
+4. Complete onboarding with a successful [audit](cli.md#audit) after staging the intended
+   candidate and making complete Git history available:
+
+   ```text
+   quality-gate --root <consumer> audit
+   ```
+
+   Resolve blocking findings and repeat the audit until it passes. A normal `check` without
+   a base does not scan all reachable history and cannot replace this onboarding audit.
+5. Review the first pull request's Quality Gate result and set the repository's merge protections
    according to the hosting plan. For a private GitHub Free consumer, the workflow reports that
    default-branch push detection is not server-side enforcement. Review Actions results manually
    before merging a pull request.
