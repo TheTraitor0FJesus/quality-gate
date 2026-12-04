@@ -5,21 +5,11 @@ The manifest and current immutable release determine which checks and tools are 
 
 ## Choose a command
 
-| Command | Use it for |
-| --- | --- |
-| `quality-gate validate` | Check the repository manifest after editing it. This does not prepare the selected release or component runtimes. |
-| `quality-gate doctor` | Check that the manifest's selected policy release and declared component runtimes are ready. It inspects prerequisites without preparing them. |
-| `quality-gate setup` | Prepare the selected policy and declared Python runtimes. Run it after selecting a release or changing Python components. |
-| `quality-gate --root <repository> runtimes --json` | Inspect existing Python runtimes when the installed engine supports this command. See [Runtime inventory](runtimes.md). |
-| `quality-gate check` | Check the exact staged candidate, as the normal local commit hook does. |
-| `quality-gate check --profile` | Check the staged candidate and show timings for this run. |
-| `quality-gate audit` | Run the complete onboarding audit, including all implemented domains, a full reachable-history secret scan, and lesson completion. |
-| `quality-gate version` | Print the installed engine package version. It does not report the policy release selected in `quality-gate.toml`. |
-
-Use `quality-gate sync --source <archive> --version <release>` to install a local immutable policy
-release. The `--url` form downloads that exact release. `sync --rollback` changes local cache
-selection; a consumer rollback must also restore its manifest policy release and reusable workflow
-SHA. See [consumer setup and updates](consumer-setup.md).
+Use the [CLI reference](cli.md) for invocations, options and effects.
+For a first result, follow the [quick start](../README.md#first-check).
+For installation, component changes or policy rollback, follow
+[consumer setup](consumer-setup.md). The [selection concepts](concepts.md#engine-and-policy-selection)
+explain why local cache rollback alone does not change repository pins.
 
 ## Interpret and recover an unavailable result
 
@@ -37,12 +27,8 @@ copies with the snapshot during its cleanup phase.
 
 ## Local Gate wait settings
 
-Local full `check` and `audit` runs share a machine-wide queue. To change how long a run waits for an
-available slot, set `QUALITY_GATE_QUEUE_TIMEOUT_SECONDS` to a whole number from 0 through 240; the
-default is 120 seconds. Zero makes one immediate attempt. GitHub Actions skips this local queue and
-uses its job deadline. To cap Ruff's worker threads during a full Gate run, set
-`QUALITY_GATE_RUFF_THREADS` from 1 through 64; the default is 4. The standalone `format` command
-does not use this thread setting.
+Use the [local queue contract](local-gate-queue.md) for admission slots,
+queue timeout, Ruff thread limits and enclosing launcher budgets.
 
 ## Profile a staged check
 

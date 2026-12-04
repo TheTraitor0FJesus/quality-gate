@@ -38,7 +38,7 @@ QUALITY_GATE_QUEUE_TIMEOUT_SECONDS=180 QUALITY_GATE_RUFF_THREADS=8 quality-gate 
 Consumers select immutable Quality Gate releases. A consumer pinned to an older release does not
 join this queue until it activates a published release that contains the admission code. Its
 stable native wrapper must allow the configured queue wait in addition to the existing Gate
-execution timeout. See the [agent reference](agent-reference.md) for release activation.
+execution timeout. See the [consumer setup](consumer-setup.md#update-or-roll-back-a-consumer) for release activation.
 
 ## Ownership and isolation
 

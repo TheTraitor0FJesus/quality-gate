@@ -1,5 +1,7 @@
 # Read-only product verification
 
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
 This contract identifies one pull request head and the product or service checks required for it.
 It does not authorize publication. The caller owns each build or checks-only job. The shared CI
 aggregate must verify the job records and uploaded evidence before it reports full-profile success.

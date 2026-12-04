@@ -1,253 +1,70 @@
 # Quality Gate
 
-В v5 Gate проверяет качество кода, а pytest выполняется отдельно. Коммит-хук не запускает
-pytest или Coverage. Общий CI проверяет полный pytest на предполагаемом результате слияния PR
-в основную ветку. Проверка выпускаемого продукта также сохраняет независимый полный pytest
-на Windows и Linux. [События и результаты тестирования](docs/testing.md).
+Quality Gate is a Python 3.11+ CLI that applies one quality contract in local Git
+hooks and GitHub CI. It checks staged content with tools from an immutable policy
+release. In v5, pytest runs independently. See [independent testing](docs/testing.md).
 
-Quality Gate проверяет изменения перед коммитом и в GitHub Actions по одному набору
-правил. Версия правил закрепляется в каждом подключённом репозитории: обновление
-инструмента не меняет его требования автоматически.
+## First check
 
-Инструмент проверяет состояние Git, секреты, документацию и workflows. Для Python
-добавляет линтинг, форматирование, проверку типов и зависимостей; для JavaScript
-и CSS — линтинг, форматирование и ограничения размера файлов.
+Start with Git, an installed Quality Gate CLI, the Python versions declared by your
+components and a published platform archive from the
+[release assets](https://github.com/TheTraitor0FJesus/quality-gate/releases).
+This quick start assumes your environment has installed the CLI.
 
-## Подключить репозиторий
+1. Copy the [manifest template](templates/quality-gate.toml) to your repository root.
+   Replace `REVIEW_REQUIRED`, select domains, and declare component and test paths.
+   Ignore `/temp/` in your repository.
+2. From that repository root, prepare the release and runtimes:
 
-### Что понадобится
-
-- Git и Python 3.11 или новее для запуска Quality Gate.
-- Установленная команда `quality-gate` и настроенные Git-хуки `pre-commit` и `pre-push`
-  на рабочей машине. Приведённые ниже шаги предполагают, что они уже доступны.
-- Для Python-компонентов — установленные версии Python, указанные в их настройках.
-- ZIP-архив неизменяемого релиза для вашей платформы или URL его загрузки.
-  Загрузка релиза требует сети; подготовка Python-окружений также может потребовать
-  доступа к источникам зависимостей проекта.
-
-### Первоначальная настройка
-
-Выполняйте команды из корня репозитория, который подключаете к Quality Gate.
-
-1. Скопируйте [шаблон манифеста](templates/quality-gate.toml) в `quality-gate.toml`
-   в корне подключаемого репозитория.
-
-2. Укажите имя репозитория, обязательные документы, лимиты и таймауты.
-   В `quality.policy_release` закрепите точную версию релиза в формате
-   `vMAJOR.MINOR.PATCH`. Настройте компоненты по примерам в разделе
-   [«Настроить проверки»](#настроить-проверки).
-
-3. Добавьте `/temp/` в `.gitignore`. Quality Gate использует этот каталог для
-   временных файлов проверки и удаляет каталог своего запуска после завершения.
-
-4. Скопируйте [шаблон workflow](templates/quality.yml) в
-   `.github/workflows/quality.yml`. Замените `<40-character-commit-sha>` полным
-   SHA коммита с совместимым переиспользуемым workflow. Возьмите SHA из проверенного
-   тега релиза или записи о его публикации.
-
-5. Скопируйте [шаблон Dependabot](templates/dependabot.yml) в
-   `.github/dependabot.yml` для обновления зависимостей GitHub Actions.
-
-6. Загрузите закреплённый релиз и подготовьте окружения. В примере для PowerShell
-   замените оба значения на URL ZIP-архива для вашей платформы и версию из
-   `quality.policy_release`:
-
-   ```powershell
-   $ReleaseUrl = "<URL ZIP-архива релиза>"
-   $ReleaseVersion = "<vMAJOR.MINOR.PATCH>"
-   quality-gate sync --url $ReleaseUrl --version $ReleaseVersion
+   ```text
+   quality-gate --help
+   quality-gate validate --help
    quality-gate validate
+   quality-gate sync --help
+   quality-gate sync --source <platform-release-archive> --version <policy-release>
+   quality-gate setup --help
    quality-gate setup
+   quality-gate doctor --help
    quality-gate doctor
    ```
 
-   Если архив уже скачан, вместо команды с `--url` используйте локальный путь:
+3. Stage your files and run the [check command](docs/cli.md#check):
 
-   ```powershell
-   quality-gate sync --source "<путь к ZIP-архиву релиза>" --version $ReleaseVersion
+   ```text
+   git add <changed-paths>
+   quality-gate check --help
+   quality-gate check
    ```
 
-   Продолжайте после успешного завершения каждой команды. Сообщения `setup: ready`
-   и `doctor: ready` подтверждают готовность выбранного релиза и окружений.
+Exit code 0 means the required quality checks succeeded. It does not establish that
+behavioral tests passed. For unavailable prerequisites, follow
+[recovery](docs/operations.md#interpret-and-recover-an-unavailable-result).
 
-7. Добавьте конфигурацию и остальные проверяемые изменения в индекс, затем
-   выполните первоначальный аудит:
+## Add CI
 
-   ```powershell
-   git add -- quality-gate.toml .github/workflows/quality.yml .github/dependabot.yml .gitignore
-   git add -- <остальные проверяемые файлы>
-   quality-gate audit
-   ```
+Follow [consumer setup](docs/consumer-setup.md#add-quality-gate) to copy the workflow
+caller and pin a compatible full provider SHA. On a default-target PR, the shared
+workflow runs quality checks and full pytest separately; the required `Quality Gate`
+aggregate combines their results. Local hook installation belongs to the host
+configuration. See [hook boundaries](docs/internal-contracts.md#native-hooks).
 
-   `audit` выполняет обычные проверки, ищет секреты во всей достижимой истории Git
-   и требует завершённых записей об устранённых дефектах. Подключение проверено,
-   когда аудит завершается с кодом `0`.
+## Find documentation
 
-Версия `quality.policy_release` выбирает локальный пакет, правила и инструменты.
-SHA в workflow выбирает реализацию CI. При обновлении нужно согласованно менять
-оба значения; порядок описан в [руководстве по настройке потребителя](docs/consumer-setup.md).
-
-## Работать с изменениями
-
-Перед коммитом добавьте нужные файлы в индекс Git и запустите проверку:
-
-```powershell
-git add -- <изменённые файлы>
-quality-gate check
-git commit
-```
-
-`check` проверяет содержимое индекса Git — будущего коммита. Правки, которые ещё
-не добавлены через `git add`, в эту проверку не входят. Если после проверки вы
-изменили файлы, добавьте их в индекс и запустите проверку заново.
-
-Ручной запуск помогает исправить ошибки до коммита. Хук `pre-commit` повторяет
-проверку точного содержимого индекса, а GitHub Actions проверяет тот же контракт
-в CI. Изменение индекса во время проверки блокирует её результат.
-
-### Читать результат и исправлять ошибки
-
-| Статус | Что означает | Следующее действие |
-| --- | --- | --- |
-| `passed` | Проверка пройдена | Продолжить работу |
-| `failed` | Найдено нарушение | Исправить причину, добавить правки в индекс и повторить проверку |
-| `unchecked` | Проверка не выполнена: недоступен релиз, инструмент, окружение или другой необходимый ресурс | Восстановить ресурс по инструкции из отчёта и повторить проверку |
-| `not_applicable` | Проверка неприменима к этой конфигурации | Проверить, что состав компонентов указан верно |
-| `waived` | К конкретному замечанию применено оформленное исключение | Соблюдать условия и срок действия исключения |
-
-Код завершения `0` означает отсутствие блокирующих результатов, `1` — нарушение,
-`2` — невозможность завершить проверку. `unchecked` блокирует успешный итог.
-
-По умолчанию `check` и `audit` выводят код завершения и сводку наблюдавшихся
-результатов. Затем они перечисляют каждую проверку со статусом `failed` или
-`unchecked`, её сводку, доступные пути и строки, а также действие для исправления.
-Отдельные строки проверок со статусом `passed` не выводятся. Результаты
-`report-only` указаны отдельно и не меняют код завершения. Добавьте `--verbose`,
-чтобы увидеть все статусы и доступные подробности.
-
-Обычный и подробный отчёты:
-
-```powershell
-quality-gate check
-quality-gate check --verbose
-```
-
-Для аудита действуют те же режимы:
-
-```powershell
-quality-gate audit
-quality-gate audit --verbose
-```
-
-Для диагностики окружения и конфигурации:
-
-```powershell
-quality-gate validate
-quality-gate doctor
-quality-gate --root <путь к репозиторию> runtimes --json
-quality-gate version
-```
-
-`validate` проверяет манифест, `doctor` — выбранный релиз и Python-окружения,
-`version` показывает версию исполняемого Quality Gate. Значения найденных секретов
-скрываются и в обычном, и в подробном выводе.
-
-`runtimes --json` возвращает машинно-читаемый список существующих Python-окружений. Формат
-ответа описан в [документации команды](docs/runtimes.md).
-
-Для форматирования Python укажите конкретные пути, затем добавьте результат
-в индекс и повторите проверку:
-
-```powershell
-quality-gate format <путь к Python-файлу или каталогу>
-git add -- <отформатированные файлы>
-quality-gate check
-```
-
-## Настроить проверки
-
-[Шаблон `quality-gate.toml`](templates/quality-gate.toml) задаёт структуру манифеста
-схемы 2. В `repository.domains` всегда включайте `repository`; добавляйте `python`
-и `web` только при наличии соответствующих компонентов. После изменения манифеста
-запускайте `quality-gate validate`.
-
-### Python
-
-Добавьте одну таблицу `[[python]]` на каждый Python-компонент. Если Python-кода
-нет, эти таблицы не нужны. Для проекта с исходниками в `src/`, тестами в `tests/`
-и зависимостями в `pyproject.toml` настройка выглядит так:
-
-```toml
-# Поле в существующей таблице [repository]
-domains = ["repository", "python"]
-
-[[python]]
-name = "application"
-path = "src"
-python_version = "3.11"
-dependency_inputs = ["pyproject.toml"]
-test_paths = ["tests"]
-tests_applicable = true
-timeout_seconds = 300
-```
-
-Пути задаются относительно корня репозитория. Для компонента без тестов укажите
-`tests_applicable = false`, пустой `test_paths` и непустое объяснение в `tests_reason`.
-Каждый компонент проверяется в отдельном окружении с указанной версией Python;
-окружение зависит от релиза правил и входных файлов зависимостей.
-
-### JavaScript и CSS
-
-Добавьте одну таблицу `[[web]]` на каждую границу файлов проекта. Включите `web`
-в `repository.domains`; если есть и Python-компоненты, используйте
-`["repository", "python", "web"]`.
-
-Пример объявления web-компонента есть в [шаблоне манифеста](templates/quality-gate.toml).
-
-`root` задаётся относительно корня репозитория, шаблоны файлов и исключений —
-относительно `root`. Сгенерированные файлы и сторонние библиотеки проверяются,
-пока не исключены явно.
-
-Необязательная таблица `[web.limits]` задаёт лимиты в KiB. По умолчанию:
-
-| Лимит | Ключ | Значение |
-| --- | --- | ---: |
-| Один JavaScript-файл | `javascript_file_kib` | 100 |
-| Один CSS-файл | `css_file_kib` | 50 |
-| Все JavaScript-файлы компонента | `javascript_total_kib` | 250 |
-| Все CSS-файлы компонента | `css_total_kib` | 100 |
-
-### Дополнительные тесты
-
-Дополнительные функциональные тесты объявляются через `[[supplemental_tests]]`
-с runner `node-test`. Quality Gate проверяет объявления, но не запускает эти тесты:
-за выполнение отвечает CI репозитория или отдельно выбранный исполнитель тестов. Поля и пример объявления
-есть в [шаблоне манифеста](templates/quality-gate.toml), а валидатор и ограничения определены
-в `quality_gate/contracts.py`.
-
-## Обслуживать подключение
-
-[Порядок обновления и отката](docs/consumer-setup.md)
-описывает подготовку окружений и согласованное изменение обеих версий. Команда
-`quality-gate sync --rollback` меняет состояние кэша, но не заменяет версию
-в манифесте и SHA workflow.
-
-Автоматический rollout открывает pull request для проверки человеком; обновление и восстановление
-описаны в [руководстве по настройке потребителя](docs/consumer-setup.md).
-
-Если репозиторий использует схему 1, команда `quality-gate migrate` выводит
-предложение для схемы 2 без изменения файлов. Проверьте предложение и примените
-его по [руководству по настройке потребителя](docs/consumer-setup.md).
-
-## Документация проекта
-
-| Документ | Когда использовать |
+| Need | Start here |
 | --- | --- |
-| [Настройка потребителя](docs/consumer-setup.md) | Подключить репозиторий, настроить манифест, обновить релиз или мигрировать схему |
-| [Эксплуатация](docs/operations.md) | Выбрать CLI-команду, восстановить проверку или настроить ожидание локального Gate |
-| [Карта архитектуры](docs/architecture.md) | Найти владельца функции или маршрут выполнения в коде |
-| [Изменение общих правил](docs/quality-policy-changes.md) | Изменить общую политику проверок Quality Gate |
-| [Формат уроков](docs/lessons.md) | Записать подтверждённый дефект правил и его исправление |
-| [Процедура выпуска](docs/release.md) | Подготовить и проверить релиз Quality Gate |
-| [Интерфейс публикации](docs/publication.md) | Изменить общую публикацию или восстановить незавершённый выпуск |
-| [Восстановление публикации](docs/publication-recovery.md) | Восстановить прерванную публикацию, включая историческую ошибку 403 |
+| Understand engine, policy, candidates and results | [Concepts](docs/concepts.md) and [glossary](GLOSSARY.md) |
+| Find a command or option | [CLI reference](docs/cli.md) |
+| Call package exports from Python | [Python package reference](docs/python-api.md) |
+| Configure or update a consumer | [Consumer setup](docs/consumer-setup.md) and [manifest reference](docs/manifest.md) |
+| Recover a local check or inspect timings | [Operations](docs/operations.md) |
+| Integrate working-tree feedback | [Edit interfaces](docs/cli.md#working-tree-interfaces) |
+| Find code owners and guarantees | [Architecture](docs/architecture.md) and [internal contracts](docs/internal-contracts.md) |
+| Change shared policy | [Policy change guide](docs/quality-policy-changes.md) |
+| Verify behavior | [Independent testing](docs/testing.md) |
+| Prepare or recover publication | [Release procedure](docs/release.md), [publisher interface](docs/publication.md), [recovery](docs/publication-recovery.md) |
+| Record a defect that escaped Gate | [Lessons](docs/lessons.md) |
+| Understand automation | [Integrations](docs/integrations.md) |
+
+Agents begin at [AGENTS.md](AGENTS.md). The Python component lives in
+[quality_gate/](quality_gate/), release adapters in [scripts/](scripts/), and tests in
+[tests/](tests/).

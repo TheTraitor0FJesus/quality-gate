@@ -1,5 +1,7 @@
 # Verification evidence protocol (schema 1)
 
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
 This document defines the provider-owned local evidence contract shared by
 `quality-gate check` and `quality-gate edit-check`. A cache hit is an optimization
 for a completed provider check. It never grants a caller authority to declare a

@@ -1,5 +1,7 @@
 # Shared publisher guide
 
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
 The provider owns reusable release workflows and their publisher. The caller owns product versions,
 release notes, product configuration, builds, checks, and artifacts. Exact input/output shapes,
 declaration fields, and evidence formats belong to the workflow and code that implement them.

@@ -1,7 +1,7 @@
 # Independent testing
 
 The v5 Gate checks code quality. Pytest runs independently, using the same manifest test paths and
-prepared component runtimes. `setup` supplies pytest and, with candidate v5.1.0, coverage.py;
+prepared component runtimes. `setup` supplies pytest and, with the v5.1.0 inventory, coverage.py;
 `runtimes --json` and test-path dependency analysis keep their existing contracts. Coverage execution and reporting are outside Gate.
 
 | Event | Quality checks | Full pytest |
@@ -79,8 +79,8 @@ and use the existing test-runner CLI. A successful Gate alone does not prove beh
 
 ## Coverage provider handoff
 
-Candidate v5.1.0 adds coverage.py 7.17.5 to the immutable tool inventory. Publication remains
-pending owner merge and successful Windows/Linux product jobs. Earlier inventories, including
+The v5.1.0 inventory adds coverage.py 7.17.5. Availability on a machine still requires
+the verified release and a prepared runtime; source declarations do not establish publication. Earlier inventories, including
 v5.0.0 and v5.0.1, do not supply coverage. Runtime identity and readiness retain their existing
 meaning; readiness alone does not prove coverage availability under an older policy.
 
@@ -115,3 +115,35 @@ matching archive and interpreter and repeat explicit preparation. After publicat
 the verified policy/workflow pair through [consumer setup](consumer-setup.md). Candidate
 verification does not authorize consumer updates. Rollback restores both pins together;
 historical release caches remain unchanged.
+
+## Local agent verification
+
+Resolve CODEX_HOME from the environment, falling back to `.codex` under the OS user
+profile. From the repository root, read the installed runner's help and contract:
+
+```text
+python <CODEX_HOME>/tools/test_runner/cli.py --help
+python <CODEX_HOME>/tools/test_runner/cli.py contract
+python <CODEX_HOME>/tools/test_runner/cli.py run --help
+```
+
+Use a path or node ID for direct behavioral verification first. Full scope runs
+all applicable declared pytest selections. Use quality-gate scope only when a
+standalone staged Gate is explicitly required; authorized commits run it through
+the hook. Documentation-only changes do not require pytest unless they affect
+tested behavior. The installed runner currently has no documentation-only scope.
+
+Accept only a complete result for the requested canonical repository, scope and
+snapshot, with every required stage completed, an exit code, confirmed cleanup,
+readable retained logs and an unchanged candidate. A run ID alone is insufficient.
+The runner's current public contract owns exact fields and recovery.
+
+## Documentation verification limits
+
+The shared [documentation checks](../quality_gate/integrity.py) reject unresolved
+relative Markdown paths and undocumented declared Python component paths. They do
+not validate heading fragments, CLI/reference coverage, conceptual cross-links or
+executable documentation examples. Those omissions remain verification gaps.
+Manual and task-local checks can provide evidence for an edit, but do not establish
+shared CI enforcement. Add objective enforcement through a separately qualified
+Quality Gate policy change; do not claim these checks already exist.

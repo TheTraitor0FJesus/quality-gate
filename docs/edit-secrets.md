@@ -1,8 +1,8 @@
 # Working-tree secret interface (schema 1)
 
-Paths are relative to the Quality Gate repository root. This is the provider
-contract for `skills/.scratch/python-quality-hooks/issues/02-secret-hook.md`.
-The host owns attribution, Ruff-before-readers ordering, feedback and activation.
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
+Paths are relative to the Quality Gate repository root. The host owns attribution, Ruff-before-readers ordering, feedback and activation.
 The provider owns scanner selection, exact content verification and typed waivers.
 The interface was introduced in published v3.0.0. The v3.2.0 release added
 `edit-integrity` while retaining this command. Published v4.0.0 and v4.1.0 policies
@@ -14,24 +14,10 @@ v2.6.2 engine has no `edit-secrets`.
 The command is `quality-gate edit-secrets`. Send one UTF-8 JSON object
 on stdin and close stdin. The module route is `python -I -B -m quality_gate.cli
 edit-secrets` when the candidate package is explicitly installed for development.
-For host tests without installation, use this argument vector with a preinstalled
-Python and the separately resolved absolute **candidate repository root**:
-
-```python
-command = [
-    python, "-I", "-B", "-c",
-    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "from quality_gate.cli import main; raise SystemExit(main())",
-    candidate_root, "edit-secrets",
-]
-```
-
-This is a development-only seam. Bind its source hashes in test evidence. The
-native verified-wheel launcher continues to own actual release activation.
-Candidate source must never replace an immutable cached wheel or impersonate a
-published engine. The v3.0.0 release introduced this command; v3.2.0 added
-`edit-integrity`, and v4.0.0 added support for its own exact policy pin. Source
-hashes identify any unpublished development changes.
+For development without installation, use the existing real-wheel CLI seam in
+[wheel compatibility tests](../tests/test_edit_check_selection.py) and bind source hashes
+in evidence. Candidate source must never replace an immutable cached wheel or
+impersonate a published engine. The verified-wheel launcher owns installed activation.
 
 ```json
 {
@@ -163,9 +149,12 @@ starts in the entry function. The host measures outer launch-to-delivery time.
 
 ## Materialization and compatibility
 
-The supported exact pins are v2.4.2, v2.5.0, v2.6.0, v2.6.1, v2.6.2 and v3.0.0.
-Published v3.1.0, v3.2.0, v4.0.0, v4.1.0, and v4.2.1 are also supported. The
-v4.3.0 candidate adds its own pin, which becomes usable after immutable publication.
+The current engine's exact accepted policy set is defined by
+[SUPPORTED_POLICIES](../quality_gate/edit_protocol.py). An accepted version still
+requires a verified immutable release in the cache. Older installed engines retain
+their own compatibility sets; a source change does not update them. See
+[engine selection](concepts.md#engine-and-policy-selection).
+
 The complete immutable release inventory is verified offline without repairing
 or quarantining it. Its native Gitleaks 8.30.1 and embedded policy are selected;
 there is no dependency setup, download, Python runtime probe, history scan,
@@ -210,7 +199,7 @@ including cancellation and children whose immediate parent exits.
 
 The historical normal Gate passes `--redact=100`, which Gitleaks 8.30.1 applies
 to JSON `Secret` too. Hashing that field loses the actual credential identity.
-The prepared correction computes Gate's existing SHA256 from the unredacted
+Since v3.0.0, the engine computes Gate's existing SHA256 from the unredacted
 in-memory report, then exposes only locations/fingerprints. No raw report/log
 file is created. This corrects the shared normal candidate/history/audit
 transport as well as the additive edit command; detector rules and exact typed

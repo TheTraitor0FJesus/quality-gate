@@ -1,5 +1,7 @@
 # Runtime inventory command
 
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
 `quality-gate runtimes --json` reports existing Python environments declared by a repository's
 `quality-gate.toml`. Pass `--root <repository>` outside the repository and `--cache-dir <path>` only
 when inspecting a non-default Quality Gate cache:
