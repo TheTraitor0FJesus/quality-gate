@@ -1,77 +1,73 @@
-# Ruff для изменённых файлов: `edit-check`
+# Working-tree Ruff interface
 
-`quality-gate edit-check` проверяет только явно переданные файлы и применяет выбранную версию
-Ruff и её опубликованную конфигурацию. Команда не заменяет полный Quality Gate и не просматривает
-историю Git. Хост отвечает за запуск в общем временном бюджете, доставку результата и повторную
-проверку его свежести.
+The [edit-check command](cli.md#working-tree-interfaces) applies the selected published
+Ruff configuration to explicit files. It does not replace full Gate or inspect Git
+history. See [candidate scope](concepts.md#candidates-and-working-tree-feedback).
+The host owns the event deadline, delivery and independent freshness validation.
 
-## Запрос
+## Request
 
-Передайте один UTF-8 JSON-объект в stdin и закройте поток. `root` должен быть абсолютным путём,
-`files` перечисляет пути относительно него, а SHA-256 каждого файла считается по исходным байтам.
+Send one UTF-8 JSON object on stdin and close the stream. Paths are relative to the
+absolute root; SHA-256 covers raw current bytes.
 
 ```json
 {
   "schema": 1,
   "root": "/absolute/project",
-  "files": [{"path": "src/example.py", "sha256": "<sha256 текущих байтов>"}],
+  "files": [{"path": "src/example.py", "sha256": "<64 lowercase hex digits>"}],
   "deadline_unix_ms": 1792065605000,
   "cache_dir": "/absolute/cache",
   "baseline": {"policy_release": "v2.4.2", "python": "/absolute/python", "python_version": "3.12"}
 }
 ```
 
-`deadline_unix_ms` — целое Unix-время в миллисекундах; вычисляйте его непосредственно перед запуском.
-`cache_dir` необязателен. `baseline` нужен только для Python-файлов вне компонентов манифеста и
-задаёт точную опубликованную политику и уже установленный интерпретатор. Ошибка манифеста,
-неподдерживаемый pin или отсутствующая управляемая среда не переключают команду на baseline.
-Пути должны указывать обычные файлы внутри `root`; отсутствующие, устаревшие, небезопасные или
-частично прочитанные входы возвращают `unchecked`.
+This is a request template. Replace the digest and timestamp before sending it.
+The deadline is integer Unix milliseconds. The cache path is optional. Baseline
+selects a published policy and existing interpreter only for files outside managed
+components. Invalid manifests, unsupported pins and unavailable managed runtimes
+never fall back to baseline. Unsafe, missing, stale or partially read files are unchecked.
 
-В движке с полным Python ownership файлы внешних `test_paths`, `source_roots` и `analysis_paths`
-используют общий со staged Gate resolver. В репозитории с Python-компонентами неизвестное или
-неоднозначное владение даёт `unchecked`, без переключения на baseline. Обоснованное исключение
-имеет `coverage: "excluded"` и `not_applicable`; оно не доказывает проверку файла.
-Изменение деклараций инвалидирует evidence. Контракт владения описан в
-[настройке потребителя](consumer-setup.md#account-for-python-analysis-files).
+With full Python ownership, external tests, source roots and analysis paths use the
+same resolver as staged Gate. Unknown or ambiguous ownership is unchecked.
+A reasoned exclusion has excluded coverage and inapplicable status, without analysis
+evidence. Declaration changes invalidate evidence. See [ownership](consumer-setup.md#account-for-python-analysis-files).
 
-Без `phase` команда выполняет разрешённые безопасные исправления, форматирование и затем проверки.
-`"phase": "write"` выполняет только исправления и форматирование; после них хост должен снять новые
-хеши. `"phase": "validate"` проверяет текущие байты без записи. Эти фазы доступны только в версиях
-движка, которые их поддерживают. Если версия закреплённого движка их не знает, результат не считается
-успешным.
+Omitting `phase` preserves safe fixes, formatting and final checks in one call.
+`phase: "write"` applies only safe fixes and formatting; the host then captures new
+hashes. `phase: "validate"` checks current bytes without writing. An older engine
+that rejects the phase cannot establish success. Only explicit Python implementation
+and stub files are checked. Inapplicable files are reported without analysis.
+No tests, typing, secret scanning, manifest changes or dependency installation occur.
 
-Проверяются только явные `.py` и `.pyi`. Файлы вне применимой Python-политики получают статус
-`not_applicable`. Проверка не запускает pytest или mypy, не сканирует секреты и историю, не меняет
-манифест и не устанавливает зависимости.
+## Result
 
-## Результат
+The JSON result contains engine/root identity, status, reason, files, selections,
+inputs, process count, elapsed time and whether writes may have occurred. Explicit
+phases also return their phase. It binds input/final hashes, selected policy, Ruff,
+Python and configuration hashes. It exposes no source, tool diagnostic text or
+exception messages. Validation preserves file bytes and returns equal input/final hashes.
 
-Команда выводит один JSON-объект с `engine_version`, `root`, `status`, `reason`, `files`,
-`selections`, `inputs`, `process_count`, `elapsed_ms` и `writes_may_have_occurred`; для двухфазного
-режима также возвращается `phase`. Результат связывает начальные и итоговые хеши файлов, выбранные
-политику, Ruff и Python, а также хеши конфигурации. Текст исходников, диагностика инструмента и
-исключения не передаются. Для `validate` записи не меняются, а начальный и итоговый хеши совпадают.
-
-| Статус | Код выхода | Значение |
+| Status | Exit | Meaning |
 | --- | ---: | --- |
-| `passed` | 0 | Проверки завершены успешно; в режиме `write` завершены исправления и форматирование |
-| `not_applicable` | 0 | Нет применимых файлов |
-| `failed` | 1 | Остались замечания Ruff, синтаксиса или форматирования |
-| `unchecked` | 2 | Полноту проверки подтвердить нельзя; результат не означает успех |
+| passed | 0 | Checks completed, or the requested write phase completed |
+| not_applicable | 0 | No applicable files |
+| failed | 1 | Ruff, syntax or formatting findings remain |
+| unchecked | 2 | Verification could not complete |
 
-Хост принимает только полный ответ с согласованным кодом выхода, точным покрытием запроса и актуальными
-хешами файлов, настроек, среды и выбранного выпуска. При устаревании входов надо снять свежие хеши и
-повторить всю пачку. После записи нельзя использовать прежнее доказательство для новых байтов.
+Accept only a complete result with consistent exit/status, exact requested coverage
+and fresh file, configuration, environment and release identities. Recapture hashes
+and retry the complete batch after a stale input. Evidence from before a write
+cannot establish the result for new bytes.
 
-## Ограничения
+## Bounds and compatibility
 
-Запрос ограничен 64 KiB и 10 файлами; файл — 128 KiB, суммарный исходный код — 1 MiB,
-конфигурация — 256 KiB на файл и 1 MiB всего. Потоки инструмента ограничены 512 KiB каждый,
-число замечаний — 200, результат — 256 KiB. Обычный режим и `write` имеют предел 10 секунд,
-`validate` — 30 секунд. Превышение ограничений, неполный вывод или тайм-аут дают `unchecked`,
-без усечения результата до ложного успеха.
+Limits are 64 KiB/request, 10 files, 128 KiB/file, 1 MiB/source batch, 256 KiB/config
+file, 1 MiB/config batch, 512 KiB/tool stream, 200 findings and 256 KiB/result.
+Legacy and write modes have a ten-second limit; validation has thirty seconds.
+Exceeded limits, partial output and timeout are unchecked, without truncation into success.
 
-Повторное использование доказательств и требования передачи хоста описаны в
-[правилах переиспользования](edit-check-evidence.md#unchanged-content-reuse) и
-[проверках интерфейса](release.md#working-tree-interface-verification).
+The exact accepted policy set belongs to [edit_protocol.py](../quality_gate/edit_protocol.py).
+A supported pin also requires a verified cached release. Use
+[edit-setup](cli.md#edit-setup) for explicit native Ruff preparation.
+See [evidence reuse](edit-check-evidence.md#unchanged-content-reuse) and
+[interface acceptance](release.md#working-tree-interface-verification).

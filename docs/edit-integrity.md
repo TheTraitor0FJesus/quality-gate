@@ -1,7 +1,8 @@
 # Working-tree integrity interface (schema 1)
 
-Paths are relative to the Quality Gate repository root. This contract supports
-the `python-quality-hooks` host ticket 03. The host owns event attribution,
+See [concepts](concepts.md) for engine selection, candidate identity and verification evidence.
+
+Paths are relative to the Quality Gate repository root. The host owns event attribution,
 post-Ruff hashes, activation and model feedback. The provider owns exact policy
 selection, Gate marker semantics, typed waiver resolution and response freshness.
 The additive provider feature shipped in v3.2.0. Published v4.0.0 and v4.1.0
@@ -104,12 +105,8 @@ probe, full-tree scan, history scan or source-file write. The worker rechecks
 the manifest, selected immutable release and all raw file bytes before
 publishing.
 
-The published v4.0.0 engine supports exact policy releases through v4.0.0. The
-published v4.1.0 engine retains those releases and adds v4.1.0. The published
-v4.2.1 engine retains the supported releases through v4.1.0 and adds v4.2.0 and
-v4.2.1. The v4.3.0 candidate retains those supported releases and adds its own
-v4.3.0 pin after immutable publication. These engine versions do not change policy contents
-selected by an existing older pin or alter Ruff, secret, or security checks.
-They do not install Codex hooks or enable host settings. Actual event delivery,
-rollback, and aggregate latency remain host acceptance work after owner merge
-and immutable release publication.
+The current engine's exact accepted policy set is defined by
+[SUPPORTED_POLICIES](../quality_gate/edit_protocol.py). An accepted version still
+requires a verified immutable release in the cache. Older installed engines retain
+their own compatibility sets; a source change does not update them. See
+[engine selection](concepts.md#engine-and-policy-selection).
