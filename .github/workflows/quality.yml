@@ -154,6 +154,43 @@ jobs:
           if actual != expected:
               raise SystemExit('The checkout is not the requested base/head merge candidate.')
 
+      - name: Install parallel pytest tools for provider tests
+        if: github.repository == 'TheTraitor0FJesus/quality-gate'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          inventory = subprocess.run(
+              ["quality-gate", "--root", ".", "runtimes", "--json"],
+              capture_output=True,
+              check=True,
+              text=True,
+          )
+          components = json.loads(inventory.stdout)["components"]
+          if not components:
+              raise SystemExit("No declared Python component runtimes were found.")
+          for component in components:
+              executable = component.get("python_executable")
+              if not component.get("available") or not isinstance(executable, str):
+                  raise SystemExit("A declared Python component runtime is unavailable.")
+              subprocess.run(
+                  [
+                      executable,
+                      "-m",
+                      "pip",
+                      "--disable-pip-version-check",
+                      "install",
+                      ".[test-parallel]",
+                  ],
+                  cwd=Path.cwd(),
+                  check=True,
+              )
+          PY
+
       - name: Run independent full pytest
         shell: bash
         env:

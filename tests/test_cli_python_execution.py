@@ -167,8 +167,13 @@ def test_source_contract_pins_deptry_and_marks_tool_groups_as_development() -> N
 	contract = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
 
 	assert "deptry==0.25.1" in contract["project"]["optional-dependencies"]["tools"]
+	assert contract["project"]["optional-dependencies"]["test-parallel"] == [
+		"execnet==2.1.2",
+		"pytest-xdist==3.8.0",
+	]
 	assert set(contract["tool"]["deptry"]["optional_dependencies_dev_groups"]) == {
 		"test",
+		"test-parallel",
 		"tools",
 	}
 

@@ -118,6 +118,25 @@ historical release caches remain unchanged.
 
 ## Local agent verification
 
+For parallel testing of this repository, install the pinned `test-parallel` extra into the prepared
+component interpreter returned by `quality-gate --root . runtimes --json`:
+
+```text
+<python_executable> -m pip install ".[test-parallel]"
+```
+
+With pytest-xdist installed, a full selection of this repository's `tests` directory uses the worker
+limit in [pyproject.toml](../pyproject.toml), capped by the available CPU count. Module groups stay on
+one worker to reuse their fixtures.
+Focused file and node selections stay sequential. Nested pytest projects do not inherit this default.
+Explicit pytest `-n` settings take precedence, including `-n 0` for sequential diagnosis. Collection-only
+and debugger runs also stay sequential. Without pytest-xdist, pytest retains sequential execution.
+This extra adds parallel test tooling without upgrading the prepared pytest or policy tools. It does
+not change the published policy inventory or provision dependencies during verification. Each worker
+keeps its own mutable fixtures and temporary paths.
+The provider's full pytest CI job installs this extra into each prepared component runtime before
+running the suite; the shared workflow does this only for the Quality Gate repository.
+
 Resolve CODEX_HOME from the environment, falling back to `.codex` under the OS user
 profile. From the repository root, read the installed runner's help and contract:
 

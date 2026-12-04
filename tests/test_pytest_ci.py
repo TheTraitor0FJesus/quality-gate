@@ -22,6 +22,8 @@ MAX_SAFE_DETAIL_CHARS = 256
 
 def _candidate(tmp_path: Path, source: str) -> tuple[PreparedEnvironment, str]:
 	root = _disposable_repository(tmp_path, "python-tests")
+	# Nested pytest must not discover this repository's config or temporary siblings.
+	(root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
 	manifest = root / "quality-gate.toml"
 	manifest.write_text(
 		manifest.read_text().replace('["tests", "tests/extra"]', '["tests"]'),
@@ -51,6 +53,19 @@ def _candidate(tmp_path: Path, source: str) -> tuple[PreparedEnvironment, str]:
 		runtime_identities=(None,),
 		runtimes=(RuntimeInspection(Path(sys.prefix), Path(sys.executable), True),),
 	), _git(root, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_nested_project_collection_stays_inside_candidate(tmp_path: Path) -> None:
+	from quality_gate.pytest_ci import run_tests
+
+	prepared, sha = _candidate(
+		tmp_path,
+		"from pathlib import Path\n"
+		"def test_probe(pytestconfig):\n"
+		"    assert pytestconfig.rootpath == Path(__file__).resolve().parents[1]\n",
+	)
+	result = run_tests(prepared, tmp_path / "evidence", source_sha=sha)
+	assert result["status"] == "passed", result
 
 
 @pytest.mark.parametrize(

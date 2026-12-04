@@ -326,9 +326,20 @@ def invoke(
 	return result.returncode, json.loads(result.stdout)
 
 
-def managed(root: Path, cache: Path, *, version: str = "v2.4.2", setup: bool = True) -> Path:
+def managed(
+	root: Path,
+	cache: Path,
+	*,
+	version: str = "v2.4.2",
+	setup: bool = True,
+	dependency_input: bool = False,
+) -> Path:
 	(root / "src").mkdir(exist_ok=True)
-	(root / "requirements.txt").write_bytes(b"")
+	# Most edit tests need an isolated interpreter, not pip bootstrapping. Keep a
+	# declared input only for tests that exercise dependency identity invalidation.
+	if dependency_input:
+		(root / "requirements.txt").write_bytes(b"")
+	inputs = '["requirements.txt"]' if dependency_input else "[]"
 	(root / "quality-gate.toml").write_text(
 		f'''[quality]
 schema = 2
@@ -341,7 +352,7 @@ required_documents = ["quality-gate.toml"]
 name = "app"
 path = "src"
 python_version = "{sys.version_info.major}.{sys.version_info.minor}"
-dependency_inputs = ["requirements.txt"]
+dependency_inputs = {inputs}
 test_paths = []
 tests_applicable = false
 tests_reason = "Disposable lint-only fixture."

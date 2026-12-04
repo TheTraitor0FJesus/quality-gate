@@ -241,7 +241,7 @@ def test_stale_input_never_rewrites_any_file(tmp_path: Path, edit_cache: Path) -
 def test_managed_old_pin_rejects_unknown_ownership_without_baseline_fallback(
 	tmp_path: Path, edit_cache: Path
 ) -> None:
-	managed(tmp_path, edit_cache)
+	managed(tmp_path, edit_cache, dependency_input=True)
 	(tmp_path / "outside.py").write_bytes(b"other=  2\n")
 	exit_code, result = invoke(request(tmp_path, edit_cache, "src/example.py", "outside.py"))
 	assert (exit_code, result["reason"]) == (2, "configuration"), result
