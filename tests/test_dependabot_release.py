@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -116,3 +117,23 @@ def test_app_workflow_accepts_only_exact_provider_template(tmp_path: Path) -> No
 		encoding="utf-8",
 	)
 	assert _single_workflow_findings(_parse_workflow(path, relative), True)
+
+
+@pytest.mark.parametrize(
+	"filename",
+	["dependabot-auto-merge.yml", "dependabot-release-decision.yml"],
+)
+def test_dependabot_jobs_skip_non_bot_pull_requests(filename: str) -> None:
+	root = Path(__file__).resolve().parents[1]
+	relative = f".github/workflows/{filename}"
+	workflow = _parse_workflow(root / relative, relative)
+	job_conditions = re.findall(
+		r"^    if: >-\r?\n((?:      .*\r?\n)+)", workflow.source, re.MULTILINE
+	)
+
+	assert "pull_request_target" in workflow.events
+	assert workflow.jobs
+	assert len(job_conditions) == len(workflow.jobs)
+	for condition in job_conditions:
+		assert "github.event.pull_request.user.login == 'dependabot[bot]'" in condition
+		assert "github.event.pull_request.user.type == 'Bot'" in condition

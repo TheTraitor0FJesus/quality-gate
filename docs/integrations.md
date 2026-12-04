@@ -22,6 +22,22 @@ Before enabling squash auto-merge, the controller requires strict up-to-date
 enforces required checks and reviews. The controller checks out no PR code.
 Its current route uses the repository App, without a separate alerts token.
 
+Both workflows use `pull_request_target`. GitHub's [workflow execution policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
+blocks this event by default in public repositories, so an administrator must allow
+it. Scope the policy to only `.github/workflows/dependabot-auto-merge.yml` and
+`.github/workflows/dependabot-release-decision.yml`, and set the permitted event list
+to only `pull_request_target`. Do not target all workflows or add this event to a
+broader event allowlist. Repository, organization and enterprise policies layer, so
+any applicable higher-level event restriction must also permit this event for these
+workflow paths. If an applicable policy restricts actors too, allow `dependabot[bot]`
+for these workflows.
+
+Each workflow checks the PR author login and bot type in its job condition before
+any runner starts. The auto-merge workflow also requires a same-repository head and
+base. Other PRs can leave a skipped run in Actions history, without starting a job,
+failing a check or sending a failure notification. These automation jobs are not
+required status checks; `Quality Gate` remains the required check.
+
 ## Release rollout
 
 After verified publication, [provider rollout](../.github/workflows/release-rollout.yml)
