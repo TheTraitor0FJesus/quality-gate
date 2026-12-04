@@ -170,23 +170,25 @@ def _evaluate_actions_condition(expression: str, context: dict[str, str]) -> boo
 		expression = expression.replace(reference, name)
 	expression = expression.replace("&&", " and ").replace("||", " or ")
 	root = ast.parse(expression, mode="eval")
+	return bool(_evaluate_actions_node(root, context))
 
-	def visit(node: ast.AST) -> object:
-		if isinstance(node, ast.Expression):
-			return visit(node.body)
-		if isinstance(node, ast.BoolOp):
-			values = [visit(value) for value in node.values]
-			if isinstance(node.op, ast.And):
-				return all(values)
-			if isinstance(node.op, ast.Or):
-				return any(values)
-		if isinstance(node, ast.Compare) and len(node.ops) == 1:
-			if isinstance(node.ops[0], ast.Eq):
-				return visit(node.left) == visit(node.comparators[0])
-		if isinstance(node, ast.Name) and node.id in context:
-			return context[node.id]
-		if isinstance(node, ast.Constant):
-			return node.value
-		raise AssertionError(f"unsupported Actions expression node: {type(node).__name__}")
 
-	return bool(visit(root))
+def _evaluate_actions_node(node: ast.AST, context: dict[str, str]) -> object:
+	if isinstance(node, ast.Expression):
+		return _evaluate_actions_node(node.body, context)
+	if isinstance(node, ast.BoolOp):
+		values = [_evaluate_actions_node(value, context) for value in node.values]
+		if isinstance(node.op, ast.And):
+			return all(values)
+		if isinstance(node.op, ast.Or):
+			return any(values)
+	if isinstance(node, ast.Compare) and len(node.ops) == 1:
+		if isinstance(node.ops[0], ast.Eq):
+			return _evaluate_actions_node(node.left, context) == _evaluate_actions_node(
+				node.comparators[0], context
+			)
+	if isinstance(node, ast.Name) and node.id in context:
+		return context[node.id]
+	if isinstance(node, ast.Constant):
+		return node.value
+	raise AssertionError(f"unsupported Actions expression node: {type(node).__name__}")
