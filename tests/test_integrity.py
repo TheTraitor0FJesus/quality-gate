@@ -551,7 +551,8 @@ def test_documentation_links_resolve_fragments_and_reference_destinations(
 	assert [(finding.line, finding.message) for finding in result.findings] == [
 		(
 			4,
-			"internal Markdown link does not resolve (heading or explicit anchor does not exist): #missing",
+			"internal Markdown link does not resolve "
+			"(heading or explicit anchor does not exist): #missing",
 		)
 	]
 

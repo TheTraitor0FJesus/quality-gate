@@ -127,7 +127,8 @@ def _git(root: Path, *arguments: str) -> None:
 def _manifest(root: Path) -> Manifest:
 	(root / "quality-gate.toml").write_text(
 		'[quality]\nschema = 2\npolicy_release = "v5.1.0"\n'
-		'[repository]\nname = "docs"\ndomains = ["repository"]\nrequired_documents = ["README.md"]\n',
+		'[repository]\nname = "docs"\ndomains = ["repository"]\n'
+		'required_documents = ["README.md"]\n',
 		encoding="utf-8",
 	)
 	return load_manifest(root)
@@ -152,6 +153,19 @@ def test_link_check_uses_markdown_structure(tmp_path: Path, markdown: str, statu
 		assert any("missing.md" in item.message for item in result.findings)
 
 
+def test_link_requires_the_actual_relative_path(tmp_path: Path) -> None:
+	manifest = _manifest(tmp_path)
+	(tmp_path / "guide.md").write_text("# Guide\n", encoding="utf-8")
+	readme = tmp_path / "README.md"
+	readme.write_text("[Guide](guide)\n", encoding="utf-8")
+	result = documentation_link_result(tmp_path, manifest)
+	assert result.status.value == "failed"
+	assert result.findings[0].line == 1
+	assert "target does not exist" in result.findings[0].message
+	readme.write_text("[Guide](guide.md#guide)\n", encoding="utf-8")
+	assert documentation_link_result(tmp_path, manifest).status.value == "passed"
+
+
 @pytest.mark.parametrize(
 	"heading,wrong",
 	[
@@ -172,7 +186,8 @@ def test_heading_fragments_use_rendered_inline_text(
 	path.write_text(text + f"[Wrong](#{wrong})\n", encoding="utf-8")
 	result = documentation_link_result(tmp_path, manifest)
 	assert result.status.value == "failed"
-	assert result.findings[0].line == 7
+	expected_line = 7
+	assert result.findings[0].line == expected_line
 	assert f"#{wrong}" in result.findings[0].message
 
 
@@ -278,15 +293,21 @@ def test_reference_compares_manual_entries_to_source_ast(
 		'"public":not n.name.startswith("_"), "anchor":n.name, '
 		'"signature":ast.unparse(n.args)+" -> "+ast.unparse(n.returns) if n.returns else None} '
 		"for n in tree.body if isinstance(n,ast.FunctionDef)]\n"
-		'documented=[n for token in MarkdownIt("commonmark").parse(pathlib.Path("reference.md").read_text()) if token.type=="fence" for n in ast.parse(token.content).body if isinstance(n,ast.FunctionDef)]\n'
-		'for item in items: item["documented_signatures"]=[ast.unparse(n.args)+" -> "+ast.unparse(n.returns) for n in documented if n.name==item["name"]]\n'
+		'documented=[n for token in MarkdownIt("commonmark").parse('
+		'pathlib.Path("reference.md").read_text()) if token.type=="fence" '
+		"for n in ast.parse(token.content).body if isinstance(n,ast.FunctionDef)]\n"
+		'for item in items: item["documented_signatures"]=[ast.unparse(n.args)+" -> "'
+		'+ast.unparse(n.returns) for n in documented if n.name==item["name"]]\n'
 		'print(json.dumps({"interfaces":items}))\n',
 		encoding="utf-8",
 	)
-	entry = '<!-- quality-gate:reference {"id":"api::Thing","anchor":"Thing","signature":"value: str -> str"} -->\n'
+	entry = (
+		'<!-- quality-gate:reference {"id":"api::Thing","anchor":"Thing",'
+		'"signature":"value: str -> str"} -->\n'
+	)
 	reference = (
-		entry
-		+ '<a id="Thing"></a>\n## Thing\n\n[Purpose](learn.md#purpose)\n\n```python\ndef Thing(value: str) -> str: ...\n```\n'
+		entry + '<a id="Thing"></a>\n## Thing\n\n[Purpose](learn.md#purpose)\n\n'
+		"```python\ndef Thing(value: str) -> str: ...\n```\n"
 	)
 	(tmp_path / "reference.md").write_text(reference, encoding="utf-8")
 	(tmp_path / "learn.md").write_text(
@@ -403,7 +424,8 @@ def test_non_export_surface_discovers_cli_options_from_parser_registrations(tmp_
 		"parser=argparse.ArgumentParser(add_help=False)\n"
 		'parser.add_argument("--verbose",action="store_true")\n'
 		'print(json.dumps({"interfaces":[{"id":"tool::"+flag,"name":flag,"public":True,'
-		'"kind":"cli-option","anchor":"verbose","documented_signatures":[]} for action in parser._actions '
+		'"kind":"cli-option","anchor":"verbose","documented_signatures":[]} '
+		"for action in parser._actions "
 		"for flag in action.option_strings]}))\n",
 		encoding="utf-8",
 	)

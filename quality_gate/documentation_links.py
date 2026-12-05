@@ -6,6 +6,7 @@ import html
 import re
 from collections import Counter
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -13,7 +14,6 @@ from .contract_models import DocumentationContract
 from .contracts import Finding
 from .documentation_markdown import inline_text, markdown_tokens
 
-_HTML_ANCHOR = re.compile(r"<[^>]+\b(?:id|name)\s*=\s*['\"]([^'\"]+)['\"][^>]*>", re.I)
 _HTML_HREF = re.compile(r"<a\b[^>]*\bhref\s*=\s*(['\"])(.*?)\1[^>]*>", re.I)
 
 
@@ -84,31 +84,40 @@ def _broken(path: str, line: int, target: str, reason: str) -> Finding:
 
 
 def _resolve_target(candidate: Path) -> Path | None:
-	if candidate.is_file():
+	if candidate.exists():
 		return candidate
-	if candidate.is_dir():
-		for name in ("README.md", "index.md", "readme.md", "index.markdown"):
-			index = candidate / name
-			if index.is_file() and not index.is_symlink():
-				return index.resolve()
-		return candidate
-	if not candidate.suffix:
-		for suffix in (".md", ".markdown"):
-			with_suffix = candidate.with_suffix(suffix)
-			if with_suffix.is_file() and not with_suffix.is_symlink():
-				return with_suffix.resolve()
 	return None
 
 
 def _html_anchors(text: str) -> set[str]:
-	result: set[str] = set()
+	return {anchor for _line, anchor in _html_anchor_locations(text)}
+
+
+class _AnchorParser(HTMLParser):
+	def __init__(self) -> None:
+		super().__init__(convert_charrefs=True)
+		self.anchors: list[tuple[int, str]] = []
+
+	def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+		anchors = {
+			value
+			for name, value in attrs
+			if value and (name == "id" or (tag == "a" and name == "name"))
+		}
+		self.anchors.extend((self.getpos()[0] - 1, value) for value in sorted(anchors))
+
+
+def _html_anchor_locations(text: str) -> list[tuple[int, str]]:
+	result: list[tuple[int, str]] = []
 	for block in markdown_tokens(text):
+		line = block.map[0] + 1 if block.map else 1
 		for token in [block, *(block.children or [])]:
 			if token.type in {"html_block", "html_inline"}:
-				content = re.sub(r"<!--.*?-->", "", token.content, flags=re.S)
-				result.update(
-					html.unescape(match.group(1)) for match in _HTML_ANCHOR.finditer(content)
-				)
+				parser = _AnchorParser()
+				parser.feed(token.content)
+				offset = token.meta.get("source_offset", 0)
+				number = line + block.content[:offset].count("\n")
+				result.extend((number + offset, anchor) for offset, anchor in parser.anchors)
 	return result
 
 

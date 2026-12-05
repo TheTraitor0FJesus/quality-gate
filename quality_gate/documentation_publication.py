@@ -28,7 +28,7 @@ def documentation_publication_result(
 ) -> _runner.CheckResult:
 	check_id = "repository.documentation.publication"
 	if contract is None or contract.publication is None:
-		return not_applicable(check_id, "no published documentation URL inventory is declared")
+		return _undeclared_publication_result(repository_root, timeout_seconds)
 	publication = contract.publication
 	if publication.tag_prefix != "v":
 		return unchecked(
@@ -70,7 +70,64 @@ def documentation_publication_result(
 	return _published_baseline_result(repository_root, current, timeout_seconds)
 
 
-def _latest_release_tag(root: Path, timeout: int) -> tuple[str | None, tuple[_runner.Finding, ...]]:
+def _undeclared_publication_result(root: Path, timeout: int) -> _runner.CheckResult:
+	check_id = "repository.documentation.publication"
+	absent = not_applicable(check_id, "no published documentation URL inventory is declared")
+	if not (root / ".git").exists():
+		return absent
+	tag, issue = _latest_release_tag(root, timeout, required=False)
+	if issue:
+		return unchecked(check_id, "published documentation applicability is unavailable", issue)
+	if tag is None:
+		return absent
+	blob, issue = _git_blob(root, tag, "quality-gate.toml", timeout, missing_ok=True)
+	if issue:
+		return unchecked(check_id, "trusted published manifest is unreadable", issue)
+	if blob is None:
+		return absent
+	try:
+		published = tomllib.loads(blob.decode("utf-8"))
+		documentation = published.get("documentation", {})
+		if not isinstance(documentation, dict):
+			raise ValueError("invalid published documentation contract")
+	except (UnicodeError, ValueError):
+		return unchecked(
+			check_id,
+			"trusted published manifest is invalid",
+			(finding("quality-gate.toml", "restore the trusted published manifest"),),
+		)
+	if "publication" not in documentation:
+		return absent
+	return failed_or_passed(
+		check_id,
+		"published documentation retains its publication contract",
+		[
+			finding(
+				"quality-gate.toml", "published documentation publication declaration was removed"
+			)
+		],
+	)
+
+
+def _latest_release_tag(
+	root: Path, timeout: int, *, required: bool = True
+) -> tuple[str | None, tuple[_runner.Finding, ...]]:
+	tags, issue = _release_tag_names(root, timeout, merged=False)
+	if issue:
+		return None, issue
+	if tags:
+		tags, issue = _release_tag_names(root, timeout, merged=True)
+		if issue:
+			return None, issue
+	if not tags:
+		issue = (finding("documentation", "no reachable published release tag is available"),)
+		return None, issue if required else ()
+	return max(tags, key=lambda tag: tuple(int(part) for part in tag[1:].split("."))), ()
+
+
+def _release_tag_names(
+	root: Path, timeout: int, *, merged: bool
+) -> tuple[list[str], tuple[_runner.Finding, ...]]:
 	with _runner.temporary_directory(root) as directory:
 		try:
 			result = _runner.run_probe(
@@ -79,8 +136,7 @@ def _latest_release_tag(root: Path, timeout: int) -> tuple[str | None, tuple[_ru
 					"-C",
 					str(root),
 					"tag",
-					"--merged",
-					"HEAD",
+					*(["--merged", "HEAD"] if merged else []),
 					"--list",
 					"v*",
 				],
@@ -89,9 +145,9 @@ def _latest_release_tag(root: Path, timeout: int) -> tuple[str | None, tuple[_ru
 				timeout=timeout,
 			)
 		except (OSError, subprocess.TimeoutExpired):
-			return None, (finding("documentation", "release tags could not be read offline"),)
+			return [], (finding("documentation", "release tags could not be read offline"),)
 	if result.returncode:
-		return None, (finding("documentation", "release tags could not be read offline"),)
+		return [], (finding("documentation", "release tags could not be read offline"),)
 	try:
 		tags = [
 			line
@@ -99,10 +155,8 @@ def _latest_release_tag(root: Path, timeout: int) -> tuple[str | None, tuple[_ru
 			if len(line) <= MAX_RELEASE_TAG_LENGTH and _RELEASE_TAG.fullmatch(line)
 		]
 	except UnicodeError:
-		return None, (finding("documentation", "release tag list is not UTF-8"),)
-	if not tags:
-		return None, (finding("documentation", "no reachable published release tag is available"),)
-	return max(tags, key=lambda tag: tuple(int(part) for part in tag[1:].split("."))), ()
+		return [], (finding("documentation", "release tag list is not UTF-8"),)
+	return tags, ()
 
 
 def _git_inventory(
@@ -118,7 +172,7 @@ def _git_inventory(
 
 
 def _git_blob(
-	root: Path, tag: str, inventory: str, timeout: int
+	root: Path, tag: str, inventory: str, timeout: int, *, missing_ok: bool = False
 ) -> tuple[bytes | None, tuple[_runner.Finding, ...]]:
 	with _runner.temporary_directory(root) as directory:
 		try:
@@ -128,6 +182,15 @@ def _git_blob(
 				environment=_runner._safe_environment(directory),
 				timeout=timeout,
 			)
+			if result.returncode and missing_ok:
+				listing = _runner.run_probe(
+					["git", "-C", str(root), "ls-tree", "-z", "--name-only", tag, "--", inventory],
+					cwd=root,
+					environment=_runner._safe_environment(directory),
+					timeout=timeout,
+				)
+				if listing.returncode == 0 and not listing.stdout:
+					return None, ()
 		except (OSError, subprocess.TimeoutExpired):
 			return None, (finding(inventory, "trusted release inventory could not be read"),)
 	if result.returncode:

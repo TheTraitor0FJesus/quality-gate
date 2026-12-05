@@ -10,7 +10,6 @@ from typing import Any
 from . import runner as _runner
 from .contract_models import DocumentationContract, DocumentationSurface
 from .documentation_common import (
-	anchors_for,
 	failed_or_passed,
 	finding,
 	json_command,
@@ -20,7 +19,12 @@ from .documentation_common import (
 	select_files,
 	unchecked,
 )
-from .documentation_links import RenderedHeadings, _heading_anchors, renderer_heading_inventory
+from .documentation_links import (
+	RenderedHeadings,
+	_heading_anchors,
+	_html_anchor_locations,
+	renderer_heading_inventory,
+)
 from .documentation_markdown import markdown_tokens
 
 MAX_DOCUMENTATION_ENTRIES = 4096
@@ -187,19 +191,10 @@ def _entry_links_to_concept(
 		return False
 	from .documentation_common import links
 
-	headings = [
-		(token.map[0] + 1, int(token.tag[1:]))
-		for token in markdown_tokens(text)
-		if token.type == "heading_open" and token.map
-	]
-	current = next(((line, level) for line, level in headings if line > int(entry["line"])), None)
-	if current is None:
+	section = entry.get("section")
+	if section is None:
 		return False
-	start, level = current
-	end = next(
-		(line - 1 for line, depth in headings if line > start and depth <= level),
-		len(text.splitlines()),
-	)
+	start, end = section
 	return any(
 		resolve_document_target(root, reference_path, href) in concepts
 		for number, href in links(text)
@@ -293,14 +288,72 @@ def _index_reference_entries(
 		if anchor_key in seen_anchors:
 			findings.append(finding(path, f"Reference repeats anchor: {anchor}"))
 		seen_anchors.add(anchor_key)
-		available = (
-			rendered.anchors[path]
-			if rendered and path in rendered.anchors
-			else anchors_for(root / path)
-		)
-		if anchor not in available:
-			findings.append(finding(path, f"Reference entry anchor does not exist: {anchor}"))
+		findings.extend(_bind_reference_entry(root, path, entry, rendered))
 	return entry_by_id
+
+
+def _bind_reference_entry(
+	root: Path, path: str, entry: dict[str, Any], rendered: RenderedHeadings | None
+) -> list[_runner.Finding]:
+	try:
+		text = (root / path).read_text(encoding="utf-8")
+	except (OSError, UnicodeError):
+		return [finding(path, "Reference file cannot be read as UTF-8")]
+	headings = [
+		(token.map[0] + 1, int(token.tag[1:]))
+		for token in markdown_tokens(text)
+		if token.type == "heading_open" and token.map
+	]
+	current = next(((line, level) for line, level in headings if line > entry["line"]), None)
+	if current is None:
+		return [finding(path, "Reference metadata needs an entry heading", entry["line"])]
+	start, level = current
+	end = next(
+		(line - 1 for line, depth in headings if line > start and depth <= level),
+		len(text.splitlines()),
+	)
+	end = min(
+		end,
+		next(
+			(
+				number - 1
+				for number, line in lines_outside_fences(text)
+				if number > start and _REFERENCE_ENTRY.match(line)
+			),
+			end + 1,
+		),
+	)
+	entry["section"] = (start, end)
+	if rendered and path in rendered.anchors:
+		if entry["anchor"] not in rendered.anchors[path]:
+			return [finding(path, f"Reference entry anchor does not exist: {entry['anchor']}")]
+		if path not in rendered.headings:
+			return [finding(path, "renderer must bind Reference heading lines to anchor IDs")]
+		heading_ids = rendered.headings[path]
+	else:
+		heading_ids = _heading_anchors(text)
+	locations = [*_html_anchor_locations(text), *heading_ids.items()]
+	matching = [line for line, anchor in locations if anchor == entry["anchor"]]
+	if len(matching) != 1:
+		return [finding(path, f"Reference entry anchor must exist exactly once: {entry['anchor']}")]
+	anchor_line = matching[0]
+	if not entry["line"] < anchor_line <= end or (
+		anchor_line >= start and _anchor_precedes_other_heading(text, anchor_line, headings)
+	):
+		return [finding(path, f"Reference anchor belongs to another section: {entry['anchor']}")]
+	return []
+
+
+def _anchor_precedes_other_heading(
+	text: str, anchor_line: int, headings: list[tuple[int, int]]
+) -> bool:
+	if any(line == anchor_line for line, _level in headings):
+		return False
+	next_heading = next((line for line, _level in headings if line > anchor_line), None)
+	if next_heading is None:
+		return False
+	between = text.splitlines()[anchor_line : next_heading - 1]
+	return all(not line.strip() for line in between)
 
 
 def _compare_reference_declarations(

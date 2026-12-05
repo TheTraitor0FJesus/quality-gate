@@ -10,7 +10,9 @@ surviving parent. Review those properties when adopting or changing documentatio
 `repository.documentation.links` checks internal Markdown files and fragments, including source
 paths, reference links, explicit anchors and duplicate heading slugs. CommonMark parsing covers
 multiline links and links inside containers. It ignores code and HTML
-comments. External URLs are outside this offline check. GitHub heading IDs are the default;
+comments. Relative targets must exist at their actual candidate paths. The default does not
+append Markdown extensions or replace directories with index pages. External URLs are outside this
+offline check. GitHub heading IDs are the default;
 declare a renderer integration when the site uses different IDs. Existing required-document and
 component-path checks continue to apply independently.
 
@@ -25,7 +27,11 @@ The owner must account for all applicable public interfaces during adoption revi
 For a declared surface, missing discovery, incomplete input selections, unknown example languages
 or unavailable static tools block immediately. There is no warning period. Declared surfaces require
 example verification configuration even if the scope has no programming fences. Publication checking
-applies only when `documentation.publication` is declared; internal Markdown needs no redirect system.
+applies when `documentation.publication` is declared in the candidate or its trusted published
+release. Removing the declaration cannot disable existing URL compatibility. Internal Markdown
+without a published contract needs no redirect system. When the candidate has no publication
+declaration, a release predating `quality-gate.toml` is also not applicable. Git read failures
+remain nonpassing.
 
 ```toml
 [[documentation.surfaces]]
@@ -100,7 +106,10 @@ canonical signature format. Equality is exact; a compatible call site is insuffi
 [Purpose](concepts.md#engine-and-policy-selection)
 ```
 
-Missing, stale or duplicate entries and duplicate anchors fail. Every Reference entry must link,
+The metadata, entry heading and unique anchor must identify the same section. An explicit anchor
+may precede its heading after the metadata, or appear within that section. An anchor attached to
+another section, or repeated anywhere in the file, fails. Missing, stale or duplicate entries fail.
+Every Reference entry must link,
 within its heading section, to a marked Learn concept heading. Mark a concept immediately before
 its heading with `<!-- quality-gate:concept {"id":"usage"} -->`. Concept IDs must be unique within
 the surface. Use stable, unambiguous headings or explicit `{#id}` anchors.
@@ -153,11 +162,11 @@ command = ["{python:sdk}", "tools/heading_ids.py"]
 The command returns `{"schema":1,"anchors":{"docs/guide.md":["renderer-heading"]}}`.
 It must cover exactly its selected files and include heading IDs and explicit anchors as rendered.
 Selections cannot overlap. Missing, invalid or duplicate IDs make the link check `unchecked`.
-The Reference check uses these same IDs. For rendered Learn files, also return a `headings` map
+The Reference check uses these same IDs. For rendered Learn and Reference files, also return a `headings` map
 from every actual heading's one-based source line to its rendered ID, for example
 `{"headings":{"docs/guide.md":{"3":"renderer-heading"}}}` alongside `schema` and `anchors`.
-Each mapped ID must appear in that file's anchors. Missing or inconsistent Learn heading bindings
-make concept verification `unchecked`. Unselected files retain default Markdown semantics.
+Each mapped ID must appear in that file's anchors. Missing or inconsistent bindings block concept
+or Reference entry verification. Unselected files retain default Markdown semantics.
 
 ## Preserve published URLs offline
 

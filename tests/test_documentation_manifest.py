@@ -61,7 +61,7 @@ def test_renderer_only_site_needs_no_artificial_public_reference_surface() -> No
 
 
 def test_documentation_contract_requires_policy_v520() -> None:
-	with pytest.raises(ValidationError, match="requires policy v5.2.0 or newer"):
+	with pytest.raises(ValidationError, match=r"requires policy v5\.2\.0 or newer"):
 		parse_manifest(_manifest("v5.1.0"))
 
 

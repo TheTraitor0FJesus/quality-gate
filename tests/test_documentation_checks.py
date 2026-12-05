@@ -105,7 +105,10 @@ def _interface(*, signature: str | None = "(value: str) -> Thing") -> dict[str, 
 	return value
 
 
-def test_reference_inventory_compares_public_ids_and_signatures(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dual_anchor", [False, True])
+def test_reference_inventory_compares_public_ids_and_signatures(
+	tmp_path: Path, dual_anchor: bool
+) -> None:
 	contract = _surface(
 		tmp_path,
 		[
@@ -113,6 +116,14 @@ def test_reference_inventory_compares_public_ids_and_signatures(tmp_path: Path) 
 			{"id": "pkg::_hidden", "name": "_hidden", "kind": "named-export", "public": False},
 		],
 	)
+	if dual_anchor:
+		reference = tmp_path / "docs" / "reference.md"
+		reference.write_text(
+			reference.read_text(encoding="utf-8").replace(
+				'<a id="thing">', '<a id="thing" name="thing">'
+			),
+			encoding="utf-8",
+		)
 
 	result = documentation_reference_result(tmp_path, contract)
 
@@ -122,6 +133,82 @@ def test_reference_inventory_compares_public_ids_and_signatures(tmp_path: Path) 
 	failed = documentation_reference_result(tmp_path, bad_contract)
 	assert failed.status.value == "failed"
 	assert any("signature differs" in item.message for item in failed.findings)
+
+
+@pytest.mark.parametrize(
+	"mutation",
+	[
+		"moved",
+		"moved-before-heading",
+		"duplicate",
+		"duplicate-heading",
+		"duplicate-attributes",
+		"renderer",
+	],
+)
+def test_reference_anchor_identifies_its_own_section(tmp_path: Path, mutation: str) -> None:
+	contract = _surface(tmp_path, [_interface()])
+	reference = tmp_path / "docs" / "reference.md"
+	text = reference.read_text(encoding="utf-8")
+	if mutation == "moved":
+		text = text.replace('<a id="thing"></a>\n', "")
+		text += '\n## Other\n<a id="thing"></a>\n'
+	elif mutation == "moved-before-heading":
+		text = text.replace('<a id="thing"></a>\n', "")
+		text += '\n<a id="thing"></a>\n## Other\n'
+	elif mutation == "duplicate":
+		text += '\n## Other\n<a id="thing"></a>\n'
+	elif mutation == "duplicate-heading":
+		text = text.replace("## Thing", "## Thing {#thing}")
+	elif mutation == "duplicate-attributes":
+		text = '## Other\n<a id="thing" name="legacy"></a>\n\n' + text
+	else:
+		text = text.replace('<a id="thing"></a>\n', "")
+		text += "\n## Other\n"
+		output = {
+			"schema": 1,
+			"anchors": {"docs/reference.md": ["entry", "thing"]},
+			"headings": {"docs/reference.md": {"2": "entry", "6": "thing"}},
+		}
+		contract = replace(
+			contract,
+			link_renderers=(
+				DocumentationAnchorRenderer(
+					"site",
+					("docs/reference.md",),
+					(sys.executable, "-c", f"print({json.dumps(output)!r})"),
+				),
+			),
+		)
+	reference.write_text(text, encoding="utf-8")
+	result = documentation_reference_result(tmp_path, contract)
+	assert result.status.value == "failed"
+	assert any("anchor" in item.message for item in result.findings)
+
+
+def test_reference_accepts_a_renderer_heading_bound_to_its_entry(tmp_path: Path) -> None:
+	contract = _surface(tmp_path, [_interface()])
+	reference = tmp_path / "docs" / "reference.md"
+	reference.write_text(
+		reference.read_text(encoding="utf-8").replace('<a id="thing"></a>\n', ""),
+		encoding="utf-8",
+	)
+	output = {
+		"schema": 1,
+		"anchors": {"docs/reference.md": ["thing"]},
+		"headings": {"docs/reference.md": {"2": "thing"}},
+	}
+	contract = replace(
+		contract,
+		link_renderers=(
+			DocumentationAnchorRenderer(
+				"site",
+				("docs/reference.md",),
+				(sys.executable, "-c", f"print({json.dumps(output)!r})"),
+			),
+		),
+	)
+	assert documentation_reference_result(tmp_path, contract).status.value == "passed"
 
 
 def test_reference_concept_link_uses_definitions_outside_its_section(tmp_path: Path) -> None:
@@ -243,7 +330,10 @@ def test_reference_check_rejects_unlinked_repeated_mentions_and_wrong_targets(
 	result = documentation_reference_result(tmp_path, contract)
 
 	assert result.status.value == "failed"
-	assert len([item for item in result.findings if "mention must link" in item.message]) == 2
+	expected_mentions = 2
+	assert len([item for item in result.findings if "mention must link" in item.message]) == (
+		expected_mentions
+	)
 
 
 def test_reference_does_not_require_a_signature_when_none_is_documented(tmp_path: Path) -> None:
@@ -283,7 +373,8 @@ def test_documentation_examples_check_full_code_and_included_region(tmp_path: Pa
 	checker = (
 		sys.executable,
 		"-c",
-		"import pathlib,sys; raise SystemExit(0 if pathlib.Path(sys.argv[1]).read_text() == 'print(1)\\n' else 1)",
+		"import pathlib,sys; "
+		"raise SystemExit(0 if pathlib.Path(sys.argv[1]).read_text() == 'print(1)\\n' else 1)",
 		"{file}",
 	)
 	contract = DocumentationContract(

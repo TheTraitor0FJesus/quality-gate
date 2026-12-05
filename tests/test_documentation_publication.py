@@ -73,6 +73,10 @@ def test_candidate_cannot_select_an_older_or_unrelated_baseline(
 		("removed-alias", "failed", "existing compatibility anchor alias"),
 		("missing-tag", "unchecked", "no reachable published release tag"),
 		("candidate-baseline", "failed", "without a redirect"),
+		("removed-publication", "failed", "publication declaration was removed"),
+		("removed-documentation", "failed", "publication declaration was removed"),
+		("unpublished", "not_applicable", None),
+		("pre-gate", "not_applicable", None),
 	],
 )
 def test_published_routes_preserve_previous_release_navigation(
@@ -98,36 +102,43 @@ def test_published_routes_preserve_previous_release_navigation(
 		"redirects": {"/ancient": "/old"},
 		"aliases": {"/old#ancient-heading": "/old#old-heading"},
 	}
-	(tmp_path / "quality-gate.toml").write_text(
-		'[documentation.publication]\ninventory = "urls.json"\n', encoding="utf-8"
-	)
+	manifest = {
+		"pre-gate": None,
+		"unpublished": '[repository]\nname = "internal"\n',
+	}.get(mutation, '[documentation.publication]\ninventory = "urls.json"\n')
+	if manifest is not None:
+		(tmp_path / "quality-gate.toml").write_text(manifest, encoding="utf-8")
 	(tmp_path / "urls.json").write_text(json.dumps(previous), encoding="utf-8")
 	git("add", ".")
 	git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "published")
 	if mutation != "missing-tag":
 		git("tag", "v1.0.0")
+	redirects = {"/old": "/parent", "/ancient": "/old"}
+	aliases = {
+		"/old#old-heading": "/parent#new-heading",
+		"/old#ancient-heading": "/old#old-heading",
+	}
 	current = {
 		"schema": 1,
 		"version": "2.0.0",
 		"pages": [{"url": "/parent", "anchors": ["new-heading"]}],
-		"redirects": {"/old": "/parent", "/ancient": "/old"},
-		"aliases": {
-			"/old#old-heading": "/parent#new-heading",
-			"/old#ancient-heading": "/old#old-heading",
-		},
+		"redirects": redirects,
+		"aliases": aliases,
 	}
-	if mutation in {"no-redirect", "candidate-baseline"}:
-		del current["redirects"]["/old"]
-	elif mutation == "no-alias":
-		del current["aliases"]["/old#old-heading"]
+	removals = {
+		"no-redirect": (redirects, "/old"),
+		"candidate-baseline": (redirects, "/old"),
+		"no-alias": (aliases, "/old#old-heading"),
+		"removed-redirect": (redirects, "/ancient"),
+		"removed-alias": (aliases, "/old#ancient-heading"),
+	}
+	if mutation in removals:
+		routes, key = removals[mutation]
+		del routes[key]
 	elif mutation == "bad-destination":
-		current["aliases"]["/old#old-heading"] = "/missing#heading"
+		aliases["/old#old-heading"] = "/missing#heading"
 	elif mutation == "loop":
-		current["redirects"]["/old"] = "/ancient"
-	elif mutation == "removed-redirect":
-		del current["redirects"]["/ancient"]
-	elif mutation == "removed-alias":
-		del current["aliases"]["/old#ancient-heading"]
+		redirects["/old"] = "/ancient"
 	(tmp_path / "urls.json").write_text(json.dumps(current), encoding="utf-8")
 	if mutation == "candidate-baseline":
 		git("add", "urls.json")
@@ -141,7 +152,7 @@ def test_published_routes_preserve_previous_release_navigation(
 			"replace inventory",
 		)
 	generated = previous if mutation == "stale" else current
-	contract = DocumentationContract(
+	contract: DocumentationContract | None = DocumentationContract(
 		(),
 		publication=DocumentationPublication(
 			"urls.json",
@@ -149,6 +160,12 @@ def test_published_routes_preserve_previous_release_navigation(
 			"v",
 		),
 	)
+	contract = {
+		"removed-publication": DocumentationContract(()),
+		"removed-documentation": None,
+		"unpublished": None,
+		"pre-gate": None,
+	}.get(mutation, contract)
 	result = documentation_publication_result(tmp_path, tmp_path, contract, 10)
 	assert result.status.value == status
 	if message:

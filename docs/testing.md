@@ -14,6 +14,10 @@ prepared component runtimes. `setup` supplies pytest and, with the v5.1.0 invent
 | Product verification before publication | Installed candidate audit | Exact source and candidate policy on Windows and Linux |
 
 The shared workflow has two independent execution jobs, each with its own environment preparation.
+For the Quality Gate provider, quality CI uses the candidate engine through
+`scripts/release_adapter.py bootstrap-check` with the manifest's published policy. Local commit
+hooks use the installed engine. When engine behavior changes, a passing installed-engine hook
+does not establish that the candidate bootstrap checks pass, even with the same policy release.
 The lightweight `Quality Gate` aggregate retains the existing required-check name and requires both
 results for default-target PRs. Strict up-to-date protection prevents reuse after a base change.
 The workflow also checks merge parents and rechecks current PR identity before reporting success.
