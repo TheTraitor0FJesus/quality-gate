@@ -26,5 +26,7 @@ Before acting, read the matching guidance:
   consumer-local overrides or duplicate quality jobs.
 - Update the architecture map when code changes invalidate its navigation.
 - Record escaped defects using the [lesson format](docs/lessons.md).
+- Wait for full test runs to finish without progress polling or intermediate log inspection,
+  unless explicitly requested. Inspect retained artifacts after failure.
 - Fix unhandled thread exceptions, unraisable exceptions and unawaited coroutines at their source;
   never hide them with warning filters or deleted, skipped, xfailed or weakened tests.

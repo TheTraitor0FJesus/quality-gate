@@ -1,0 +1,46 @@
+"""Entry points for manifest-controlled documentation checks."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import runner as _runner
+from .contract_models import Manifest
+from .documentation_examples import documentation_examples_result
+from .documentation_publication import documentation_publication_result
+from .documentation_reference import documentation_reference_result
+
+
+def documentation_contract_results(
+	root: Path,
+	repository_root: Path,
+	manifest: Manifest,
+) -> tuple[_runner.CheckResult, ...]:
+	contract = manifest.documentation
+	return (
+		_runner.observe_check(
+			"repository.documentation.reference",
+			"authoritative public interfaces and manual Reference entries",
+			lambda: documentation_reference_result(root, contract),
+			process_required=bool(contract and contract.surfaces),
+		),
+		_runner.observe_check(
+			"repository.documentation.examples",
+			"statically verified documentation code blocks",
+			lambda: documentation_examples_result(
+				root, contract, manifest.repository.command_timeout_seconds
+			),
+			process_required=bool(contract and contract.examples),
+		),
+		_runner.observe_check(
+			"repository.documentation.publication",
+			"published documentation URL and anchor compatibility",
+			lambda: documentation_publication_result(
+				root,
+				repository_root,
+				contract,
+				manifest.repository.command_timeout_seconds,
+			),
+			process_required=bool(contract and contract.publication),
+		),
+	)

@@ -44,6 +44,10 @@ def _planned_check_scopes(
 	scope_resolver = _runner._OperationResults(root)
 	scope_resolver.manifest = manifest
 	checks: list[tuple[str, str]] = [
+		*(
+			(f"repository.documentation.{suffix}", "staged repository documentation")
+			for suffix in ("links", "components", "reference", "examples", "publication")
+		),
 		("secrets.candidate", "staged candidate tree"),
 		(
 			("secrets.audit", "all reachable Git history")

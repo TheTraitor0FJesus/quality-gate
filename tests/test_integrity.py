@@ -536,6 +536,52 @@ def test_documentation_checks_links_and_manifest_component_paths(tmp_path: Path)
 	assert components.status.value == "passed"
 
 
+def test_documentation_links_resolve_fragments_and_reference_destinations(
+	tmp_path: Path,
+) -> None:
+	(root := tmp_path / "docs").mkdir()
+	(root / "README.md").write_text(
+		"# Present\n\n[valid](#present)\n[broken](#missing)\n",
+		encoding="utf-8",
+	)
+
+	result = documentation_link_result(root, _manifest(root))
+
+	assert result.status.value == "failed"
+	assert [(finding.line, finding.message) for finding in result.findings] == [
+		(
+			4,
+			"internal Markdown link does not resolve (heading or explicit anchor does not exist): #missing",
+		)
+	]
+
+
+def test_documentation_links_support_markdown_forms_without_scanning_code(
+	tmp_path: Path,
+) -> None:
+	root = tmp_path / "candidate"
+	(root / "docs" / "folder name").mkdir(parents=True)
+	(root / "src").mkdir()
+	(root / "docs" / "index.md").write_text(
+		"# Hello World\n\n## Duplicate\n\n## Duplicate\n"
+		'<span id="explicit"></span>\n\n'
+		"[heading](#hello-world) [duplicate](#duplicate-1) [anchor](#explicit)\n"
+		"[guide][guide] [source](../src/example.py) [encoded](folder%20name/page.md)\n"
+		"[outside](https://example.com/path) ![image](image.png)\n"
+		"\n[guide]: guide.md#topic\n"
+		"`[inline](missing.md)`\n\n```md\n[block](missing.md)\n```\n",
+		encoding="utf-8",
+	)
+	(root / "docs" / "guide.md").write_text("# Topic\n", encoding="utf-8")
+	(root / "docs" / "folder name" / "page.md").write_text("# Page\n", encoding="utf-8")
+	(root / "docs" / "image.png").write_bytes(b"png")
+	(root / "src" / "example.py").write_text("value = 1\n", encoding="utf-8")
+
+	result = documentation_link_result(root, _manifest(root))
+
+	assert result.status.value == "passed"
+
+
 def test_exact_current_waiver_applies_only_to_one_target(tmp_path: Path) -> None:
 	manifest_path = tmp_path / "quality-gate.toml"
 	today = date.today().isoformat()

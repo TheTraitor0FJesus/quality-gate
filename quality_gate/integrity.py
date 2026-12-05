@@ -8,7 +8,6 @@ import subprocess
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
 
 from .contracts import CheckResult, Finding, Manifest, Status
 from .integrity_documents import required_documents_result as required_documents_result
@@ -26,8 +25,6 @@ _CONFLICT_MARKER = re.compile(r"^\s*(?:<{7}|={7}|>{7})(?:\s|$)")
 MAX_CONFLICT_FILE_BYTES = 8 * 1024 * 1024
 MAX_CONFLICT_SCAN_BYTES = 256 * 1024 * 1024
 MAX_CONFLICT_FINDINGS = 4096
-_EXTERNAL_LINK = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
-_MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\n]+)\)")
 _JUNK_NAMES = {
 	".coverage",
 	".ds_store",
@@ -162,18 +159,27 @@ def workflow_result(
 	)
 
 
-def documentation_results(root: Path, manifest: Manifest) -> tuple[CheckResult, ...]:
+def documentation_results(
+	root: Path,
+	manifest: Manifest,
+	*,
+	repository_root: Path | None = None,
+) -> tuple[CheckResult, ...]:
+	from .documentation_checks import documentation_contract_results
+
 	return (
 		observe_check(
 			"repository.documentation.links",
 			"staged Markdown links",
 			lambda: documentation_link_result(root, manifest),
+			process_required=bool(manifest.documentation and manifest.documentation.link_renderers),
 		),
 		observe_check(
 			"repository.documentation.components",
 			"documented Python and web component paths",
 			lambda: documentation_component_result(root, manifest),
 		),
+		*documentation_contract_results(root, repository_root or root, manifest),
 	)
 
 
@@ -602,47 +608,23 @@ def _git_symlink_result(root: Path, manifest: Manifest, scan: _TreeScan) -> Chec
 
 
 def _markdown_files(root: Path) -> Iterator[tuple[str, Path]]:
-	for path in sorted(root.rglob("*.md")):
+	for path in sorted((*root.rglob("*.md"), *root.rglob("*.markdown"))):
 		if path.is_symlink() or not path.is_file():
 			continue
 		yield path.relative_to(root).as_posix(), path
 
 
 def documentation_link_result(root: Path, manifest: Manifest) -> CheckResult:
-	findings: list[Finding] = []
-	for relative, path in _markdown_files(root):
-		try:
-			text = path.read_text(encoding="utf-8")
-		except (OSError, UnicodeError):
-			return _unchecked(
-				"repository.documentation.links",
-				"Markdown document cannot be read",
-				(
-					_workflow_finding(
-						relative,
-						"document is unreadable or not valid UTF-8",
-						"restore a readable Markdown document",
-					),
-				),
-			)
-		for match in _MARKDOWN_LINK.finditer(text):
-			target = match.group(1).strip()
-			if target.startswith("<") and ">" in target:
-				target = target[1 : target.index(">")]
-			else:
-				target = target.split()[0] if target.split() else ""
-			target = unquote(target.split("#", 1)[0].split("?", 1)[0])
-			if not target or target.startswith(("/", "//", "#")) or _EXTERNAL_LINK.match(target):
-				continue
-			resolved = (path.parent / target).resolve(strict=False)
-			if not resolved.is_relative_to(root) or not resolved.exists():
-				findings.append(
-					_workflow_finding(
-						relative,
-						f"internal Markdown link does not resolve: {target}",
-						"repair the relative link",
-					)
-				)
+	from .documentation_links import markdown_link_findings, renderer_heading_inventory
+
+	anchors, issue = renderer_heading_inventory(
+		root, manifest.documentation, manifest.repository.command_timeout_seconds
+	)
+	if issue:
+		return _unchecked(
+			"repository.documentation.links", "heading renderer is unavailable", issue
+		)
+	findings = markdown_link_findings(root, anchors.anchors if anchors is not None else None)
 	return _failed_or_waived(
 		"repository.documentation.links",
 		"internal Markdown links resolve",

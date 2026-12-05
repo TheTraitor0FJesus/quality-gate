@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from quality_gate.contract_models import DocumentationContract, DocumentationPublication
+from quality_gate.documentation_publication import documentation_publication_result
+
+
+@pytest.mark.parametrize("selector", ["prefix", "inventory"])
+def test_candidate_cannot_select_an_older_or_unrelated_baseline(
+	tmp_path: Path, selector: str
+) -> None:
+	def git(*arguments: str) -> None:
+		environment = os.environ | {
+			"GIT_CONFIG_GLOBAL": str(tmp_path / "missing-global-config"),
+			"GIT_CONFIG_NOSYSTEM": "1",
+		}
+		subprocess.run(
+			["git", "-C", str(tmp_path), *arguments],
+			check=True,
+			capture_output=True,
+			env=environment,
+		)
+
+	git("init")
+	empty = {"schema": 1, "version": "0.0.0", "pages": [], "redirects": {}, "aliases": {}}
+	(tmp_path / "quality-gate.toml").write_text(
+		'[documentation.publication]\ninventory = "urls.json"\n', encoding="utf-8"
+	)
+	(tmp_path / "urls.json").write_text(json.dumps(empty), encoding="utf-8")
+	(tmp_path / "decoy.json").write_text(json.dumps(empty), encoding="utf-8")
+	git("add", ".")
+	git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "v0")
+	git("tag", "v0.0.0")
+	previous = dict(empty, version="1.0.0", pages=[{"url": "/required", "anchors": []}])
+	(tmp_path / "urls.json").write_text(json.dumps(previous), encoding="utf-8")
+	git("add", ".")
+	git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "v1")
+	git("tag", "v1.0.0")
+	path = "decoy.json" if selector == "inventory" else "urls.json"
+	(tmp_path / path).write_text(json.dumps(empty), encoding="utf-8")
+	contract = DocumentationContract(
+		(),
+		publication=DocumentationPublication(
+			path,
+			(sys.executable, "-c", f"print({json.dumps(empty)!r})"),
+			"v0.0.0" if selector == "prefix" else "v",
+		),
+	)
+	result = documentation_publication_result(tmp_path, tmp_path, contract, 10)
+	assert result.status.value != "passed"
+	assert any(
+		"prefix" in item.message or "without a redirect" in item.message for item in result.findings
+	)
+
+
+@pytest.mark.parametrize(
+	"mutation, status, message",
+	[
+		("valid", "passed", None),
+		("no-redirect", "failed", "without a redirect"),
+		("no-alias", "failed", "without an alias"),
+		("bad-destination", "failed", "missing destination"),
+		("loop", "failed", "loop"),
+		("stale", "failed", "differs from the regenerated"),
+		("removed-redirect", "failed", "existing compatibility redirect"),
+		("removed-alias", "failed", "existing compatibility anchor alias"),
+		("missing-tag", "unchecked", "no reachable published release tag"),
+		("candidate-baseline", "failed", "without a redirect"),
+	],
+)
+def test_published_routes_preserve_previous_release_navigation(
+	tmp_path: Path, mutation: str, status: str, message: str | None
+) -> None:
+	def git(*arguments: str) -> None:
+		environment = os.environ | {
+			"GIT_CONFIG_GLOBAL": str(tmp_path / "missing-global-config"),
+			"GIT_CONFIG_NOSYSTEM": "1",
+		}
+		subprocess.run(
+			["git", "-C", str(tmp_path), *arguments],
+			check=True,
+			capture_output=True,
+			env=environment,
+		)
+
+	git("init")
+	previous = {
+		"schema": 1,
+		"version": "1.0.0",
+		"pages": [{"url": "/old", "anchors": ["old-heading"]}],
+		"redirects": {"/ancient": "/old"},
+		"aliases": {"/old#ancient-heading": "/old#old-heading"},
+	}
+	(tmp_path / "quality-gate.toml").write_text(
+		'[documentation.publication]\ninventory = "urls.json"\n', encoding="utf-8"
+	)
+	(tmp_path / "urls.json").write_text(json.dumps(previous), encoding="utf-8")
+	git("add", ".")
+	git("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "published")
+	if mutation != "missing-tag":
+		git("tag", "v1.0.0")
+	current = {
+		"schema": 1,
+		"version": "2.0.0",
+		"pages": [{"url": "/parent", "anchors": ["new-heading"]}],
+		"redirects": {"/old": "/parent", "/ancient": "/old"},
+		"aliases": {
+			"/old#old-heading": "/parent#new-heading",
+			"/old#ancient-heading": "/old#old-heading",
+		},
+	}
+	if mutation in {"no-redirect", "candidate-baseline"}:
+		del current["redirects"]["/old"]
+	elif mutation == "no-alias":
+		del current["aliases"]["/old#old-heading"]
+	elif mutation == "bad-destination":
+		current["aliases"]["/old#old-heading"] = "/missing#heading"
+	elif mutation == "loop":
+		current["redirects"]["/old"] = "/ancient"
+	elif mutation == "removed-redirect":
+		del current["redirects"]["/ancient"]
+	elif mutation == "removed-alias":
+		del current["aliases"]["/old#ancient-heading"]
+	(tmp_path / "urls.json").write_text(json.dumps(current), encoding="utf-8")
+	if mutation == "candidate-baseline":
+		git("add", "urls.json")
+		git(
+			"-c",
+			"user.name=test",
+			"-c",
+			"user.email=test@example.com",
+			"commit",
+			"-m",
+			"replace inventory",
+		)
+	generated = previous if mutation == "stale" else current
+	contract = DocumentationContract(
+		(),
+		publication=DocumentationPublication(
+			"urls.json",
+			(sys.executable, "-c", f"print({json.dumps(generated)!r})"),
+			"v",
+		),
+	)
+	result = documentation_publication_result(tmp_path, tmp_path, contract, 10)
+	assert result.status.value == status
+	if message:
+		assert any(message in item.message for item in result.findings)

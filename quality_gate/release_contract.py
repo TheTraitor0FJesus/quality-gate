@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-UNIFIED_RELEASE = "v5.1.0"
-UNIFIED_RELEASE_PACKAGE_VERSION = "5.1.0"
+UNIFIED_RELEASE = "v5.2.0"
+UNIFIED_RELEASE_PACKAGE_VERSION = "5.2.0"
 QUALITY_ONLY_ENGINE_MAJOR = 5
 UNIFIED_RELEASE_PACKAGE_VERSIONS = {
 	"v2.0.5": "2.0.5",
@@ -37,6 +37,7 @@ UNIFIED_RELEASE_PACKAGE_VERSIONS = {
 	"v5.0.0": "5.0.0",
 	"v5.0.1": "5.0.1",
 	"v5.1.0": "5.1.0",
+	"v5.2.0": "5.2.0",
 }
 WHEEL_IDENTITY_PARTS = 3
 UNIFIED_RELEASE_TOOLS = {
@@ -49,6 +50,8 @@ UNIFIED_RELEASE_TOOLS = {
 }
 UNIFIED_RELEASE_DEPENDENCIES = {
 	"ruamel_yaml": "0.19.1",
+	"markdown_it_py": "4.0.0",
+	"mdurl": "0.1.2",
 	"ast_serialize": "0.10.0",
 	"click": "8.5.0",
 	"colorama": "0.4.6",
@@ -89,7 +92,11 @@ def release_dependencies(package_version: str) -> dict[str, str]:
 	return {
 		name: version
 		for name, version in UNIFIED_RELEASE_DEPENDENCIES.items()
-		if name != "ruamel_yaml" or tuple(map(int, package_version.split("."))) >= (5, 0, 1)
+		if (name != "ruamel_yaml" or tuple(map(int, package_version.split("."))) >= (5, 0, 1))
+		and (
+			name not in {"markdown_it_py", "mdurl"}
+			or tuple(map(int, package_version.split("."))) >= (5, 2, 0)
+		)
 	}
 
 

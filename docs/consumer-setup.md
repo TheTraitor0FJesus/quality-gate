@@ -189,6 +189,16 @@ Older engines reject the new fields. Adopt them through the reviewed engine/poli
 without changing pins solely to exercise a candidate. Existing `source_roots` can account for a
 whole auxiliary directory when that established import-root contract fits the repository.
 
+## Adopt documentation checks
+
+Policy v5.2.0 adds shared source-to-Reference coverage, deterministic cross-links, static
+example verification and published URL compatibility. Follow the [documentation contract](documentation-checks.md)
+to declare relevant public interfaces and project tooling. Update documentation in the same adoption
+PR. Missing required evidence blocks immediately. Agent-only instructions stay outside product
+cross-link selections. Published sites need the previous immutable release inventory and local tags;
+internal Markdown needs no redirect infrastructure. Adopt only after observed provider publication,
+updating the policy and workflow pins together. Independent behavioral tests remain required.
+
 ## Migrate a schema 1 manifest
 
 `quality-gate migrate` prints a schema 2 proposal without editing files. Review the proposal and

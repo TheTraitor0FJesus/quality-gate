@@ -21,6 +21,15 @@ Use this map to find subsystem owners and follow cross-component routes. Code an
 
 ## Principal flows
 
+Documentation contracts are parsed by [contract_documentation.py](../quality_gate/contract_documentation.py).
+[integrity.py](../quality_gate/integrity.py) composes common links and component checks with
+[documentation_checks.py](../quality_gate/documentation_checks.py). Its focused Reference, example
+and publication modules own shared comparisons. [documentation_tooling.py](../quality_gate/documentation_tooling.py)
+binds project commands to prepared component runtimes before these checks run against the snapshot.
+[documentation_markdown.py](../quality_gate/documentation_markdown.py) supplies CommonMark nodes
+shared by link, heading, Reference and example checks.
+See [the documentation contract](documentation-checks.md) when changing adapters or applicability.
+
 - **Local check or audit**. [cli.py](../quality_gate/cli.py) → [runner.py](../quality_gate/runner.py) → local admission (skipped in CI) → [temp_workspace.py](../quality_gate/temp_workspace.py) → [snapshot.py](../quality_gate/snapshot.py) → [snapshot_io.py](../quality_gate/snapshot_io.py) for supervised snapshot filesystem phases → manifest, repository, lesson, policy, web, and Python checks → [reporting.py](../quality_gate/reporting.py). `audit` uses the same runner path and requests complete-history and lesson-readiness checks.
 - **Setup and runtime inspection**. `setup` → [launcher.py](../quality_gate/launcher.py) → selected immutable release in [distribution.py](../quality_gate/distribution.py) → component environments in [runtime.py](../quality_gate/runtime.py). `runtimes --json` → [runtime_cli.py](../quality_gate/runtime_cli.py) → release verification and `RuntimeManager.inspect`; it is read-only.
 - **Reusable CI check**. `quality.yml` verifies and selects the manifest's immutable policy release, prepares declared Python versions, then invokes the Gate against the candidate commit. The independent pytest job checks the proposed merge, and the required aggregate combines their results. Provider bootstrap setup uses [scripts/release_adapter.py](../scripts/release_adapter.py).
