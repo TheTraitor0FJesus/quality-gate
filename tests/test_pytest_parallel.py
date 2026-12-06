@@ -106,6 +106,7 @@ def test_full_suite_parallelism_respects_explicit_and_focused_selections(
 		],
 		cwd=project,
 		env=environment,
+		check=False,
 		capture_output=True,
 		text=True,
 		timeout=30,

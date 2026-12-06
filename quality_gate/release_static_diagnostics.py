@@ -46,7 +46,7 @@ _AUDIT_MYPY_LOCATION = re.compile(
 )
 _AUDIT_RUFF_LOCATION = re.compile(
 	r"^\s*(?P<code>[A-Z][A-Z0-9]{1,7})\b[^\r\n]*\r?\n"
-	r"\s*-->\s*quality_gate[\\/]"
+	r"\s*-->\s*(?P<root>quality_gate|tests|scripts)[\\/]"
 	r"(?P<path>[A-Za-z0-9_.-]+(?:[\\/][A-Za-z0-9_.-]+)*\.py)"
 	r":(?P<line>[1-9][0-9]{0,8}):[1-9][0-9]{0,8}\b",
 	re.MULTILINE,
@@ -80,7 +80,7 @@ _AUDIT_MYPY_CATEGORY_PATTERNS = (
 	("bad-config", re.compile(r"config file|configuration error")),
 )
 _AUDIT_STATIC_LOCATION_RECORD = re.compile(
-	r"quality_gate/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*"
+	r"(?:quality_gate|tests|scripts)/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*"
 	r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.py:[1-9][0-9]{0,8}"
 )
 _AUDIT_STATIC_SOURCE_FILE = re.compile(
@@ -173,7 +173,8 @@ def _static_message_details(
 		parts = match.group("path").replace("\\", "/").split("/")
 		if any(part in {"", ".", ".."} for part in parts):
 			continue
-		location = f"quality_gate/{'/'.join(parts)}:{match.group('line')}"
+		root = match.groupdict().get("root") or "quality_gate"
+		location = f"{root}/{'/'.join(parts)}:{match.group('line')}"
 		if len(location) <= MAX_AUDIT_STATIC_LOCATION_LENGTH:
 			locations.add(location)
 		code = match.groupdict().get("code")

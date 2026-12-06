@@ -275,3 +275,44 @@ def test_junction_or_symlink_escape_is_rejected(tmp_path: Path, edit_cache: Path
 			link.rmdir()
 		else:
 			link.unlink()
+
+
+def test_deadline_response_survives_cleanup_past_work_deadline(
+	tmp_path: Path, edit_cache: Path
+) -> None:
+	(tmp_path / "example.py").write_bytes(b"value=  1\n")
+	wrapper = runtime_wrapper(tmp_path, "import time; time.sleep(30)\n")
+	payload = request(tmp_path, edit_cache, "example.py")
+	payload["baseline"]["python"] = str(wrapper)
+	payload["deadline_unix_ms"] = int(time.time() * 1000) + 2000
+	entry = """
+import contextlib
+import threading
+import time
+from quality_gate import edit_cli
+class ScheduledThread(threading.Thread):
+    def run(self):
+        time.sleep(0.01)
+        super().run()
+threading.Thread = ScheduledThread
+original = edit_cli.temporary_workspace
+@contextlib.contextmanager
+def slow_cleanup(*args, **kwargs):
+    with original(*args, **kwargs) as workspace:
+        yield workspace
+    time.sleep(0.2)
+edit_cli.temporary_workspace = slow_cleanup
+raise SystemExit(edit_cli.main())
+"""
+	result = subprocess.run(
+		[sys.executable, "-B", "-c", entry],
+		input=json.dumps(payload).encode(),
+		cwd=REPOSITORY,
+		capture_output=True,
+		check=False,
+		timeout=10,
+	)
+	assert result.returncode == EXIT_UNCHECKED
+	assert result.stderr == b""
+	assert json.loads(result.stdout)["reason"] == "deadline"
+	assert not list(tmp_path.glob("temp/qg-*"))
