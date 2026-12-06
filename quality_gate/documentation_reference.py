@@ -304,7 +304,17 @@ def _bind_reference_entry(
 		for token in markdown_tokens(text)
 		if token.type == "heading_open" and token.map
 	]
-	current = next(((line, level) for line, level in headings if line > entry["line"]), None)
+	next_entry = next(
+		(
+			number
+			for number, line in lines_outside_fences(text)
+			if number > entry["line"] and _REFERENCE_ENTRY.match(line)
+		),
+		len(text.splitlines()) + 1,
+	)
+	current = next(
+		((line, level) for line, level in headings if entry["line"] < line < next_entry), None
+	)
 	if current is None:
 		return [finding(path, "Reference metadata needs an entry heading", entry["line"])]
 	start, level = current
@@ -312,17 +322,7 @@ def _bind_reference_entry(
 		(line - 1 for line, depth in headings if line > start and depth <= level),
 		len(text.splitlines()),
 	)
-	end = min(
-		end,
-		next(
-			(
-				number - 1
-				for number, line in lines_outside_fences(text)
-				if number > start and _REFERENCE_ENTRY.match(line)
-			),
-			end + 1,
-		),
-	)
+	end = min(end, next_entry - 1)
 	entry["section"] = (start, end)
 	if rendered and path in rendered.anchors:
 		if entry["anchor"] not in rendered.anchors[path]:

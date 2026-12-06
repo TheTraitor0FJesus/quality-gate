@@ -412,6 +412,8 @@ def process_alive(pid: int) -> bool:
 	if sys.platform == "linux":
 		try:
 			state = Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2].split()[0]
+		except FileNotFoundError:
+			return False
 		except (OSError, IndexError):
 			return True
 		return state not in {"Z", "X"}

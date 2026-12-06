@@ -106,7 +106,8 @@ canonical signature format. Equality is exact; a compatible call site is insuffi
 [Purpose](concepts.md#engine-and-policy-selection)
 ```
 
-The metadata, entry heading and unique anchor must identify the same section. An explicit anchor
+The metadata, entry heading and unique anchor must identify the same section.
+Each metadata line needs its own heading before the next metadata line. An explicit anchor
 may precede its heading after the metadata, or appear within that section. An anchor attached to
 another section, or repeated anywhere in the file, fails. Missing, stale or duplicate entries fail.
 Every Reference entry must link,

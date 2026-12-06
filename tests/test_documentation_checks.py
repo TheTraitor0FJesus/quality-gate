@@ -186,6 +186,39 @@ def test_reference_anchor_identifies_its_own_section(tmp_path: Path, mutation: s
 	assert any("anchor" in item.message for item in result.findings)
 
 
+@pytest.mark.parametrize("separate_headings", [False, True])
+def test_reference_entries_need_individual_headings(
+	tmp_path: Path, separate_headings: bool
+) -> None:
+	other = {
+		**_interface(signature=None),
+		"id": "pkg::other",
+		"name": "other",
+		"anchor": "other",
+		"mentions": ["Other"],
+	}
+	contract = _surface(tmp_path, [_interface(signature=None), other])
+	first = '<!-- quality-gate:reference {"id":"pkg::thing","anchor":"thing"} -->\n'
+	second = '<!-- quality-gate:reference {"id":"pkg::other","anchor":"other"} -->\n'
+	if separate_headings:
+		text = (
+			first
+			+ '<a id="thing"></a>\n## Thing\n[Learn](learn.md#usage)\n\n'
+			+ second
+			+ '<a id="other"></a>\n## Other\n[Learn](learn.md#usage)\n'
+		)
+	else:
+		text = (
+			first + second + '<a id="thing"></a>\n<a id="other"></a>\n'
+			"## Thing\n[Learn](learn.md#usage)\n"
+		)
+	(tmp_path / "docs" / "reference.md").write_text(text, encoding="utf-8")
+	result = documentation_reference_result(tmp_path, contract)
+	assert result.status.value == ("passed" if separate_headings else "failed")
+	if not separate_headings:
+		assert any("heading" in item.message for item in result.findings)
+
+
 def test_reference_accepts_a_renderer_heading_bound_to_its_entry(tmp_path: Path) -> None:
 	contract = _surface(tmp_path, [_interface()])
 	reference = tmp_path / "docs" / "reference.md"
