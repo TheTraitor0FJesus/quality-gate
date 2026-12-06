@@ -14,6 +14,10 @@ prepared component runtimes. `setup` supplies pytest and, with the v5.1.0 invent
 | Product verification before publication | Installed candidate audit | Exact source and candidate policy on Windows and Linux |
 
 The shared workflow has two independent execution jobs, each with its own environment preparation.
+For the Quality Gate provider, quality CI uses the candidate engine through
+`scripts/release_adapter.py bootstrap-check` with the manifest's published policy. Local commit
+hooks use the installed engine. When engine behavior changes, a passing installed-engine hook
+does not establish that the candidate bootstrap checks pass, even with the same policy release.
 The lightweight `Quality Gate` aggregate retains the existing required-check name and requires both
 results for default-target PRs. Strict up-to-date protection prevents reuse after a base change.
 The workflow also checks merge parents and rechecks current PR identity before reporting success.
@@ -157,12 +161,14 @@ snapshot, with every required stage completed, an exit code, confirmed cleanup,
 readable retained logs and an unchanged candidate. A run ID alone is insufficient.
 The runner's current public contract owns exact fields and recovery.
 
-## Documentation verification limits
+## Documentation verification
 
-The shared [documentation checks](../quality_gate/integrity.py) reject unresolved
-relative Markdown paths and undocumented declared Python component paths. They do
-not validate heading fragments, CLI/reference coverage, conceptual cross-links or
-executable documentation examples. Those omissions remain verification gaps.
-Manual and task-local checks can provide evidence for an edit, but do not establish
-shared CI enforcement. Add objective enforcement through a separately qualified
-Quality Gate policy change; do not claim these checks already exist.
+The shared [documentation checks](documentation-checks.md) validate Markdown paths and fragments,
+manual Reference coverage and deterministic cross-links, static examples and published URL
+compatibility according to the declared scope. Common required-document and component-path checks
+remain independent. Gate does not execute examples or establish behavioral success.
+Concept relevance, prose and complete conceptual cross-linking remain review responsibilities.
+The contract describes project integration limits and explicit not-applicable reasons.
+
+Windows and Linux installed-candidate qualification remains part of the existing merged-source
+release workflow. Local focused fixtures and a PR check do not establish publication or fleet activation.

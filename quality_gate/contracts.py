@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
+from .contract_documentation import parse_documentation_contract as _parse_documentation_contract
 from .contract_environment_examples import (
 	parse_environment_examples as _parse_environment_examples,
 )
@@ -47,6 +48,7 @@ from .contract_inputs import (
 )
 from .contract_models import (
 	_CHECK_ID,
+	DocumentationContract,
 	Manifest,
 	PythonComponent,
 	PythonScopeExclusion,
@@ -402,6 +404,7 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 			"supplemental_tests",
 			"waivers",
 			"python_scope_exclusions",
+			"documentation",
 		},
 		"manifest",
 	)
@@ -416,6 +419,7 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 		raise ValidationError(
 			"quality.policy_release", "must be an immutable release such as v2.0.0"
 		)
+	documentation = _load_documentation(root, policy_release)
 	repository = _table(root.get("repository"), "repository")
 	_keys(repository, {"name", "domains", "required_documents", "limits", "defaults"}, "repository")
 	domains = tuple(
@@ -511,6 +515,7 @@ def _load_table(raw: Mapping[str, object]) -> Manifest:
 		supplemental_tests,
 		waivers,
 		tuple(exclusions),
+		documentation,
 	)
 
 
@@ -555,3 +560,14 @@ def load_manifest(root: Path | str = ".", manifest_name: str = MANIFEST_NAME) ->
 	)
 	_validate_supplemental_targets(path.parent, declarations)
 	return _resolve_environment_examples(path.parent, manifest)
+
+
+def _load_documentation(
+	root: Mapping[str, object], policy_release: str
+) -> DocumentationContract | None:
+	if "documentation" not in root:
+		return None
+	version = tuple(int(part) for part in policy_release[1:].split("."))
+	if version < (5, 2, 0):
+		raise ValidationError("documentation", "requires policy v5.2.0 or newer")
+	return _parse_documentation_contract(root["documentation"])

@@ -21,6 +21,10 @@ workflow pins on their existing immutable releases until an explicit update.
    [the release procedure](release.md) for a public release. Keep behavioral checks
    independent from Gate, as described in [testing](testing.md).
 
+For source discovery, static documentation examples, renderer IDs or published URL compatibility,
+use the shared [documentation contract](documentation-checks.md). Its comparisons belong in Gate;
+project adapters supply authoritative input and supported tooling.
+
 ## Ruff rule decisions
 
 The [pinned stable-rule disposition inventory](ruff-rule-dispositions.md)

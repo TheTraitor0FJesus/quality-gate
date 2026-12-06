@@ -91,3 +91,11 @@ Each top-level `[[waivers]]` table identifies `kind`, exact `check_id`, exact `t
 exception's validity. Wildcard exemptions and unavailable-verification waivers are
 not supported. See [verification meaning](concepts.md#readiness-and-verification)
 and the [validator](../quality_gate/contracts.py) for exact kind/check compatibility.
+
+## documentation
+
+Policy v5.2.0 or newer accepts the optional `documentation` table. Its public surface declarations,
+example tools, renderer heading IDs and publication inventory are defined in the
+[documentation check contract](documentation-checks.md). Use project-specific discovery from
+source and existing prepared tooling; Quality Gate owns the shared comparisons and results.
+Unknown fields and invalid or incomplete declarations are rejected.

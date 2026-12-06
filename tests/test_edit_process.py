@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,21 @@ def test_process_alive_distinguishes_live_and_zombie_processes() -> None:
 		live.kill()
 		live.wait(timeout=3)
 		finished.wait(timeout=3)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux process-state semantics")
+def test_process_exiting_between_existence_and_state_probes_is_dead(
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	def disappeared(_path: Path, *args: object, **kwargs: object) -> str:
+		raise FileNotFoundError
+
+	# Model exit after kill(pid, 0), before the kernel process-state file is read.
+	with monkeypatch.context() as context:
+		context.setattr(os, "kill", lambda *_args: None)
+		context.setattr(Path, "read_text", disappeared)
+		alive = process_alive(12345)
+	assert not alive
 
 
 @pytest.mark.parametrize("lifecycle", ["timeout", "cancelled", "orphan"])
@@ -80,7 +96,8 @@ def test_native_tree_is_owned_before_descendants_start(tmp_path: Path, lifecycle
 		assert not process_alive(pid)
 	finally:
 		if marker.exists() and process_alive(int(marker.read_text())):
-			os.kill(int(marker.read_text()), signal.SIGTERM)
+			with suppress(ProcessLookupError):
+				os.kill(int(marker.read_text()), signal.SIGTERM)
 
 
 def test_overflow_never_exposes_native_output(tmp_path: Path) -> None:
