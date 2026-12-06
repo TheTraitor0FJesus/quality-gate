@@ -88,6 +88,53 @@ class SupplementalTest:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentationSurface:
+	name: str
+	discovery: tuple[str, ...]
+	learn: tuple[str, ...]
+	guides: tuple[str, ...]
+	quick_starts: tuple[str, ...]
+	reference: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentationLanguage:
+	name: str
+	fences: tuple[str, ...]
+	command: tuple[str, ...]
+	timeout_seconds: int
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentationExamples:
+	paths: tuple[str, ...]
+	excluded_fences: tuple[str, ...]
+	languages: tuple[DocumentationLanguage, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentationPublication:
+	inventory: str
+	command: tuple[str, ...]
+	tag_prefix: str
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentationAnchorRenderer:
+	name: str
+	paths: tuple[str, ...]
+	command: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentationContract:
+	surfaces: tuple[DocumentationSurface, ...]
+	examples: DocumentationExamples | None = None
+	publication: DocumentationPublication | None = None
+	link_renderers: tuple[DocumentationAnchorRenderer, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Waiver:
 	kind: str
 	check_id: str
@@ -117,6 +164,7 @@ class Manifest:
 	supplemental_tests: tuple[SupplementalTest, ...]
 	waivers: tuple[Waiver, ...]
 	python_scope_exclusions: tuple[PythonScopeExclusion, ...] = ()
+	documentation: DocumentationContract | None = None
 
 	def resolve_waiver(
 		self, check_id: str, target: str, fingerprint: str | None = None

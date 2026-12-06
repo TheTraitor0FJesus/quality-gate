@@ -23,7 +23,7 @@ declaration and evidence formats.
    Internal-only changes need an explicit no-release decision. The owner authorizes publication by
    merging the final default-target PR.
 
-The core workflow parser dependency is declared in `pyproject.toml` and hash-locked in
+The workflow and Markdown parser dependencies are declared in `pyproject.toml` and hash-locked in
 `.release/requirements-runtime.txt`; the release requirements include that lock. The release
 inventory selects dependencies by product version, preserving published inventories. CI and
 installed-artifact verification resolve candidate dependencies from the verified archive with

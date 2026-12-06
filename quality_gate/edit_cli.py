@@ -65,7 +65,9 @@ def _deliver(output: bytes, deadline: float) -> None:
 
 	writer = threading.Thread(target=write, daemon=True)
 	writer.start()
-	writer.join(timeout=max(0, deadline - time.monotonic()))
+	# Cleanup may consume the work deadline. Still give a writable pipe one
+	# bounded delivery interval for the final unchecked response.
+	writer.join(timeout=max(DELIVERY_RESERVE_SECONDS, deadline - time.monotonic()))
 	if writer.is_alive() or completed != [True]:
 		# The transport cannot accept a complete response. Avoid interpreter flush
 		# waiting forever on the same blocked pipe after the bounded worker is gone.

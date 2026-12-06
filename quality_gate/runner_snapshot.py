@@ -69,7 +69,6 @@ def _append_snapshot_baseline_checks(
 					repository_root=repository_root or root,
 				),
 			),
-			*_runner.documentation_results(root, manifest),
 		]
 	)
 	results.append(
@@ -298,6 +297,15 @@ def _check_snapshot(
 			prepared_snapshot[1],
 		)
 	components, prepared = prepared_snapshot
+	from .documentation_tooling import bind_documentation_runtimes
+
+	results.extend(
+		_runner.documentation_results(
+			actual_root,
+			bind_documentation_runtimes(manifest, prepared),
+			repository_root=repository_root or actual_root,
+		)
+	)
 	_runner._append_snapshot_secret_checks(
 		actual_root,
 		manifest,

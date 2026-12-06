@@ -72,6 +72,13 @@ Sources: [operation](../quality_gate/operation.py),
 [process supervision](../quality_gate/runner_process.py) and
 [operation tests](../tests/test_runner_operation.py).
 
+Working-tree edit commands stop worker execution before the request deadline to reserve
+response delivery time. If process or workspace cleanup consumes that reserve, the transport
+still allows one bounded delivery interval for the final unchecked JSON response. A blocked
+stdout must not keep the CLI alive indefinitely. [edit_cli.py](../quality_gate/edit_cli.py)
+owns delivery; [process contract tests](../tests/test_edit_check_process.py) cover delayed
+cleanup and blocked output.
+
 ## Native hooks
 
 The native pre-commit wrapper reads the staged manifest, resolves `quality.policy_release`, verifies

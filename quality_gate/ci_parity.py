@@ -55,6 +55,14 @@ def expected_statuses(engine_version: str) -> dict[str, str]:
 	if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", engine_version) is None:
 		raise RuntimeError("parity engine version is unavailable")
 	statuses = dict(EXPECTED_PARITY_STATUSES)
+	if tuple(map(int, engine_version.split("."))) >= (5, 2, 0):
+		statuses.update(
+			{
+				"repository.documentation.reference": "not_applicable",
+				"repository.documentation.examples": "not_applicable",
+				"repository.documentation.publication": "not_applicable",
+			}
+		)
 	if int(engine_version.split(".")[0]) < QUALITY_ONLY_ENGINE_MAJOR:
 		statuses.update(
 			{"python.component_1.pytest": "passed", "python.component_1.coverage": "not_applicable"}

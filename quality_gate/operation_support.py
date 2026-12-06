@@ -153,6 +153,44 @@ def run_probe(
 	payload: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
 	"""Run a bounded readiness or Git probe on the active operation deadline."""
+	return _run_bounded_command(
+		command,
+		cwd=cwd,
+		environment=environment,
+		timeout=timeout,
+		payload=payload,
+		check_execution=False,
+	)
+
+
+def run_check_process(
+	command: list[str],
+	*,
+	cwd: Path | None = None,
+	environment: dict[str, str] | None = None,
+	timeout: float | None = None,
+	payload: bytes | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+	"""Run a bounded checking tool and report its actual execution to the operation."""
+	return _run_bounded_command(
+		command,
+		cwd=cwd,
+		environment=environment,
+		timeout=timeout,
+		payload=payload,
+		check_execution=True,
+	)
+
+
+def _run_bounded_command(
+	command: list[str],
+	*,
+	cwd: Path | None,
+	environment: dict[str, str] | None,
+	timeout: float | None,
+	payload: bytes | None,
+	check_execution: bool,
+) -> subprocess.CompletedProcess[bytes]:
 	from . import operation as _operation
 
 	operation = _operation.current_operation()
@@ -177,7 +215,7 @@ def run_probe(
 			payload=payload,
 			limit=_operation.MAX_PROBE_OUTPUT_BYTES,
 			truncate=False,
-			check_execution=False,
+			check_execution=check_execution,
 		)
 	except _operation.EditError as error:
 		if str(error) == "deadline":
