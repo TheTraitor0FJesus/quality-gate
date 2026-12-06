@@ -128,7 +128,6 @@ def _build_wheel(tmp_path: Path) -> Path:
 			"-m",
 			"pip",
 			"wheel",
-			"--no-deps",
 			"--no-build-isolation",
 			str(source),
 			"--wheel-dir",
@@ -152,8 +151,18 @@ def _install_wheel(tmp_path: Path, wheel: Path) -> Path:
 	)
 	assert result.returncode == 0, result.stderr
 	python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	dependency_root = _policy_root() or wheel.parent
 	result = subprocess.run(
-		[str(python), "-m", "pip", "install", "--no-deps", str(wheel)],
+		[
+			str(python),
+			"-m",
+			"pip",
+			"install",
+			"--no-index",
+			"--find-links",
+			str(dependency_root),
+			str(wheel),
+		],
 		capture_output=True,
 		text=True,
 		check=False,
