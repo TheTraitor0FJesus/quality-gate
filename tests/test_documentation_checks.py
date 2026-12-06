@@ -529,3 +529,45 @@ def test_published_url_check_reads_previous_inventory_from_reachable_tag(
 	)
 	failed = documentation_publication_result(root, root, broken, 10)
 	assert failed.status.value == "failed"
+
+
+@pytest.mark.parametrize("value", [None, 42, 1.5, "reference.md#thing"])
+def test_reference_mentions_require_string_href(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str | int | float | None
+) -> None:
+	from markdown_it.token import Token
+
+	from quality_gate import documentation_reference
+
+	(tmp_path / "reference.md").write_text("## Thing\n", encoding="utf-8")
+	block = Token("inline", "", 0, map=[0, 1])
+	block.children = [
+		Token("link_open", "a", 1, attrs={"href": value} if value is not None else {}),
+		Token("code_inline", "code", 0, content="Thing"),
+		Token("link_close", "a", -1),
+	]
+	monkeypatch.setattr(documentation_reference, "markdown_tokens", lambda _: [block])
+	findings = documentation_reference._file_interface_mentions(
+		tmp_path,
+		"learn.md",
+		"",
+		{"Thing": "thing"},
+		{"thing": ("reference.md", {"anchor": "thing"})},
+	)
+	assert bool(findings) == (not isinstance(value, str))
+
+
+@pytest.mark.parametrize("kind", ["link_open", "image"])
+@pytest.mark.parametrize("value", [None, 42, 1.5, "target.md"])
+def test_links_accept_only_string_attributes(
+	monkeypatch: pytest.MonkeyPatch, kind: str, value: str | int | float | None
+) -> None:
+	from markdown_it.token import Token
+
+	from quality_gate import documentation_links
+
+	attribute = "href" if kind == "link_open" else "src"
+	block = Token("inline", "", 0, map=[0, 1])
+	block.children = [Token(kind, "", 0, attrs={attribute: value} if value is not None else {})]
+	monkeypatch.setattr(documentation_links, "markdown_tokens", lambda _: [block])
+	assert documentation_links._links("") == ([(1, value)] if isinstance(value, str) else [])

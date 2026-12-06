@@ -391,3 +391,20 @@ def test_audit_failure_diagnostic_truncates_large_verdicts(tmp_path: Path) -> No
 
 	assert len(diagnostic.encode("utf-8")) <= MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES
 	assert "audit diagnostic truncated" in diagnostic
+
+
+@pytest.mark.parametrize("root", ["quality_gate", "tests", "scripts"])
+def test_ruff_diagnostics_retain_repository_locations(root: str) -> None:
+	from quality_gate.release_static_diagnostics import (
+		static_check_diagnostic_line,
+		static_check_record,
+	)
+
+	check_id = "python.component_1.ruff"
+	record = static_check_record(
+		check_id, [{"message": (f"PLW1510 private detail\n  --> {root}/test_probe.py:94:11\n")}]
+	)
+	line = static_check_diagnostic_line(check_id, record, "failed")
+	assert f"locations={root}/test_probe.py:94" in line
+	assert "codes=PLW1510" in line
+	assert "private detail" not in line

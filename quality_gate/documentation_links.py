@@ -175,7 +175,7 @@ def _links(text: str) -> list[tuple[int, str]]:
 			number = line + block.content[:offset].count("\n")
 			if token.type in {"link_open", "image"}:
 				target = token.attrGet("href" if token.type == "link_open" else "src")
-				if target is not None:
+				if isinstance(target, str):
 					links.append((number, target))
 			elif token.type == "html_inline" and not token.content.startswith("<!--"):
 				for match in _HTML_HREF.finditer(token.content):

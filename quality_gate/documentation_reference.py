@@ -516,7 +516,8 @@ def _file_interface_mentions(
 		target: str | None = None
 		for token in block.children or []:
 			if token.type == "link_open":
-				target = token.attrGet("href")
+				href = token.attrGet("href")
+				target = href if isinstance(href, str) else None
 			elif token.type == "link_close":
 				target = None
 			elif token.type == "code_inline":
