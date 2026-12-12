@@ -236,22 +236,29 @@ class _Preparation(_PublisherContext):
 			)
 			if match is None or artifact.get("expired") is not False:
 				continue
-			candidate = self._candidate(
-				int(match[1]), positive(artifact.get("id"), "candidate artifact ID")
-			)
-			if candidate.get("schema") != _VERSION_SCHEMA or candidate.get("version") != version:
+			try:
+				candidate = self._candidate(
+					int(match[1]),
+					positive(artifact.get("id"), "candidate artifact ID"),
+					pending_version=version,
+				)
+				if self._ancestor(candidate, source):
+					return True
+			except PublicationError:
+				# A broken envelope cannot authorize a merge or veto a separate proven one.
 				continue
-			original = sha(candidate.get("source_sha"))
-			comparison = record(
-				self.api.get(f"/compare/{original}...{source}"), "pending release ancestry"
-			)
-			if (
-				comparison.get("status") in {"ahead", "identical"}
-				and record(comparison.get("merge_base_commit"), "pending merge base").get("sha")
-				== original
-			):
-				return True
 		return False
+
+	def _ancestor(self, candidate: Mapping[str, object], source: str) -> bool:
+		original = sha(candidate.get("source_sha"))
+		comparison = record(
+			self.api.get(f"/compare/{original}...{source}"), "pending release ancestry"
+		)
+		return (
+			comparison.get("status") in {"ahead", "identical"}
+			and record(comparison.get("merge_base_commit"), "pending merge base").get("sha")
+			== original
+		)
 
 	def _existing(self, version: str) -> dict[str, object] | None:
 		matches = [item for item in self._releases() if item.get("tag_name") == f"v{version}"]
@@ -288,7 +295,7 @@ class _Preparation(_PublisherContext):
 	def _validate_candidate(
 		self, candidate: Mapping[str, object], pull: Mapping[str, object]
 	) -> None:
-		if candidate.get("schema") == 1:
+		if type(candidate.get("schema")) is int and candidate.get("schema") == 1:
 			self._validate_legacy_candidate(candidate, pull)
 			return
 		if type(candidate.get("schema")) is not int or candidate.get("schema") != _VERSION_SCHEMA:
@@ -376,11 +383,15 @@ class _Preparation(_PublisherContext):
 				"restore original body"
 			)
 
-	def _candidate(self, number: int, artifact_id: int) -> dict[str, object]:
+	def _candidate(
+		self, number: int, artifact_id: int, *, pending_version: str | None = None
+	) -> dict[str, object]:
 		artifact, files = self.artifacts.read(artifact_id)
 		if set(files) != {"candidate.json"}:
 			raise PublicationError("candidate envelope artifact must contain only candidate.json")
 		candidate = json_record(files["candidate.json"])
+		if pending_version is not None and candidate.get("version") != pending_version:
+			raise PublicationError("unrelated candidate version")
 		self._validate_candidate(candidate, self._pull(number, merged=True))
 		run_id = positive(candidate.get("origin_run_id"), "original run ID")
 		attempt = positive(candidate.get("origin_attempt"), "original attempt")

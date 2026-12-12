@@ -224,16 +224,13 @@ def test_concurrent_edit_after_planning_prevents_all_version_writes(
 ) -> None:
 	from quality_gate import release_prepare
 
-	replace = release_prepare._replace
+	write = release_prepare.write_at
 
-	def edit_after_plan(
-		path: Path, content: bytes, mode: int, expected: tuple[bytes, os.stat_result] | None = None
-	) -> None:
-		replace(path, content, mode, expected)
-		if path.name == "release-prepare.json":
-			(consumer / "package.json").write_bytes(b'{"version":"v5.2.0","user":"concurrent"}')
+	def edit_after_plan(path: Path, parent: int | None, content: bytes, mode: int) -> None:
+		write(path, parent, content, mode)
+		(consumer / "package.json").write_bytes(b'{"version":"v5.2.0","user":"concurrent"}')
 
-	monkeypatch.setattr(release_prepare, "_replace", edit_after_plan)
+	monkeypatch.setattr(release_prepare, "write_at", edit_after_plan)
 	before = (consumer / ".release/version.toml").read_bytes()
 	assert _run(monkeypatch, consumer, "patch") == _INVALID
 	assert (consumer / ".release/version.toml").read_bytes() == before
@@ -379,6 +376,8 @@ def test_concurrent_replacement_at_effect_preserves_foreign_data(
 	elif blocked:
 		assert code == 0
 	else:
+		assert code == _INVALID
+		assert (consumer / "held-state/release-prepare.json").is_file()
 		for name in names:
 			assert (state / name).read_bytes() == b"foreign"
 

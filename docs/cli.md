@@ -49,7 +49,15 @@ and remain untouched. Reconcile such changes with the retained before/after byte
 retrying. A stale `temp/release-prepare.lock` requires confirming that its recorded process has exited
 before removing only that lock. Never remove an active preparation's lock.
 
-Preparation requires hard links on the working filesystem. It briefly moves each original to
+Preparation requires hard links between the edited files and the repository's `temp/` directory.
+Each replacement retains the original file under `temp/release-original-<id>-<name>`, including
+after undo. A writer that already had the original open can still change this copy. If preparation
+detects such an edit, it reports the recovery path and stops. Check these copies for later edits
+after other writers close their files. Remove them only after reconciling those edits.
+If `temp/` moves during preparation, locate the original directory and restore its journal
+before retrying. Keep any replacement journal separate.
+
+Preparation uses an exclusive lock. It briefly moves each original to
 a sibling named `.release-held-<id>` and installs the new file only if the name is still free.
 If another writer takes the name or the process stops during this step, keep both files.
 Compare the saved file with the journal before restoring a missing original or reconciling

@@ -6,6 +6,8 @@ import base64
 import json
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -15,7 +17,7 @@ from .publication_config import validate_config
 from .publication_evidence import record, records
 from .publication_flow_support import _authority, _toml
 from .release_edit import projection_edit, registration_edit
-from .release_write import held_directory, remove_owned
+from .release_write import held_directory, read_at, remove_owned, retain_original, write_at
 from .release_write import replace as _replace
 
 _LIMIT = 1024 * 1024
@@ -209,17 +211,11 @@ def _validated_files(root: Path, plan: dict[str, object]) -> list[dict[str, obje
 	return files
 
 
-def _apply(root: Path, plan: dict[str, object], *, undo: bool) -> list[str]:
-	files = _validated_files(root, plan)
+def _install(
+	root: Path, files: list[dict[str, object]], parent: int | None, *, undo: bool
+) -> list[str]:
 	changed: list[str] = []
-	for item in files:
-		relative = str(item["path"])
-		before = base64.b64decode(str(item["before"]), validate=True)
-		after = base64.b64decode(str(item["after"]), validate=True)
-		if _read(root, relative) not in {before, after}:
-			raise PublicationError(
-				f"concurrent edit in {relative}; preserve it and reconcile the journal manually"
-			)
+	originals: list[tuple[Path, bytes, os.stat_result, str]] = []
 	for item in files:
 		relative = str(item["path"])
 		before = base64.b64decode(str(item["before"]), validate=True)
@@ -233,7 +229,27 @@ def _apply(root: Path, plan: dict[str, object], *, undo: bool) -> list[str]:
 		if before != after:
 			changed.append(relative)
 		if current != target:
+			backup = retain_original(path, root / "temp", parent, identity)
+			originals.append((backup, current, identity, relative))
 			_replace(path, target, cast(int, item["mode"]), (current, identity))
+	for backup, current, identity, relative in originals:
+		data, info = read_at(backup, parent, _LIMIT)
+		if not os.path.samestat(info, identity) or data != current:
+			raise PublicationError(f"concurrent edit in {relative}; recover from {backup}")
+	return changed
+
+
+def _apply(root: Path, plan: dict[str, object], parent: int | None, *, undo: bool) -> list[str]:
+	files = _validated_files(root, plan)
+	for item in files:
+		relative = str(item["path"])
+		before = base64.b64decode(str(item["before"]), validate=True)
+		after = base64.b64decode(str(item["after"]), validate=True)
+		if _read(root, relative) not in {before, after}:
+			raise PublicationError(
+				f"concurrent edit in {relative}; preserve it and reconcile the journal manually"
+			)
+	changed = _install(root, files, parent, undo=undo)
 	for item in files:
 		if _read(root, str(item["path"])) != base64.b64decode(
 			str(item["before" if undo else "after"]), validate=True
@@ -250,13 +266,14 @@ def prepare_local(
 	state = _path(actual, "temp", missing=True)
 	state.mkdir(exist_ok=True)
 	with held_directory(state) as parent:
-		return _prepare_locked(actual, parent, increment, resume, undo)
+		try:
+			return _prepare_locked(actual, parent, increment, resume, undo)
+		except (OSError, ValueError, SyntaxError, KeyError) as error:
+			raise PublicationError(f"preparation incomplete: {error}; {_RECOVERY}") from error
 
 
-def _prepare_locked(
-	actual: Path, parent: int | None, increment: str | None, resume: bool, undo: bool
-) -> dict[str, object]:
-	journal = _path(actual, "temp/release-prepare.json", missing=True)
+@contextmanager
+def _lock(actual: Path, parent: int | None) -> Iterator[None]:
 	lock = _path(actual, "temp/release-prepare.lock", missing=True)
 	try:
 		pid = str(os.getpid()).encode()
@@ -275,29 +292,59 @@ def _prepare_locked(
 			"confirm its process exited before removing temp/release-prepare.lock"
 		) from error
 	try:
+		yield
+	finally:
+		remove_owned(lock, parent, pid, lock_identity)
+
+
+def _check_state(state: Path, parent: int | None) -> None:
+	if parent is not None and not os.path.samestat(state.lstat(), os.fstat(parent)):
+		raise PublicationError(
+			"preparation directory moved; locate the original temp directory "
+			"and journal before recovery"
+		)
+
+
+def _verify_journal(
+	journal: Path, parent: int | None, retained: bytes, identity: os.stat_result
+) -> None:
+	data, info = read_at(journal, parent, 48 * _LIMIT)
+	if not os.path.samestat(info, identity) or data != retained:
+		raise PublicationError("preparation journal replaced; recover the original journal")
+
+
+def _prepare_locked(
+	actual: Path, parent: int | None, increment: str | None, resume: bool, undo: bool
+) -> dict[str, object]:
+	state = actual / "temp"
+	journal = state / "release-prepare.json"
+	with _lock(actual, parent):
+		_check_state(state, parent)
 		if resume or undo:
-			journal_identity = journal.lstat()
-			retained = _read(actual, "temp/release-prepare.json", limit=48 * _LIMIT)
-			plan = record(
-				json.loads(retained),
-				"preparation journal",
-			)
+			retained, identity = read_at(journal, parent, 48 * _LIMIT)
+			plan = record(json.loads(retained), "preparation journal")
 		else:
 			if journal.exists():
 				raise PublicationError("a preparation journal already exists; " + _RECOVERY)
 			if increment is None:
 				raise PublicationError("choose patch, minor or major")
 			plan = _plan(actual, increment)
-			_replace(journal, json.dumps(plan, ensure_ascii=False).encode("utf-8"), 0o600)
-		paths = _apply(actual, plan, undo=undo)
+			retained = json.dumps(plan, ensure_ascii=False).encode("utf-8")
+			write_at(journal, parent, retained, 0o600)
+			data, identity = read_at(journal, parent, 48 * _LIMIT)
+			if data != retained:
+				raise PublicationError("preparation journal changed before applying the plan")
+		_check_state(state, parent)
+		paths = _apply(actual, plan, parent, undo=undo)
+		_check_state(state, parent)
+		_verify_journal(journal, parent, retained, identity)
 		if undo:
-			remove_owned(journal, parent, retained, journal_identity)
-		return {
-			"old": plan["new" if undo else "old"],
-			"new": plan["old" if undo else "new"],
-			"paths": paths,
-		}
-	except (OSError, ValueError, SyntaxError, KeyError) as error:
-		raise PublicationError(f"preparation incomplete: {error}; {_RECOVERY}") from error
-	finally:
-		remove_owned(lock, parent, pid, lock_identity)
+			remove_owned(journal, parent, retained, identity)
+	_check_state(state, parent)
+	if not undo:
+		_verify_journal(journal, parent, retained, identity)
+	return {
+		"old": plan["new" if undo else "old"],
+		"new": plan["old" if undo else "new"],
+		"paths": paths,
+	}

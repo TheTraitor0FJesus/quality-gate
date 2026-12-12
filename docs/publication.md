@@ -28,6 +28,8 @@ Prepare working-tree version metadata with the documented
 [`release prepare`](cli.md#release-prepare) command, then write `.release/notes.md` separately.
 Owner merge supplies authorization; local preparation grants none.
 An unchanged unpublished version requires a proven retained original candidate in its ancestry.
+The search skips unusable or unrelated artifacts and validates each matching candidate under its
+original schema, including the original PR decision for schema 1.
 Without that evidence, preparation reports an unauthorized or unresolved release state. It never
 substitutes the later merge for the original failed release.
 

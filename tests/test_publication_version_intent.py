@@ -146,8 +146,19 @@ def test_direct_push_cannot_supply_a_merge_authorization() -> None:
 	assert api.writes == []
 
 
-@pytest.mark.parametrize("retained", [True, False])
-def test_later_unchanged_merge_never_retries_or_replaces_a_failed_release(retained: bool) -> None:
+def _retain_pending(api: GitHub, retained: str, candidate: dict[str, object]) -> None:
+	if retained != "missing":
+		api.artifact(
+			"release-candidate-pr-6-99-1", {"candidate.json": b"invalid"}, "Unrelated job", []
+		)
+	if retained in {"legacy", "edited-legacy"}:
+		api.persist(_legacy_candidate(api))
+	elif retained == "current":
+		api.persist(candidate)
+
+
+@pytest.mark.parametrize("retained", ["current", "legacy", "missing", "invalid", "edited-legacy"])
+def test_later_unchanged_merge_never_retries_or_replaces_a_failed_release(retained: str) -> None:
 	later = "f" * 40
 
 	class LaterGitHub(GitHub):
@@ -167,16 +178,16 @@ def test_later_unchanged_merge_never_retries_or_replaces_a_failed_release(retain
 	publisher = _publisher(api)
 	candidate = publisher.prepare(7, event=_event(api))["candidate"]
 	assert isinstance(candidate, dict)
-	if retained:
-		api.persist(candidate)
+	_retain_pending(api, retained, candidate)
 	api.commits[later] = {"sha": later, "parents": [{"sha": SOURCE}]}
 	for (revision, path), content in list(api.files.items()):
 		if revision == SOURCE:
 			api.files[(later, path)] = content
-	api.pull["body"] = "edited after the failure"
+	if retained != "legacy":
+		api.pull["body"] = "edited after the failure"
 	next_publisher = Publisher(api, replace(publisher.context, run_source_sha=later))
 	event = {"action": "closed", "pull_request": api.get("/pulls/8")}
-	if retained:
+	if retained in {"current", "legacy"}:
 		result = next_publisher.prepare(8, event=event)
 		assert result == {"status": "no-release", "version": "2.1.0", "release": False}
 		assert (later, ".release/notes.md") not in api.source_reads
@@ -241,9 +252,8 @@ def test_reordered_bump_runs_preserve_the_original_release_and_reject_a_foreign_
 	assert (api.tags, api.releases, api.uploads, api.writes) == published
 
 
-def test_legacy_envelopes_keep_the_original_contract_through_publication_and_recovery() -> None:
-	api = GitHub()
-	candidate = {
+def _legacy_candidate(api: GitHub) -> dict[str, object]:
+	return {
 		"schema": 1,
 		"repository": "o/r",
 		"pr": 7,
@@ -261,6 +271,11 @@ def test_legacy_envelopes_keep_the_original_contract_through_publication_and_rec
 		"origin_run_head_sha": PR_HEAD,
 		"config": tomllib.loads(CONFIG),
 	}
+
+
+def test_legacy_envelopes_keep_the_original_contract_through_publication_and_recovery() -> None:
+	api = GitHub()
+	candidate = _legacy_candidate(api)
 	artifact_id = api.persist(candidate)
 	api.build(candidate)
 	publisher = _publisher(api)

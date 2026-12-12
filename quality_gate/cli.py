@@ -350,6 +350,7 @@ def main() -> int:
 			sys.stdout.write(f"release prepare: incomplete - {error}\n")
 			return 2
 		sys.stdout.write(f"release prepare: {result['old']} -> {result['new']}\n")
+		sys.stdout.write("Originals retained in temp/release-original-*; check for late edits.\n")
 		for path in cast(list[str], result["paths"]):
 			sys.stdout.write(f"{path}\n")
 		return 0
