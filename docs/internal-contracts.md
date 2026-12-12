@@ -21,7 +21,7 @@ Read-only checkouts and candidate snapshots use a private hashed workspace
 per repository under the user-local system temporary directory. Every consumer repository must ignore its root
 `temp/` directory in `.gitignore`, for example `/temp/`. Cache staging and atomic replacement
 files remain beside their persistent targets. `sync`, `setup`, rollback, confirmed prune,
-`format`, and `edit-setup` are explicit mutation commands. An `edit-check` request with
+`format`, `edit-setup`, and [`release prepare`](cli.md#release-prepare) are explicit mutation commands. An `edit-check` request with
 `phase: "write"` applies approved Ruff fixes and formatting only; `phase: "validate"` is
 read-only. Omitting `phase` preserves the earlier synchronous writer-and-diagnostics behavior.
 

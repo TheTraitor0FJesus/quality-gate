@@ -14,6 +14,53 @@ prints usage without running checks. Each command accepts its own help option.
 Successful checks exit 0, blocking findings exit 1, and unavailable verification
 or invalid arguments exit 2. Edit protocols specify their status mappings below.
 
+## release prepare
+
+```text
+quality-gate [--root ROOT] release prepare patch|minor|major
+quality-gate [--root ROOT] release prepare --resume
+quality-gate [--root ROOT] release prepare --undo
+```
+
+Prepares a normal SemVer increment from the current valid `.release/version.toml` and updates every
+projection in `.release/publisher.toml`. TOML dotted keys, JSON dotted keys and single literal Python
+assignments support optional prefixes. The command parses data without importing repository code.
+It preserves unrelated bytes, comments, line endings and file modes. It reports old/new versions and
+changed paths. It edits working-tree metadata without staging, committing, tagging, networking,
+publishing, changing notes or advancing selected policy/workflow pins. See
+[release activation](concepts.md#evidence-and-release-activation).
+
+An optional `.release/preparation.toml` declares schema 1 and `registrations`, each with `path`,
+`key` and `kind`. A `version-map` adds `v<new>` mapped to `<new>` to a literal Python dictionary.
+A `candidate-policy` extends a literal `frozenset` with `v<new>`; a `historical-policy` retains
+`v<old>`. These require unique multiline literals and preserve existing entries. This provider-owned
+configuration declares deterministic bookkeeping; generic consumer preparation has no provider
+source-path rules. Version projections still own scalar updates.
+
+Preparation validates the complete edit plan before version writes and retains it in
+`temp/release-prepare.json`. Missing, duplicate, inconsistent or unsupported fields and unsafe
+symlink/reparse paths fail. A pending working-tree version or a committed bump relative to the
+known remote default base prevents a repeated bump. A retained journal also prevents repetition.
+Exit 2 means incomplete preparation, with recovery guidance, never partial success.
+
+After an interrupted write, `--resume` completes that exact plan and `--undo` restores its original
+metadata. Both revalidate the plan and all current files. Concurrent user changes block recovery
+and remain untouched. Reconcile such changes with the retained before/after bytes manually before
+retrying. A stale `temp/release-prepare.lock` requires confirming that its recorded process has exited
+before removing only that lock. Never remove an active preparation's lock.
+
+Preparation requires hard links on the working filesystem. It briefly moves each original to
+a sibling named `.release-held-<id>` and installs the new file only if the name is still free.
+If another writer takes the name or the process stops during this step, keep both files.
+Compare the saved file with the journal before restoring a missing original or reconciling
+conflicting edits. Then resume or undo the plan.
+
+To choose a different increment before committing, undo the previous preparation and prepare again.
+After committing, retain the journal until the candidate is resolved; a changed HEAD requires manual
+reconciliation rather than undoing committed metadata. Once the candidate has been merged or
+abandoned and the journal reconciled, remove only that old journal before preparing another release.
+The command cannot infer publication from a local commit. See [source preparation](release.md#prepare-a-candidate).
+
 ## check
 
 ```text

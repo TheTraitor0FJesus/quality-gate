@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
 	from .contracts import ValidationError
@@ -90,6 +90,19 @@ def parser() -> argparse.ArgumentParser:
 		"--cache-dir", type=Path, help="Inspect a non-default Quality Gate cache directory."
 	)
 	subcommands.add_parser("version", help="Print the installed Quality Gate version.")
+	release_parser = subcommands.add_parser("release", help="Prepare local release metadata.")
+	release_commands = release_parser.add_subparsers(dest="release_command", required=True)
+	prepare_parser = release_commands.add_parser(
+		"prepare", help="Prepare a recoverable working-tree version increment."
+	)
+	prepare_parser.add_argument("increment", nargs="?", choices=("patch", "minor", "major"))
+	recovery = prepare_parser.add_mutually_exclusive_group()
+	recovery.add_argument(
+		"--resume", action="store_true", help="Complete the retained preparation plan."
+	)
+	recovery.add_argument(
+		"--undo", action="store_true", help="Restore metadata from the retained plan."
+	)
 	return result
 
 
@@ -323,6 +336,23 @@ def _run_standard_command(arguments: argparse.Namespace) -> int:
 
 def main() -> int:
 	arguments = parser().parse_args()
+	if arguments.command == "release":
+		from .publication import PublicationError
+		from .release_prepare import prepare_local
+
+		if arguments.increment and (arguments.resume or arguments.undo):
+			parser().error("an increment cannot be combined with --resume or --undo")
+		try:
+			result = prepare_local(
+				arguments.root, arguments.increment, resume=arguments.resume, undo=arguments.undo
+			)
+		except (PublicationError, OSError) as error:
+			sys.stdout.write(f"release prepare: incomplete - {error}\n")
+			return 2
+		sys.stdout.write(f"release prepare: {result['old']} -> {result['new']}\n")
+		for path in cast(list[str], result["paths"]):
+			sys.stdout.write(f"{path}\n")
+		return 0
 	if arguments.command == "runtimes":
 		from .runtime_cli import runtimes
 

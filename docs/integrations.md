@@ -7,9 +7,9 @@ See [release activation](concepts.md#evidence-and-release-activation).
 ## Dependabot updates
 
 [Dependabot configuration](../.github/dependabot.yml) selects dependency ecosystems
-and schedules. The [release-decision workflow](../.github/workflows/dependabot-release-decision.yml)
-adds an explicit no-release decision without overwriting an existing decision. It
-runs trusted base code, with an App-originated edit triggering validation again.
+and schedules. Unchanged-version bot PRs need no release declaration or PR-body mutation.
+The [release-intent contract](publication.md#release-intent) treats their version metadata
+in the same way as other PRs.
 
 The [protected auto-merge controller](../.github/workflows/dependabot-auto-merge.yml)
 checks the bot, same-repository head/base, draft state and current head. It clears
@@ -22,18 +22,17 @@ Before enabling squash auto-merge, the controller requires strict up-to-date
 enforces required checks and reviews. The controller checks out no PR code.
 Its current route uses the repository App, without a separate alerts token.
 
-Both workflows use `pull_request_target`. GitHub's [workflow execution policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
+The controller uses `pull_request_target`. GitHub's [workflow execution policy](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution)
 blocks this event by default in public repositories, so an administrator must allow
-it. Scope the policy to only `.github/workflows/dependabot-auto-merge.yml` and
-`.github/workflows/dependabot-release-decision.yml`, and set the permitted event list
+it. Scope the policy to only `.github/workflows/dependabot-auto-merge.yml`, and set the permitted event list
 to only `pull_request_target`. Do not target all workflows or add this event to a
 broader event allowlist. Repository, organization and enterprise policies layer, so
-any applicable higher-level event restriction must also permit this event for these
-workflow paths. If an applicable policy restricts actors too, allow `dependabot[bot]`
-for these workflows.
+any applicable higher-level event restriction must also permit this event for this
+workflow path. If an applicable policy restricts actors too, allow `dependabot[bot]`
+for this workflow.
 
-Each workflow checks the PR author login and bot type in its job condition before
-any runner starts. The auto-merge workflow also requires a same-repository head and
+The controller checks the PR author login and bot type in its job condition before
+any runner starts. It also requires a same-repository head and
 base. Other PRs can leave a skipped run in Actions history, without starting a job,
 failing a check or sending a failure notification. These automation jobs are not
 required status checks; `Quality Gate` remains the required check.

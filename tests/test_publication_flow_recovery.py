@@ -27,8 +27,7 @@ def test_recovery_requires_original_envelope_and_preserves_its_identity() -> Non
 	assert result["status"] == "build-required"
 	assert api.writes == []
 	api.pull["body"] = BODY.replace("Общая публикация", "Новая декларация")
-	with pytest.raises(PublicationError, match="original"):
-		publisher.recover(7)
+	assert publisher.recover(7)["candidate_artifact_id"] == artifact_id
 	assert api.writes == []
 
 

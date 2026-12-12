@@ -4,24 +4,25 @@ import hashlib
 import re
 from collections.abc import Mapping
 
-from .publication import PublicationError, parse_decision, prepare
+from .publication import PublicationError, parse_decision, prepare, prepare_version
 from .publication_artifacts import json_record
 from .publication_config import validate_config
 from .publication_evidence import positive, record, records
 from .publication_flow_context import _PublisherContext
 from .publication_flow_support import (
-	DEPENDABOT_LOGIN,
 	MAX_NOTES_BYTES,
-	MAX_PULL_FILES,
 	PAGE_SIZE,
 	RECEIPT_MARKER,
-	WORKFLOW_YAML_PATH,
 	_authority,
 	_projection,
 	_toml,
 	canonical,
 	sha,
 )
+
+_MAX_COMMITS = 250
+_MERGE_PARENTS = 2
+_VERSION_SCHEMA = 2
 
 
 class _Preparation(_PublisherContext):
@@ -89,70 +90,31 @@ class _Preparation(_PublisherContext):
 			raise PublicationError("publication requires an owner-merged PR")
 		return pull
 
-	def _dependabot_workflow_only(
-		self,
-		number: int,
-		event_pull: Mapping[str, object],
-		pull: Mapping[str, object],
-	) -> bool:
-		"""Recognize only a complete, stable Dependabot workflow-YAML-only file list."""
-		event_user = record(event_pull.get("user"), "original PR author")
-		current_user = record(pull.get("user"), "current PR author")
-		event_head = record(event_pull.get("head"), "original PR head")
-		current_head = record(pull.get("head"), "current PR head")
-		event_base = record(event_pull.get("base"), "original PR base")
-		current_base = record(pull.get("base"), "current PR base")
-		if (
-			event_user.get("login") != DEPENDABOT_LOGIN
-			or event_user.get("type") != "Bot"
-			or current_user.get("login") != DEPENDABOT_LOGIN
-			or current_user.get("type") != "Bot"
-			or event_head.get("sha") != current_head.get("sha")
-			or event_base.get("sha") != current_base.get("sha")
-			or event_base.get("ref") != current_base.get("ref")
-		):
-			return False
-
-		changed_file_count = pull.get("changed_files")
-		if (
-			type(changed_file_count) is not int
-			or changed_file_count <= 0
-			or changed_file_count > MAX_PULL_FILES
-		):
-			return False
-		page_count = (changed_file_count + PAGE_SIZE - 1) // PAGE_SIZE
-		found = 0
-		for page in range(1, page_count + 1):
-			files = records(
-				self.api.get(f"/pulls/{number}/files?per_page={PAGE_SIZE}&page={page}"),
-				"PR changed files",
-			)
-			if not files or len(files) > PAGE_SIZE:
-				return False
-			for changed_file in files:
-				filename = changed_file.get("filename")
-				previous_filename = changed_file.get("previous_filename")
-				if not isinstance(filename, str) or WORKFLOW_YAML_PATH.fullmatch(filename) is None:
-					return False
-				if previous_filename is not None and (
-					not isinstance(previous_filename, str)
-					or WORKFLOW_YAML_PATH.fullmatch(previous_filename) is None
-				):
-					return False
-			found += len(files)
-		if found != changed_file_count:
-			return False
-
-		latest = record(self.api.get(f"/pulls/{number}"), "current PR")
-		latest_head = record(latest.get("head"), "latest PR head")
-		latest_base = record(latest.get("base"), "latest PR base")
-		return (
-			latest_head.get("sha") == current_head.get("sha")
-			and latest_base.get("sha") == current_base.get("sha")
-			and latest_base.get("ref") == current_base.get("ref")
-			and latest.get("changed_files") == changed_file_count
-			and latest.get("body") == pull.get("body")
-		)
+	def _predecessor(self, source: str, base: str, head: str, count: int) -> str:
+		"""Prove the frozen event's pre-merge base on the exact integration graph."""
+		if not 0 < count <= _MAX_COMMITS:
+			raise PublicationError("merge predecessor is unresolved: invalid PR commit count")
+		cursor = source
+		for distance in range(count):
+			commit = record(self.api.get(f"/git/commits/{cursor}"), "integration commit")
+			if commit.get("sha") != cursor:
+				raise PublicationError("integration commit identity conflicts")
+			parents = records(commit.get("parents"), "integration parents")
+			identities = [sha(parent.get("sha")) for parent in parents]
+			if len(identities) == _MERGE_PARENTS and distance == 0:
+				if identities != [base, head]:
+					raise PublicationError("merge parents differ from the frozen base and PR head")
+				return base
+			if len(identities) != 1:
+				raise PublicationError("merge predecessor is unresolved")
+			cursor = identities[0]
+			if cursor == base:
+				if distance not in {0, count - 1}:
+					raise PublicationError("ambiguous rebased PR predecessor")
+				return base
+			if cursor == source:
+				raise PublicationError("integration commit graph contains a cycle")
+		raise PublicationError("merge predecessor is unresolved; retain the original merge event")
 
 	def _metadata(self, source: str) -> tuple[str, dict[str, object], list[str]]:
 		version = _authority(self.api.source(source, ".release/version.toml"))
@@ -164,6 +126,44 @@ class _Preparation(_PublisherContext):
 		]
 		return version, config, projections
 
+	def _integration(
+		self, number: int, event: Mapping[str, object], validation_only: bool
+	) -> tuple[dict[str, object], str, str, int]:
+		pull = self._pull(number, merged=not validation_only)
+		original = record(event.get("pull_request"), "original PR event")
+		if original.get("number") != number:
+			raise PublicationError("original event identifies another PR")
+		source = sha(pull.get("merge_commit_sha"))
+		head = sha(record(pull.get("head"), "PR head").get("sha"))
+		original_base = record(original.get("base"), "original PR base")
+		if (
+			record(original.get("head"), "original PR head").get("sha") != head
+			or original_base.get("ref") != record(pull.get("base"), "PR base").get("ref")
+			or record(original_base.get("repo"), "original base repository").get("full_name")
+			!= self.context.repository
+		):
+			raise PublicationError("event differs from the exact PR integration identity")
+		if not validation_only and (
+			event.get("action") != "closed"
+			or original.get("merged") is not True
+			or original.get("merge_commit_sha") != source
+			or source != self.context.run_source_sha
+			or head != self.context.run_head_sha
+			or original.get("merged_at") != pull.get("merged_at")
+			or record(original.get("merged_by"), "original merger") != pull.get("merged_by")
+		):
+			raise PublicationError("event does not authorize the exact final merged source")
+		count = positive(original.get("commits"), "PR commit count")
+		base = self._predecessor(source, sha(original_base.get("sha")), head, count)
+		if validation_only:
+			if pull.get("merged") is True or source != self.context.run_source_sha:
+				raise PublicationError(
+					"validation requires this run's exact proposed integration commit"
+				)
+			if record(pull.get("base"), "PR base").get("sha") != base:
+				raise PublicationError("proposed integration base moved; rerun validation")
+		return pull, source, base, count
+
 	def prepare(
 		self,
 		number: int,
@@ -172,79 +172,46 @@ class _Preparation(_PublisherContext):
 		validation_only: bool = False,
 	) -> dict[str, object]:
 		"""Resolve exact PR source and return validated, no-release, or a candidate envelope."""
-		pull = self._pull(number, merged=not validation_only)
-		original = record(event.get("pull_request"), "original PR event")
-		if original.get("number") != number or original.get("body") != pull.get("body"):
-			raise PublicationError(
-				"current PR decision differs from the original event; restore its body"
-			)
-		source = (
-			sha(record(pull.get("head"), "PR head").get("sha"))
-			if validation_only
-			else sha(pull.get("merge_commit_sha"))
-		)
-		if not validation_only and (
-			event.get("action") != "closed"
-			or original.get("merged") is not True
-			or original.get("merge_commit_sha") != source
-			or source != self.context.run_source_sha
-			or record(original.get("head"), "original PR head").get("sha")
-			!= self.context.run_head_sha
-		):
-			raise PublicationError("event does not authorize the exact final merged source")
+		pull, source, base, count = self._integration(number, event, validation_only)
 		version, config, projections = self._metadata(source)
-		base = sha(record(pull.get("base"), "PR base").get("sha"))
-		completed = (
-			self._completed(pull, source, version, config, projections)
-			if not validation_only
-			else None
-		)
-		if completed is not None:
-			return completed
-		if not validation_only and self._original_artifacts(number):
-			return self.recover(number)
 		base_version = _authority(self.api.source(base, ".release/version.toml"))
+		if version != base_version and not validation_only:
+			completed = self._completed(pull, source, version, config, projections)
+			if completed is not None:
+				return completed
+			if self._original_artifacts(number):
+				return self.recover(number)
 		baseline = self._baseline()
-		body = str(original.get("body") or "")
-		try:
-			result = prepare(
-				body=body,
-				version=version,
-				base_version=base_version,
-				baseline=baseline,
-				projections=projections,
+		result = prepare_version(
+			version=version, base_version=base_version, baseline=baseline, projections=projections
+		)
+		if (
+			not result["release"]
+			and version != baseline
+			and not self._pending_authorized(source, version)
+		):
+			raise PublicationError(
+				"unauthorized/unresolved release state: unchanged unpublished version; "
+				"recover the original authorized PR, never this unrelated merge"
 			)
-		except PublicationError as error:
-			if (
-				str(error) != "exactly one second-level Release section is required"
-				or not self._dependabot_workflow_only(number, original, pull)
-			):
-				raise
-			result = prepare(
-				body=(
-					"## Release\n\n"
-					"- No release: Dependabot updated GitHub Actions workflow YAML only."
-				),
-				version=version,
-				base_version=base_version,
-				baseline=baseline,
-				projections=projections,
-			)
+		notes = ""
+		if result["release"]:
+			notes = self.api.source(source, ".release/notes.md")
+			if not notes.strip() or len(notes.encode("utf-8")) > MAX_NOTES_BYTES:
+				raise PublicationError("source release notes must be nonempty and at most 64 KiB")
 		if validation_only:
 			return result
 		if not result["release"]:
 			return {**result, "status": "no-release"}
-		notes = self.api.source(source, ".release/notes.md")
-		if not notes.strip() or len(notes.encode("utf-8")) > MAX_NOTES_BYTES:
-			raise PublicationError("source release notes must be nonempty and at most 64 KiB")
 		candidate = {
-			"schema": 1,
+			"schema": _VERSION_SCHEMA,
 			"repository": self.context.repository,
 			"pr": number,
 			"source_sha": source,
 			"base_sha": base,
-			"merged_at": original.get("merged_at"),
-			"body": original.get("body"),
+			"merged_at": pull.get("merged_at"),
+			"base_version": base_version,
+			"integration_commits": count,
 			"version": version,
 			"notes": notes,
 			"notes_sha256": hashlib.sha256(notes.encode("utf-8")).hexdigest(),
@@ -262,6 +229,30 @@ class _Preparation(_PublisherContext):
 			"candidate": candidate,
 		}
 
+	def _pending_authorized(self, source: str, version: str) -> bool:
+		for artifact in self.artifacts.pages("/actions/artifacts", "artifacts"):
+			match = re.fullmatch(
+				r"release-candidate-pr-([0-9]+)-[0-9]+-[0-9]+", str(artifact.get("name"))
+			)
+			if match is None or artifact.get("expired") is not False:
+				continue
+			candidate = self._candidate(
+				int(match[1]), positive(artifact.get("id"), "candidate artifact ID")
+			)
+			if candidate.get("schema") != _VERSION_SCHEMA or candidate.get("version") != version:
+				continue
+			original = sha(candidate.get("source_sha"))
+			comparison = record(
+				self.api.get(f"/compare/{original}...{source}"), "pending release ancestry"
+			)
+			if (
+				comparison.get("status") in {"ahead", "identical"}
+				and record(comparison.get("merge_base_commit"), "pending merge base").get("sha")
+				== original
+			):
+				return True
+		return False
+
 	def _existing(self, version: str) -> dict[str, object] | None:
 		matches = [item for item in self._releases() if item.get("tag_name") == f"v{version}"]
 		if len(matches) > 1:
@@ -276,16 +267,6 @@ class _Preparation(_PublisherContext):
 		config: Mapping[str, object],
 		projections: list[str],
 	) -> dict[str, object] | None:
-		# An absent section must reach normal preparation; explicit no-release decisions
-		# must not inspect an older publication's legacy receipt.
-		try:
-			decision = parse_decision(str(pull.get("body") or ""))
-		except PublicationError as error:
-			if str(error) != "exactly one second-level Release section is required":
-				raise
-			return None
-		if "No release" in decision:
-			return None
 		release = self._existing(version)
 		if release is None or release.get("draft") is True:
 			return None
@@ -294,6 +275,10 @@ class _Preparation(_PublisherContext):
 			raise PublicationError("existing publication lacks the original candidate receipt")
 		receipt = json_record(body.split(RECEIPT_MARKER)[1].removesuffix("-->\n").encode("utf-8"))
 		candidate = record(receipt.get("candidate"), "completed candidate")
+		if candidate.get("source_sha") != source or candidate.get("pr") != pull.get("number"):
+			raise PublicationError(
+				"existing publication belongs to a different authorized candidate"
+			)
 		self._validate_candidate(candidate, pull)
 		if candidate.get("config") != config or any(item != version for item in projections):
 			raise PublicationError("completed release source projections or contract conflict")
@@ -301,6 +286,67 @@ class _Preparation(_PublisherContext):
 		return {"status": "already-complete", "version": version, "source_sha": source}
 
 	def _validate_candidate(
+		self, candidate: Mapping[str, object], pull: Mapping[str, object]
+	) -> None:
+		if candidate.get("schema") == 1:
+			self._validate_legacy_candidate(candidate, pull)
+			return
+		if type(candidate.get("schema")) is not int or candidate.get("schema") != _VERSION_SCHEMA:
+			raise PublicationError("unsupported retained candidate schema")
+		source = sha(candidate.get("source_sha"))
+		base = sha(candidate.get("base_sha"))
+		head = sha(candidate.get("origin_run_head_sha"))
+		self._predecessor(
+			source, base, head, positive(candidate.get("integration_commits"), "PR commit count")
+		)
+		version, config, projections = self._metadata(source)
+		notes = self.api.source(source, ".release/notes.md")
+		base_version = _authority(self.api.source(base, ".release/version.toml"))
+		if (
+			candidate.get("repository") != self.context.repository
+			or candidate.get("provider_repository") != self.context.provider_repository
+			or candidate.get("pr") != pull.get("number")
+			or source != pull.get("merge_commit_sha")
+			or head != record(pull.get("head"), "PR head").get("sha")
+			or candidate.get("merged_at") != pull.get("merged_at")
+			or candidate.get("version") != version
+			or candidate.get("base_version") != base_version
+			or version == base_version
+			or candidate.get("config") != config
+			or candidate.get("notes") != notes
+			or not notes.strip()
+			or len(notes.encode("utf-8")) > MAX_NOTES_BYTES
+			or candidate.get("notes_sha256") != hashlib.sha256(notes.encode("utf-8")).hexdigest()
+			or any(item != version for item in projections)
+		):
+			raise PublicationError(
+				"retained candidate conflicts with authorization or exact source"
+			)
+		sha(candidate.get("provider_sha"))
+
+	def _validate_transition(self, candidate: Mapping[str, object]) -> None:
+		version, _, projections = self._metadata(sha(candidate["source_sha"]))
+		base_version = _authority(
+			self.api.source(sha(candidate["base_sha"]), ".release/version.toml")
+		)
+		baseline = self._baseline()
+		if candidate.get("schema") == 1:
+			prepare(
+				body=str(candidate["body"]),
+				version=version,
+				base_version=base_version,
+				baseline=baseline,
+				projections=projections,
+			)
+		else:
+			prepare_version(
+				version=version,
+				base_version=base_version,
+				baseline=baseline,
+				projections=projections,
+			)
+
+	def _validate_legacy_candidate(
 		self, candidate: Mapping[str, object], pull: Mapping[str, object]
 	) -> None:
 		source = sha(candidate.get("source_sha"))
@@ -391,15 +437,7 @@ class _Preparation(_PublisherContext):
 		if len({canonical(candidate) for _, candidate in candidates}) != 1:
 			raise PublicationError("original candidate envelope lookup is ambiguous")
 		artifact_id, candidate = min(candidates, key=lambda item: item[0])
-		prepare(
-			body=str(candidate["body"]),
-			version=version,
-			base_version=_authority(
-				self.api.source(sha(candidate["base_sha"]), ".release/version.toml")
-			),
-			baseline=self._baseline(),
-			projections=projections,
-		)
+		self._validate_transition(candidate)
 		return {
 			"status": "build-required",
 			"version": version,

@@ -25,6 +25,8 @@ required_documents = [
     ".release/version.toml",
     ".release/notes.md",
     ".release/publisher.toml",
+    ".release/preparation.toml",
+    "docs/publication-recovery.md",
     "README.md",
     "docs/consumer-setup.md",
     "docs/operations.md",
