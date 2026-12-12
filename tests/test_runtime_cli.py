@@ -228,6 +228,15 @@ def test_runtimes_json_reports_missing_runtime_and_missing_policy_without_losing
 	cache = short_runtime_cache
 	_policy_release(tmp_path / "source")
 	PolicyCache(cache).sync(tmp_path / "source")
+	path = root / "quality-gate.toml"
+	first, second = path.read_text(encoding="utf-8").split('name = "missing"')
+	path.write_text(
+		first
+		+ 'name = "missing"'
+		+ second.replace("dependency_inputs = []", 'dependency_inputs = ["requirements.txt"]'),
+		encoding="utf-8",
+	)
+	(root / "requirements.txt").write_bytes(b"fixture==1")
 	_prepare_runtime(root, cache, "ready")
 	shutil.rmtree(cache / "releases" / "v2.0.0")
 

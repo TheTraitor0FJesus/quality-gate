@@ -70,7 +70,11 @@ def test_managed_ruff_owns_external_tests_and_auxiliary_files(
 		encoding="utf-8",
 	)
 	code, changed = check()
-	assert (code, changed["reason"]) == (2, "runtime"), changed
+	assert (code, changed["status"]) == (0, "passed"), changed
+	before = repaired["selections"][0]
+	after = changed["selections"][0]
+	assert after["python"] == before["python"]
+	assert after["runtime_fingerprint"] != before["runtime_fingerprint"]
 
 
 def test_managed_ruff_reports_noqa_only_with_complete_file_evidence(

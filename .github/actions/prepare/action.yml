@@ -128,6 +128,8 @@ runs:
         if [[ "$policy_bootstrap" == "true" ]]; then
           python -m pip install -r .release/requirements-runtime.txt
           python scripts/release_adapter.py bootstrap-setup --policy-release "$QUALITY_GATE_RELEASE"
+        elif [[ "$GITHUB_JOB" == "pytest" ]]; then
+          PYTHONPATH="$GITHUB_WORKSPACE/.quality-gate-ci" python -m quality_gate setup
         else
           quality-gate setup
         fi

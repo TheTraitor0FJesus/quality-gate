@@ -171,7 +171,7 @@ def runtime_tooling_script() -> str:
 		"        raise SystemExit('prepared component runtime is unavailable')\n"
 		"    print(f'runtime tooling: {runtime.python}', flush=True)\n"
 		"    for tool in ('coverage', 'pytest'):\n"
-		"        command = [str(runtime.python), '-m', tool, '--version']\n"
+		"        command = [str(runtime.python), '-B', '-m', tool, '--version']\n"
 		"        result = subprocess.run(command, capture_output=True, text=True, check=True)\n"
 		"        print(f'{command}: exit={result.returncode} "
 		"{result.stdout.strip()}', flush=True)\n"

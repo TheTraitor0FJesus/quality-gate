@@ -25,26 +25,28 @@ from test_edit_check import (
 )
 
 from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager, runtime_identity
+from quality_gate.runtime import RuntimeManager
 
 pytest_plugins = ("test_edit_check",)
 
 
 def test_version_probe_never_runs_installed_startup_hooks(tmp_path: Path, edit_cache: Path) -> None:
-	managed(tmp_path, edit_cache)
+	managed(tmp_path, edit_cache, setup=False)
 	manifest = load_manifest(tmp_path)
-	manager = RuntimeManager(edit_cache)
-	runtime = manager.path_for(tmp_path, runtime_identity(tmp_path, manifest, manifest.python[0]))
-	site = runtime / (
-		"Lib/site-packages"
-		if os.name == "nt"
-		else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-	)
 	marker = tmp_path / "startup-executed.txt"
-	(site / "edit_probe_side_effect.pth").write_text(
-		f"import pathlib; pathlib.Path({str(marker)!r}).write_bytes(b'executed')\n",
-		encoding="utf-8",
-	)
+
+	def install(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
+		site = python.parent.parent / (
+			"Lib/site-packages"
+			if os.name == "nt"
+			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+		)
+		(site / "edit_probe_side_effect.pth").write_text(
+			f"import pathlib; pathlib.Path({str(marker)!r}).write_bytes(b'executed')\n",
+			encoding="utf-8",
+		)
+
+	RuntimeManager(edit_cache).ensure(tmp_path, manifest, manifest.python[0], install=install)
 	exit_code, result = invoke(request(tmp_path, edit_cache, "src/example.py"))
 	assert exit_code == 0, result
 	assert not marker.exists(), "Version probing must not execute installed project startup hooks"
