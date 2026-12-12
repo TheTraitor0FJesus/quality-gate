@@ -9,19 +9,24 @@ declaration and evidence formats.
 1. Review published releases and classify the accumulated unreleased product changes for the
    candidate. A feature-target PR carries its impact forward; prepare the release on the final
    default-target PR.
-2. Update `.release/version.toml` and the product projections declared in `.release/publisher.toml`
-   together. Keep the provider's `quality-gate.toml` on the latest published policy while preparing
-   the candidate. The canonical consumer template projects the product release.
-   Register the candidate in `quality_gate/release_contract.py` and in the explicit supported-policy
-   set in `quality_gate/edit_protocol.py`. Retain the previous published release in
-   `RELEASED_EDIT_POLICIES` in `tests/edit_check_support78.py`. The policy matrix and candidate wheel tests
-   verify old pins and the new release before activation.
-3. Replace `.release/notes.md` with Russian user-visible changes and any required adaptation for this
+2. Run [`quality-gate release prepare patch|minor|major`](cli.md#release-prepare) from the
+   repository root. It updates the authority, declared projections and the explicit provider-owned
+   registrations in [preparation configuration](../.release/preparation.toml). The source manifest
+   stays on its published policy. The candidate inventory and supported-policy set gain the new
+   version; the historical test matrix retains the previous version.
+3. Review compatibility decisions. The command carries forward the existing inventory and policy
+   support; it does not decide dependency or tool changes, historical behavior cutoffs, platform
+   support or semantic release impact. Preserve published inventories and exercise the policy matrix
+   and candidate wheel tests when those decisions change.
+4. Replace `.release/notes.md` with Russian user-visible changes and any required adaptation for this
    candidate. Include only accumulated changes selected for the candidate; published release pages
    remain the history.
-4. Declare the release decision in the PR using the [shared publication guide](publication.md).
-   Internal-only changes need an explicit no-release decision. The owner authorizes publication by
-   merging the final default-target PR.
+5. Review and commit the complete candidate. The owner authorizes publication by merging the final
+   default-target PR. An unchanged version requests no release. PR prose does not control publication.
+
+For interrupted local preparation, use the [CLI recovery options](cli.md#release-prepare). Source
+release metadata validation remains the final authority; local preparation does not prove a
+publishable transition or authorize publication.
 
 The workflow and Markdown parser dependencies are declared in `pyproject.toml` and hash-locked in
 `.release/requirements-runtime.txt`; the release requirements include that lock. The release

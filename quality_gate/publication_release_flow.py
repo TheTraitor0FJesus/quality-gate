@@ -3,14 +3,13 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 
-from .publication import PublicationError, image_repository, prepare
+from .publication import PublicationError, image_repository
 from .publication_artifacts import json_record
 from .publication_config import strings, validate_identities
 from .publication_evidence import digest, positive, record, records
 from .publication_flow_context import _PublisherContext
 from .publication_flow_support import (
 	RECEIPT_MARKER,
-	_authority,
 	_unique_receipt_image,
 	canonical,
 	sha,
@@ -276,15 +275,7 @@ class _ReleaseFlow(_PublisherContext):
 		)
 		if completed is not None:
 			return completed
-		prepare(
-			body=str(candidate["body"]),
-			version=version,
-			base_version=_authority(
-				self.api.source(sha(candidate["base_sha"]), ".release/version.toml")
-			),
-			baseline=self._baseline(),
-			projections=projections,
-		)
+		self._validate_transition(candidate)
 		identities, contents, proofs, image_receipt, image_writer_proof = self._deliverables(
 			candidate, candidate_artifact_id
 		)

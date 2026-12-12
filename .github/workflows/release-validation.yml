@@ -1,4 +1,4 @@
-name: Release decision validation
+name: Release version validation
 
 on:
   pull_request:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Validate release decision
+    name: Validate release version
     uses: ./.github/workflows/release-prepare.yml
     with:
       pr-number: ${{ format('{0}', github.event.pull_request.number) }}

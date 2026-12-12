@@ -23,10 +23,6 @@ class _PublisherContext(Protocol):
 
 	def _pull(self, number: int, *, merged: bool) -> dict[str, object]: ...
 
-	def _dependabot_workflow_only(
-		self, number: int, event_pull: Mapping[str, object], pull: Mapping[str, object]
-	) -> bool: ...
-
 	def _metadata(self, source: str) -> tuple[str, dict[str, object], list[str]]: ...
 
 	def prepare(
@@ -47,6 +43,8 @@ class _PublisherContext(Protocol):
 	def _validate_candidate(
 		self, candidate: Mapping[str, object], pull: Mapping[str, object]
 	) -> None: ...
+
+	def _validate_transition(self, candidate: Mapping[str, object]) -> None: ...
 
 	def _candidate(self, number: int, artifact_id: int) -> dict[str, object]: ...
 

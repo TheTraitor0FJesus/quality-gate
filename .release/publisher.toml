@@ -22,6 +22,12 @@ path = "quality_gate/release_contract.py"
 format = "python"
 key = "UNIFIED_RELEASE_PACKAGE_VERSION"
 
+[[projections]]
+path = "quality_gate/release_contract.py"
+format = "python"
+key = "UNIFIED_RELEASE"
+prefix = "v"
+
 [[producers]]
 name = "linux"
 job = "Build linux"

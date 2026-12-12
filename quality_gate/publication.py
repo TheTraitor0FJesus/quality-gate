@@ -153,3 +153,34 @@ def prepare(
 				"stale version: prepare one normal next major, minor or patch increment"
 			)
 	return {"status": "validated", "version": version, "release": release}
+
+
+def prepare_version(
+	*, version: str, base_version: str, baseline: str, projections: Sequence[str]
+) -> dict[str, object]:
+	"""Validate source intent; PR prose belongs only to the historical v1 contract."""
+	current = _version(version)
+	previous = _version(base_version)
+	published = _version(baseline)
+	if any(item != version for item in projections):
+		raise PublicationError("native version projections disagree with the authority")
+	if current < previous or current < published:
+		raise PublicationError(
+			"stale source version is downgraded relative to its predecessor or baseline"
+		)
+	if current != previous:
+		if previous != published:
+			raise PublicationError(
+				"predecessor version differs from the published baseline; "
+				"recover the original release first"
+			)
+		major, minor, patch = published
+		if version not in {
+			f"{major + 1}.0.0",
+			f"{major}.{minor + 1}.0",
+			f"{major}.{minor}.{patch + 1}",
+		}:
+			raise PublicationError(
+				"stale version: prepare one normal next major, minor or patch increment"
+			)
+	return {"status": "validated", "version": version, "release": current != previous}

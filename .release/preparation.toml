@@ -1,0 +1,16 @@
+schema = 1
+
+[[registrations]]
+path = "quality_gate/release_contract.py"
+key = "UNIFIED_RELEASE_PACKAGE_VERSIONS"
+kind = "version-map"
+
+[[registrations]]
+path = "quality_gate/edit_protocol.py"
+key = "SUPPORTED_POLICIES"
+kind = "candidate-policy"
+
+[[registrations]]
+path = "tests/edit_check_support78.py"
+key = "RELEASED_EDIT_POLICIES"
+kind = "historical-policy"

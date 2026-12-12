@@ -22,15 +22,6 @@ PAGE_SIZE = 100
 MAX_NOTES_BYTES = 64 * 1024
 
 
-MAX_PULL_FILES = 3000
-
-
-DEPENDABOT_LOGIN = "dependabot[bot]"
-
-
-WORKFLOW_YAML_PATH = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
-
-
 class GitHub(Protocol):
 	"""External GitHub and registry operations, controlled by behavioral fixtures."""
 
@@ -101,18 +92,29 @@ def _projection(content: str, projection: Mapping[str, object]) -> str:
 	if not isinstance(key, str):
 		raise PublicationError("projection key is required")
 	if kind == "python":
+		tree = ast.parse(content)
+		assignments = [
+			node
+			for node in ast.walk(tree)
+			if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id == key
+		]
 		values = [
 			node.value.value
-			for node in ast.parse(content).body
+			for node in tree.body
 			if isinstance(node, ast.Assign)
 			and isinstance(node.value, ast.Constant)
+			and len(node.targets) == 1
 			and any(isinstance(target, ast.Name) and target.id == key for target in node.targets)
 		]
-		if len(values) != 1:
+		if len(values) != 1 or len(assignments) != 1:
 			raise PublicationError("Python projection requires one literal assignment")
 		value = values[0]
 	else:
-		value = json.loads(content) if kind == "json" else _toml(content)
+		value = (
+			json.loads(content, object_pairs_hook=_unique_json)
+			if kind == "json"
+			else _toml(content)
+		)
 		if kind not in {"json", "toml"}:
 			raise PublicationError("unknown projection format")
 		for part in key.split("."):
@@ -121,6 +123,15 @@ def _projection(content: str, projection: Mapping[str, object]) -> str:
 	if not isinstance(value, str) or not isinstance(prefix, str) or not value.startswith(prefix):
 		raise PublicationError("version projection is missing or invalid")
 	return value.removeprefix(prefix)
+
+
+def _unique_json(pairs: list[tuple[str, object]]) -> dict[str, object]:
+	result: dict[str, object] = {}
+	for key, value in pairs:
+		if key in result:
+			raise PublicationError("duplicate JSON projection key")
+		result[key] = value
+	return result
 
 
 @dataclass(frozen=True)

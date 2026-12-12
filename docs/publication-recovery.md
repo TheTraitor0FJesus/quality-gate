@@ -2,11 +2,22 @@
 
 ## Envelope retention, completion, and recovery
 
-Preparation retains the original merged candidate before product builds or release writes. Recover
-from that candidate; never reconstruct authorization from the PR body as it exists today. If body
-edits conflict with the retained candidate, restore the original body. If the original candidate or
-its evidence has expired or is missing, use an available rerun of the original workflow or prepare
-a new explicitly reviewed release PR.
+Preparation retains the original merged candidate before product builds or release writes.
+Recover from that candidate, never the source of a later unrelated merge. Candidate schema 2
+binds the exact predecessor and source version transition without retaining PR prose. Editing
+a title or body before or after a build does not require restoring text or repeating that build.
+A completed matching release can be read back without temporary Actions artifacts.
+
+Historical schema 1 envelopes and receipts keep their original contract. Their PR body must still
+match the retained original declaration. Recover them with the original pinned workflow and helper;
+do not convert their envelopes, receipts or authorization to schema 2. Updated tooling also validates
+schema 1 under its original checks. A current run may not reinterpret an old receipt or infer a new
+writer proof. Keep all original candidate, producer and provider identities during recovery.
+
+If the original candidate or evidence is missing or expired, use an available rerun of the original
+workflow or prepare a new reviewed release PR once the unresolved release state is repaired.
+An unchanged-version merge is never an implicit retry. An unresolved unpublished version blocks a
+new bump until the original release has been recovered or the owner resolves its state.
 
 For transient failures, rerun the failed jobs in the original workflow. For repaired tooling, dispatch
 from the default branch only when the original run cannot safely be rerun and no earlier image write

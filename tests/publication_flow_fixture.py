@@ -43,6 +43,7 @@ class GitHub:
 	def __init__(self) -> None:
 		self.pull: dict[str, object] = {
 			"number": 7,
+			"commits": 1,
 			"merged": True,
 			"merged_at": "2026-09-14T10:00:00Z",
 			"merge_commit_sha": SOURCE,
@@ -51,6 +52,7 @@ class GitHub:
 			"base": {"ref": "main", "sha": BASE, "repo": {"full_name": "o/r"}},
 			"head": {"sha": PR_HEAD},
 		}
+		self.commits = {SOURCE: {"sha": SOURCE, "parents": [{"sha": BASE}, {"sha": PR_HEAD}]}}
 		self.pull_files: list[dict[str, object]] = []
 		self.pull_file_pages: list[int] = []
 		self.pull_after_file_read: dict[str, object] | None = None
@@ -242,6 +244,8 @@ class GitHub:
 	def get(self, path: str) -> object:
 		if path.startswith("/actions/"):
 			return self._get_actions(path)
+		if path.startswith("/git/commits/"):
+			return copy.deepcopy(self.commits[path.rsplit("/", 1)[1]])
 		if path == "/":
 			return {"full_name": "o/r", "default_branch": "main", "owner": {"login": "o"}}
 		if path.startswith("/pulls/7/files?"):

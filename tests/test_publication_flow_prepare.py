@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 from publication_flow_fixture import (
 	BASE,
-	BODY,
 	NOTES,
 	ORIGINAL_RUN,
 	PR_HEAD,
@@ -106,7 +105,10 @@ def test_post_merge_preserves_original_candidate_before_product_work() -> None:
 	candidate = result["candidate"]
 	assert isinstance(candidate, dict)
 	assert candidate["source_sha"] == SOURCE
-	assert candidate["body"] == BODY
+	version_schema = 2
+	assert candidate["schema"] == version_schema
+	assert candidate["base_version"] == "2.0.6"
+	assert "body" not in candidate
 	assert candidate["notes_sha256"] == hashlib.sha256(NOTES.encode()).hexdigest()
 	assert candidate["origin_run_id"] == ORIGINAL_RUN
 	assert candidate["provider_sha"] == PROVIDER
@@ -131,24 +133,22 @@ def test_prepare_cli_persists_canonical_envelope_and_upload_handoff(
 	}
 	expected_candidate = (
 		'{"base_sha":"dddddddddddddddddddddddddddddddddddddddd",'
-		'"body":"## Release\\n- Version: 2.1.0\\n- Changes: Общая публикация.\\n'
-		"- Publication: owner merge authorizes publication after the merged commit "
-		'passes the required release checks.\\n",'
+		'"base_version":"2.0.6",'
 		'"config":{"producers":[{"checks":["Verify package"],'
 		'"deliverables":["package-linux-{version}.zip"],"job":"Build linux",'
 		'"name":"linux"},{"checks":["Verify package"],'
 		'"deliverables":["package-windows-{version}.zip"],"job":"Build windows",'
 		'"name":"windows"}],"schema":1,"workflow":".github/workflows/release.yml"},'
-		'"merged_at":"2026-09-14T10:00:00Z",'
+		'"integration_commits":1,"merged_at":"2026-09-14T10:00:00Z",'
 		'"notes":"Общий механизм публикации. Существующие пакеты сохраняются.\\n",'
 		'"notes_sha256":"3fc008ab1716887e40a37fa9267a60926e15f52f70fd28e43ea6ef0e5cc4ca6f",'
 		'"origin_attempt":1,"origin_run_head_sha":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",'
 		'"origin_run_id":100,"pr":7,"provider_repository":"o/provider",'
 		'"provider_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",'
-		'"repository":"o/r","schema":1,"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
+		'"repository":"o/r","schema":2,"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
 		'"version":"2.1.0"}\n'
 	).encode()
-	expected_digest = "9241958f0e72d4c14f972bdad61fbf042a1871e21b36842ab39a5294ca9a2128"
+	expected_digest = "0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad"
 	assert hashlib.sha256(expected_candidate).hexdigest() == expected_digest
 	assert (candidate_directory / "candidate.json").read_bytes() == expected_candidate
 	assert [path.name for path in candidate_directory.iterdir()] == ["candidate.json"]
@@ -189,7 +189,7 @@ def test_prepare_cli_forwards_reused_candidate_without_saving_a_second_envelope(
 		source_sha=SOURCE,
 		candidate_id=str(artifact_id),
 		candidate_run_id="100",
-		candidate_digest="9241958f0e72d4c14f972bdad61fbf042a1871e21b36842ab39a5294ca9a2128",
+		candidate_digest="0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad",
 		artifact_name="release-candidate-pr-7-100-1",
 	)
 	assert api.artifacts == before_artifacts
@@ -254,7 +254,7 @@ def test_recovery_cli_forwards_original_candidate_without_creating_an_envelope(
 		source_sha=SOURCE,
 		candidate_id=str(artifact_id),
 		candidate_run_id="100",
-		candidate_digest="9241958f0e72d4c14f972bdad61fbf042a1871e21b36842ab39a5294ca9a2128",
+		candidate_digest="0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad",
 		artifact_name="release-candidate-pr-7-100-1",
 	)
 	assert api.artifacts == before_artifacts
@@ -338,7 +338,7 @@ def test_post_merge_rejects_unauthorized_sources(field: str, value: object) -> N
 	assert api.writes == []
 
 
-def test_open_pr_validation_reads_head_and_never_creates_an_envelope() -> None:
+def test_open_pr_validation_reads_integration_and_never_creates_an_envelope() -> None:
 	api = GitHub()
 	api.pull["merged"] = False
 	head = "e" * 40

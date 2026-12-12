@@ -32,23 +32,17 @@ def _workflow_paths(root: Path) -> list[Path]:
 def _dependabot_app_findings(workflow: _Workflow, is_quality_gate_provider: bool) -> list[Finding]:
 	if is_quality_gate_provider and _approved_protected_auto_merge_workflow(workflow):
 		return []
-	if workflow.path == _DEPENDABOT_DECISION_PATH or (
+	if (
 		"pull_request_target" in workflow.events
 		and "QUALITY_GATE_ROLLOUT_APP_PRIVATE_KEY" in workflow.source
 	):
-		fingerprint = hashlib.sha256(workflow.source.rstrip("\r\n").encode("utf-8")).hexdigest()
-		if (
-			not is_quality_gate_provider
-			or workflow.path != _DEPENDABOT_DECISION_PATH
-			or fingerprint != _DEPENDABOT_DECISION_FINGERPRINT
-		):
-			return [
-				_workflow_finding(
-					workflow.path,
-					"Dependabot decision App workflow differs from the approved template",
-					"restore the exact trusted metadata-only workflow",
-				)
-			]
+		return [
+			_workflow_finding(
+				workflow.path,
+				"App workflow differs from the approved protected auto-merge controller",
+				"restore the exact trusted controller",
+			)
+		]
 	return []
 
 
@@ -116,12 +110,6 @@ def _single_workflow_findings(workflow: _Workflow, is_quality_gate_provider: boo
 			)
 		)
 	return findings
-
-
-_DEPENDABOT_DECISION_PATH = ".github/workflows/dependabot-release-decision.yml"
-_DEPENDABOT_DECISION_FINGERPRINT = (
-	"b004e8341772415f2c0b225ff70e06cb35eaa16ac8d25d159669d88f9ae22499"
-)
 
 
 def _workflow_permission_findings(
