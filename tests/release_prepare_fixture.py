@@ -93,6 +93,9 @@ key = "__version__"
 		"user.email=fixture@example.invalid",
 		"-c",
 		"core.hooksPath=",
+		# Detached maintenance can remove its lock between the two CLI snapshots of .git.
+		"-c",
+		"maintenance.auto=false",
 		"commit",
 		"-qm",
 		"initial",
