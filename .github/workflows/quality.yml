@@ -112,6 +112,8 @@ jobs:
 
   pytest:
     name: Full pytest
+    env:
+      QUALITY_GATE_TEST_PARALLEL: ${{ github.repository == 'TheTraitor0FJesus/quality-gate' && '1' || '0' }}
     if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
     timeout-minutes: 50
@@ -153,43 +155,6 @@ jobs:
           actual = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], text=True).split()
           if actual != expected:
               raise SystemExit('The checkout is not the requested base/head merge candidate.')
-
-      - name: Install parallel pytest tools for provider tests
-        if: github.repository == 'TheTraitor0FJesus/quality-gate'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import json
-          import subprocess
-          from pathlib import Path
-
-          inventory = subprocess.run(
-              ["quality-gate", "--root", ".", "runtimes", "--json"],
-              capture_output=True,
-              check=True,
-              text=True,
-          )
-          components = json.loads(inventory.stdout)["components"]
-          if not components:
-              raise SystemExit("No declared Python component runtimes were found.")
-          for component in components:
-              executable = component.get("python_executable")
-              if not component.get("available") or not isinstance(executable, str):
-                  raise SystemExit("A declared Python component runtime is unavailable.")
-              subprocess.run(
-                  [
-                      executable,
-                      "-m",
-                      "pip",
-                      "--disable-pip-version-check",
-                      "install",
-                      ".[test-parallel]",
-                  ],
-                  cwd=Path.cwd(),
-                  check=True,
-              )
-          PY
 
       - name: Run independent full pytest
         shell: bash

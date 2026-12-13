@@ -516,7 +516,7 @@ def test_runtime_inspection_is_unchecked_until_metadata_and_python_exist(tmp_pat
 	assert inspection.reason == "runtime is missing"
 
 
-def test_setup_creates_an_isolated_runtime_and_identity_change_makes_it_stale(
+def test_setup_reuses_an_isolated_runtime_after_timeout_change(
 	runtime_root: Path,
 ) -> None:
 	manifest_root = Path(__file__).parent / "fixtures" / "valid"
@@ -550,9 +550,8 @@ def test_setup_creates_an_isolated_runtime_and_identity_change_makes_it_stale(
 		component.tests_reason,
 		component.timeout_seconds + 1,
 	)
-	stale = manager.inspect(runtime_root, runtime_identity(runtime_root, manifest, changed))
+	reused = manager.inspect(runtime_root, runtime_identity(runtime_root, manifest, changed))
 
 	assert prepared.current
 	assert prepared.python is not None
-	assert not stale.current
-	assert stale.reason == "runtime is missing"
+	assert reused == prepared

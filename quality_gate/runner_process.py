@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from . import runner as _runner
+from .runtime import RuntimeInspection
 
 
 def _run_python_snapshot_checks(
@@ -399,7 +400,11 @@ def _runtime_python(prepared: _runner.PreparedEnvironment, component_index: int)
 			exit_code=_runner.EXIT_UNCHECKED,
 			recovery_action="run setup and retry the quality gate",
 		) from error
-	if not inspection.current or inspection.python is None:
+	if (
+		not inspection.current
+		or inspection.python is None
+		or (isinstance(inspection, RuntimeInspection) and not inspection.intact())
+	):
 		raise _runner.QualityGateError(
 			f"runtime is unavailable for Python component {component_index}: "
 			f"{inspection.reason or 'runtime is stale'}",

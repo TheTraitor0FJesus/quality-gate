@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import shutil
+import stat
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -14,12 +17,16 @@ from pathlib import Path
 from .contracts import Manifest, PythonComponent
 from .distribution import (
 	DEFAULT_LOCK_TIMEOUT_SECONDS,
+	DistributionError,
 	ExternalTool,
 	PolicyCache,
 	ReleaseManifest,
+	load_release_manifest,
 	locked,
 )
 from .operation import run_probe
+from .path_safety import is_link_or_reparse
+from .runtime_inputs import dependencies, parallel_extra
 
 
 class RuntimeErrorBaseError(RuntimeError):
@@ -43,6 +50,7 @@ class RuntimeIdentity:
 	python_version: str
 	component_contract: dict[str, object]
 	dependency_inputs: tuple[dict[str, object], ...]
+	toolchain: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,18 +61,19 @@ class RuntimeInspection:
 	python: Path | None
 	current: bool
 	reason: str | None = None
+	contents: str | None = None
 
-
-def _file_identity(root: Path, relative: str) -> dict[str, object]:
-	path = (root / relative).resolve()
-	if root.resolve() not in path.parents and path != root.resolve():
-		raise RuntimeUnavailable(f"dependency input escapes the repository: {relative}")
-	try:
-		# Git index snapshots use LF when a Windows checkout materializes CRLF.
-		content = path.read_bytes().replace(b"\r\n", b"\n")
-	except (OSError, UnicodeError) as error:
-		raise RuntimeUnavailable(f"dependency input is unavailable: {relative}") from error
-	return {"path": relative.replace("\\", "/"), "sha256": hashlib.sha256(content).hexdigest()}
+	def intact(self) -> bool:
+		"""Revalidate the original installation before another component uses it."""
+		if not self.current:
+			return False
+		if self.contents is None:
+			return True
+		try:
+			record = _read_record(self.path)
+			return _inspection_digest(record, _contents(self.path)) == self.contents
+		except OSError:
+			return False
 
 
 def runtime_identity(
@@ -73,12 +82,18 @@ def runtime_identity(
 	component: PythonComponent,
 	*,
 	repository: str | None = None,
+	python_executable: Path | None = None,
 ) -> RuntimeIdentity:
 	"""Build a canonical identity from a manifest and repository files."""
+	try:
+		inputs = dependencies(root, component)
+	except (OSError, ValueError) as error:
+		raise RuntimeUnavailable(str(error)) from error
 	return RuntimeIdentity(
 		repository=repository or str(root.resolve()),
 		policy_release=manifest.policy_release,
 		component=component.name,
+		toolchain=_toolchain(component.python_version, python_executable),
 		python_version=component.python_version,
 		component_contract={
 			"name": component.name,
@@ -87,7 +102,6 @@ def runtime_identity(
 			"tests_applicable": component.tests_applicable,
 			"tests_reason": component.tests_reason,
 			"timeout_seconds": component.timeout_seconds,
-			# Preserve exact older runtime identities for the default true contract.
 			**({"typecheck": False} if not component.typecheck else {}),
 			**(
 				{"analysis_paths": list(component.analysis_paths)}
@@ -104,9 +118,7 @@ def runtime_identity(
 				else {}
 			),
 		},
-		dependency_inputs=tuple(
-			_file_identity(root, dependency) for dependency in component.dependency_inputs
-		),
+		dependency_inputs=inputs,
 	)
 
 
@@ -141,6 +153,79 @@ def _python_executable(path: Path) -> Path:
 	return path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
+def _toolchain(version: str, executable: Path | None) -> tuple[str, ...]:
+	if executable is None and version != f"{sys.version_info.major}.{sys.version_info.minor}":
+		executable = _python_for_version(version)
+	if executable is None or executable == Path(sys.executable):
+		executable = Path(getattr(sys, "_base_executable", sys.executable))
+	try:
+		path = executable.resolve(strict=True)
+		digest = hashlib.sha256(path.read_bytes()).hexdigest()
+	except OSError as error:
+		raise RuntimeUnavailable("requested Python executable is unavailable") from error
+	return sys.platform, platform.machine(), str(path), digest, sys.version
+
+
+def _prepared(identity: RuntimeIdentity) -> dict[str, object]:
+	return {
+		"schema": 2,
+		"repository": identity.repository,
+		"policy_release": identity.policy_release,
+		"python_version": identity.python_version,
+		"toolchain": list(identity.toolchain),
+		"dependency_inputs": list(identity.dependency_inputs),
+	}
+
+
+def _safe_path(path: Path) -> None:
+	for part in (*reversed(path.parents), path):
+		try:
+			info = part.lstat()
+		except FileNotFoundError:
+			continue
+		if is_link_or_reparse(info):
+			raise OSError("unsafe runtime cache path")
+
+
+def _read_record(root: Path) -> bytes:
+	metadata = root / "runtime.json"
+	_safe_path(metadata)
+	if not stat.S_ISREG(metadata.stat().st_mode):
+		raise OSError("invalid runtime metadata")
+	return metadata.read_bytes()
+
+
+def _inspection_digest(record: bytes, contents: str) -> str:
+	# The stored digest cannot cover its own record. Bind the validated bytes for later uses.
+	return hashlib.sha256(contents.encode() + record).hexdigest()
+
+
+def _contents(root: Path) -> str:
+	digest = hashlib.sha256()
+	for directory, folders, names in os.walk(root, onerror=_raise_walk_error):
+		folders.sort()
+		for name in (*folders, *sorted(names)):
+			path = Path(directory) / name
+			info = path.lstat()
+			if is_link_or_reparse(info):
+				if path == root / "lib64" and os.readlink(path) == "lib":
+					continue
+				raise OSError("unsafe runtime entry")
+			if stat.S_ISDIR(info.st_mode) or path == root / "runtime.json":
+				continue
+			if not stat.S_ISREG(info.st_mode):
+				raise OSError("invalid runtime entry")
+			digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+			digest.update(str(info.st_mode).encode())
+			with path.open("rb") as stream:
+				digest.update(hashlib.file_digest(stream, "sha256").digest())
+	return digest.hexdigest()
+
+
+def _raise_walk_error(error: OSError) -> None:
+	raise error
+
+
 class RuntimeManager:
 	"""Prepare and inspect runtimes under a cache independent of developer venvs."""
 
@@ -150,38 +235,36 @@ class RuntimeManager:
 
 	def path_for(self, root: Path, identity: RuntimeIdentity) -> Path:
 		"""Return the runtime path for a repository and exact identity."""
-		return self.root / _repository_key(root) / runtime_fingerprint(identity)
+		key = hashlib.sha256(json.dumps(_prepared(identity), sort_keys=True).encode()).hexdigest()
+		return self.root / _repository_key(root) / key
 
 	def inspect(self, root: Path, identity: RuntimeIdentity) -> RuntimeInspection:
 		"""Inspect whether the runtime for an identity is current and executable."""
 		path = self.path_for(root, identity)
 		python = _python_executable(path)
-		metadata = path / "runtime.json"
 		try:
-			metadata.stat()
-			python.stat()
+			_safe_path(self.cache.requested_root.absolute())
+			_safe_path(python)
+			if not stat.S_ISREG(python.stat().st_mode):
+				return RuntimeInspection(path, None, False, "runtime is missing")
+			record = _read_record(path)
+			stored = json.loads(record.decode("utf-8"))
+			if not isinstance(stored, dict):
+				return RuntimeInspection(path, None, False, "runtime metadata is corrupt")
+			policy = self.cache.releases / identity.policy_release
+			expected = stored.get("policy")
+			if (policy / "release.toml").exists():
+				expected = load_release_manifest(policy).as_dict()
+			contents = _contents(path)
 		except FileNotFoundError:
 			return RuntimeInspection(path, None, False, "runtime is missing")
-		except OSError:
+		except (OSError, DistributionError):
 			return RuntimeInspection(path, None, False, "runtime state is unreadable")
-		try:
-			metadata_is_file = metadata.is_file()
-			python_is_file = python.is_file()
-		except OSError:
-			return RuntimeInspection(path, None, False, "runtime state is unreadable")
-		if not python_is_file:
-			return RuntimeInspection(path, None, False, "runtime is missing")
-		if not metadata_is_file:
-			return RuntimeInspection(path, None, False, "runtime state is unreadable")
-		try:
-			stored = json.loads(metadata.read_text(encoding="utf-8"))
-		except PermissionError:
-			return RuntimeInspection(path, None, False, "runtime state is unreadable")
-		except (OSError, UnicodeError, json.JSONDecodeError):
-			return RuntimeInspection(path, python, False, "runtime metadata is corrupt")
-		if stored != _runtime_metadata(identity):
-			return RuntimeInspection(path, python, False, "runtime identity is stale")
-		return RuntimeInspection(path, python, True)
+		except (ValueError, RecursionError):
+			return RuntimeInspection(path, None, False, "runtime metadata is corrupt")
+		if stored != _prepared(identity) | {"policy": expected, "contents": contents}:
+			return RuntimeInspection(path, None, False, "runtime identity is stale")
+		return RuntimeInspection(path, python, True, contents=_inspection_digest(record, contents))
 
 	def ensure(
 		self,
@@ -196,53 +279,131 @@ class RuntimeManager:
 		lock_timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
 	) -> RuntimeInspection:
 		"""Create an isolated runtime after explicit setup or sync authorization."""
-		identity = runtime_identity(root, manifest, component)
-		current = self.inspect(root, identity)
-		if current.current:
-			_validate_coverage_pin(_python_executable(current.path), release_manifest)
-			return current
-		python = python_executable or _python_for_version(component.python_version)
-		target = current.path
-		target.parent.mkdir(parents=True, exist_ok=True)
+		if (policy_root is None) != (release_manifest is None):
+			raise RuntimeUnavailable("policy directory and inventory must be supplied together")
+		if release_manifest and release_manifest.version != manifest.policy_release:
+			raise RuntimeUnavailable("runtime policy has changed")
+		identity = runtime_identity(root, manifest, component, python_executable=python_executable)
+		target = self.path_for(root, identity)
 		lock_path = target.parent / f".{target.name}.lock"
-		with locked(lock_path, lock_timeout_seconds):
-			current = self.inspect(root, identity)
-			if current.current:
-				_validate_coverage_pin(_python_executable(current.path), release_manifest)
-				return current
-			with tempfile.TemporaryDirectory(
-				prefix="quality-gate-runtime-", dir=target.parent
-			) as temporary:
-				staged = Path(temporary) / "runtime"
-				venv_options = (
-					()
-					if component.dependency_inputs or policy_root is not None
-					else ("--without-pip",)
-				)
-				try:
-					result = run_probe(
-						[str(python), "-m", "venv", *venv_options, str(staged)],
-						cwd=root,
-					)
-				except OSError as error:
-					raise RuntimeUnavailable(
-						"requested Python executable is unavailable"
-					) from error
-				if result.returncode:
-					raise RuntimeUnavailable("Python virtual environment creation failed")
-				staged_python = _python_executable(staged)
-				if policy_root is not None and release_manifest is not None:
-					self._install_policy(staged_python, policy_root, release_manifest)
-				if install is not None:
-					install(staged_python, root, component.dependency_inputs)
-				else:
-					self._install_dependencies(staged_python, root, component.dependency_inputs)
-				_validate_coverage_pin(staged_python, release_manifest)
-				_write_runtime_metadata(staged / "runtime.json", identity)
+		try:
+			_safe_path(self.cache.requested_root.absolute())
+			_safe_path(target)
+			with locked(lock_path, lock_timeout_seconds):
+				current = self.inspect(root, identity)
+				if current.current:
+					self._check_existing(current, release_manifest)
+					return current
 				if target.exists():
-					shutil.rmtree(target)
-				os.replace(staged, target)
-		return self.inspect(root, identity)
+					self._reject_stale(current, release_manifest)
+				with tempfile.TemporaryDirectory(
+					prefix="quality-gate-runtime-", dir=target.parent
+				) as temporary:
+					staged = Path(temporary) / "runtime"
+					self._create(
+						staged,
+						root,
+						component,
+						python_executable or Path(identity.toolchain[2]),
+						install,
+						policy_root,
+						release_manifest,
+					)
+					if identity != runtime_identity(
+						root, manifest, component, python_executable=python_executable
+					):
+						raise RuntimeUnavailable("runtime inputs changed during installation")
+					self._seal(staged, identity, release_manifest, install)
+					_safe_path(target)
+					os.replace(staged, target)
+		except (OSError, ValueError) as error:
+			raise RuntimeUnavailable("runtime state is unreadable") from error
+		ready = self.inspect(root, identity)
+		if not ready.current:
+			raise RuntimeUnavailable(ready.reason or "runtime unavailable after installation")
+		return ready
+
+	@staticmethod
+	def _reject_stale(current: RuntimeInspection, release: ReleaseManifest | None) -> None:
+		pins = ", ".join(f"{tool.name} {tool.version}" for tool in release.tools) if release else ""
+		raise RuntimeUnavailable(
+			f"{current.reason}; restore a clean runtime or use a clean cache: {pins}"
+		)
+
+	@staticmethod
+	def _check_existing(current: RuntimeInspection, release: ReleaseManifest | None) -> None:
+		stored = json.loads((current.path / "runtime.json").read_text(encoding="utf-8"))
+		if release and stored.get("policy") != release.as_dict():
+			raise RuntimeUnavailable("runtime policy has changed")
+		_validate_coverage_pin(_python_executable(current.path), release)
+
+	def _seal(
+		self,
+		staged: Path,
+		identity: RuntimeIdentity,
+		release: ReleaseManifest | None,
+		install: Callable[[Path, Path, tuple[str, ...]], None] | None,
+	) -> None:
+		policy = self.cache.releases / identity.policy_release
+		if release is None and install is not None and (policy / "release.toml").exists():
+			release = load_release_manifest(policy)
+		record = _prepared(identity) | {
+			"policy": release.as_dict() if release else None,
+			"contents": _contents(staged),
+		}
+		with (staged / "runtime.json").open("x", encoding="utf-8") as stream:
+			json.dump(record, stream, sort_keys=True)
+
+	def _create(
+		self,
+		staged: Path,
+		root: Path,
+		component: PythonComponent,
+		python: Path,
+		install: Callable[[Path, Path, tuple[str, ...]], None] | None,
+		policy_root: Path | None,
+		release_manifest: ReleaseManifest | None,
+	) -> None:
+		venv_options = (
+			()
+			if (component.dependency_inputs and install is None) or policy_root is not None
+			else ("--without-pip",)
+		)
+		try:
+			result = run_probe(
+				[str(python), "-I", "-m", "venv", "--copies", *venv_options, str(staged)],
+				cwd=root,
+			)
+		except OSError as error:
+			raise RuntimeUnavailable("requested Python executable is unavailable") from error
+		if result.returncode:
+			raise RuntimeUnavailable("Python virtual environment creation failed")
+		staged_python = _python_executable(staged)
+		interpreter = run_probe(
+			[
+				str(staged_python),
+				"-I",
+				"-B",
+				"-c",
+				"import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')",
+			]
+		)
+		if (
+			interpreter.returncode
+			or interpreter.stdout.decode().strip() != component.python_version
+		):
+			raise RuntimeUnavailable("installed Python version does not match the manifest")
+		if policy_root is not None and release_manifest is not None:
+			self._install_policy(staged_python, policy_root, release_manifest)
+		if install is not None:
+			install(staged_python, root, component.dependency_inputs)
+		else:
+			self._install_dependencies(staged_python, root, component.dependency_inputs)
+		_validate_coverage_pin(staged_python, release_manifest)
+		if release_manifest and release_manifest.tools:
+			_validate_installation(staged_python, release_manifest)
+		if not staged_python.is_file() or not (staged / "pyvenv.cfg").is_file():
+			raise RuntimeUnavailable("runtime installation incomplete")
 
 	def _install_policy(
 		self,
@@ -291,7 +452,8 @@ class RuntimeManager:
 			if path.name.startswith("requirements") and path.suffix in {".txt", ".in"}:
 				command = [str(python), "-m", "pip", "install", "-r", str(path)]
 			elif path.name == "pyproject.toml":
-				command = [str(python), "-m", "pip", "install", str(root)]
+				project = f"{root}[test-parallel]" if parallel_extra() else str(root)
+				command = [str(python), "-m", "pip", "install", project]
 			else:
 				continue
 			result = run_probe(command, cwd=root)
@@ -314,6 +476,7 @@ def _validate_coverage_pin(python: Path, release_manifest: ReleaseManifest | Non
 			[
 				str(python),
 				"-I",
+				"-B",
 				"-c",
 				"from importlib.metadata import version; print(version('coverage'))",
 			],
@@ -324,11 +487,19 @@ def _validate_coverage_pin(python: Path, release_manifest: ReleaseManifest | Non
 		raise RuntimeUnavailable(message)
 
 
-def _write_runtime_metadata(path: Path, identity: RuntimeIdentity) -> None:
-	value = _runtime_metadata(identity)
-	path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-
-
-def _runtime_metadata(identity: RuntimeIdentity) -> dict[str, object]:
-	canonical: dict[str, object] = json.loads(json.dumps(asdict(identity), sort_keys=True))
-	return canonical | {"fingerprint": runtime_fingerprint(identity)}
+def _validate_installation(python: Path, release: ReleaseManifest) -> None:
+	wheels = []
+	for tool in release.tools:
+		if tool.path.lower().endswith(".whl"):
+			wheels.append((Path(tool.path).name.split("-")[0], tool.version))
+		elif (
+			hashlib.sha256((python.parent / Path(tool.path).name).read_bytes()).hexdigest()
+			!= tool.sha256
+		):
+			raise RuntimeUnavailable(f"installed tool does not match policy: {tool.name}")
+	script = (
+		"import json, sys; from importlib.metadata import version; "
+		"sys.exit(any(version(name) != pin for name, pin in json.loads(sys.argv[1])))"
+	)
+	if run_probe([str(python), "-I", "-B", "-c", script, json.dumps(wheels)]).returncode:
+		raise RuntimeUnavailable("installed packages do not match the policy inventory")

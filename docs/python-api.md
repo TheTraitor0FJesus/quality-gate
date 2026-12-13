@@ -101,9 +101,9 @@ for read-only readiness semantics.
 
 ## RuntimeInspection
 
-`RuntimeInspection(path, python, current, reason=None)` carries runtime location,
-optional executable, readiness and an unavailable reason. Readiness is metadata
-agreement and executable presence, not a completed test run.
+`RuntimeInspection(path, python, current, reason=None, contents=None)` carries runtime location,
+optional executable, readiness and an unavailable reason. The optional contents digest lets callers
+recheck installation integrity with `intact()`. Readiness does not establish that tests passed.
 
 ## RuntimeUnavailable
 
@@ -113,8 +113,9 @@ verification; use explicit setup or repair before retrying.
 ## runtime_fingerprint
 
 `runtime_fingerprint(identity: RuntimeIdentity) -> str` returns the deterministic
-runtime cache key. Supply a validated identity produced by the runtime module;
-component/dependency and release changes can invalidate it.
+component verification fingerprint. Supply a validated identity produced by the runtime module.
+Different fingerprints can refer to one prepared environment. Use `RuntimeManager.path_for` to
+locate it.
 
 ## Lesson
 

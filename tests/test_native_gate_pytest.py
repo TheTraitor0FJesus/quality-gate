@@ -82,9 +82,10 @@ test_paths = ["tests"]
 tests_applicable = true
 """,
 		encoding="utf-8",
+		newline="\n",
 	)
 	(repository / "app").mkdir()
-	(repository / "app" / "app.py").write_text(
+	(repository / "app" / "service.py").write_text(
 		("import os\n" if lint_failure else "VALUE = 1\n"), encoding="utf-8"
 	)
 	(repository / "tests").mkdir()
@@ -93,7 +94,7 @@ tests_applicable = true
 	)
 	subprocess.run(["git", "add", "--", "."], cwd=repository, check=True, capture_output=True)
 	# The hook must inspect the staged lint finding, not this repaired working file.
-	(repository / "app" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+	(repository / "app" / "service.py").write_text("VALUE = 1\n", encoding="utf-8")
 	manifest = load_manifest(repository)
 
 	def reuse_test_tools(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
@@ -107,14 +108,31 @@ tests_applicable = true
 			sysconfig.get_path("purelib") + "\n", encoding="utf-8"
 		)
 
-	prepared = RuntimeManager(queue_root).ensure(
-		repository,
-		manifest,
-		manifest.python[0],
-		python_executable=Path(sys.executable),
-		install=reuse_test_tools,
-	)
-	assert prepared.current, prepared.reason
+	if released_engine:
+		# A historical hook must consume the environment prepared by its own engine.
+		subprocess.run(
+			[
+				sys.executable,
+				"-I",
+				"-c",
+				"import sys; sys.path.insert(0,sys.argv[1]); "
+				"from quality_gate.launcher import prepare; from pathlib import Path; "
+				"prepare(Path.cwd(), create_runtimes=True)",
+				str(bridge._release_wheel(manifest.policy_release)),
+			],
+			cwd=repository,
+			check=True,
+			timeout=120,
+		)
+	else:
+		prepared = RuntimeManager(queue_root).ensure(
+			repository,
+			manifest,
+			manifest.python[0],
+			python_executable=Path(sys.executable),
+			install=reuse_test_tools,
+		)
+		assert prepared.current, prepared.reason
 	staged = bridge._staged_manifest(repository)
 	assert staged == manifest_path.read_bytes()
 	bridge.__dict__["COMMIT_GATE_TIMEOUT_SECONDS"] = commit_gate_timeout_seconds(staged)

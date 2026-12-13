@@ -101,6 +101,19 @@ machine. Server-side checks and review remain necessary. See
 Sources: [hook protocol](../quality_gate/hooks.py),
 [hook setup](../quality_gate/hook_setup.py) and [queue contract](local-gate-queue.md).
 
+## Prepared runtime integrity
+
+[RuntimeManager](../quality_gate/runtime.py) locks the repository and installation key during setup.
+It publishes a staged installation by rename after validation. The versioned key excludes component
+verification settings. Keep those settings in the [evidence identity](verification-evidence.md).
+Inspection compares the policy inventory and the installed file digest without running cached code.
+A missing or inconsistent entry cannot prove readiness. Setup leaves damaged entries in place rather
+than deleting an unknown directory. See [runtime recovery](runtimes.md#shared-environments).
+
+The digest detects changes between uses, not hostile writers that can replace both metadata and
+files. Each component must check the installation before using a previously selected interpreter.
+[Sharing tests](../tests/test_runtime_sharing.py) cover concurrent setup and mutations between tests.
+
 ## Native tool caches
 
 Each applicable Python component runs Ruff during its Gate checks. The runner runs mypy only when the

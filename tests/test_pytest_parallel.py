@@ -121,19 +121,17 @@ def test_provider_full_pytest_ci_installs_the_parallel_extra() -> None:
 		(REPOSITORY / ".github/workflows/quality.yml").read_text(encoding="utf-8")
 	)
 	steps = workflow["jobs"]["pytest"]["steps"]
-	install_index = next(
-		index
-		for index, step in enumerate(steps)
-		if step.get("name") == "Install parallel pytest tools for provider tests"
+	prepare_index = next(
+		index for index, step in enumerate(steps) if step.get("id") == "policy_release"
 	)
 	pytest_index = next(
 		index
 		for index, step in enumerate(steps)
 		if step.get("name") == "Run independent full pytest"
 	)
-	install_step = steps[install_index]
-
-	assert install_step["if"] == "github.repository == 'TheTraitor0FJesus/quality-gate'"
-	assert install_index < pytest_index
-	assert '".[test-parallel]"' in install_step["run"]
-	assert '["quality-gate", "--root", ".", "runtimes", "--json"]' in install_step["run"]
+	assert prepare_index < pytest_index
+	assert workflow["jobs"]["pytest"]["env"]["QUALITY_GATE_TEST_PARALLEL"] == (
+		"${{ github.repository == 'TheTraitor0FJesus/quality-gate' && '1' || '0' }}"
+	)
+	action = (REPOSITORY / ".github/actions/prepare/action.yml").read_text(encoding="utf-8")
+	assert 'PYTHONPATH="$GITHUB_WORKSPACE/.quality-gate-ci" python -m quality_gate setup' in action

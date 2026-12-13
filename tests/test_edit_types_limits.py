@@ -8,7 +8,6 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import asdict
 from importlib.util import cache_from_source
 from pathlib import Path
 
@@ -16,6 +15,7 @@ import pytest
 from test_edit_types import (
 	CANDIDATE_ENGINE_VERSION,
 	CANDIDATE_RELEASE,
+	_prepare_candidate_runtime,
 	_run_candidate_types,
 	digest,
 	invoke,
@@ -24,9 +24,7 @@ from test_edit_types import (
 from test_typing_optout import manifest_text
 from typing_test_support import full_component_diagnostics
 
-from quality_gate.contracts import load_manifest
 from quality_gate.distribution import verify_release
-from quality_gate.runtime import RuntimeManager, runtime_fingerprint, runtime_identity
 
 pytest_plugins = ("test_edit_types",)
 
@@ -180,15 +178,8 @@ tests_reason = "Disposable typing integration."
 ''',
 		encoding="utf-8",
 	)
-	manifest = load_manifest(tmp_path)
-	identity = runtime_identity(tmp_path, manifest, manifest.python[0])
-	runtime = RuntimeManager(typing_policy.parent.parent).path_for(tmp_path, identity)
+	runtime = _prepare_candidate_runtime(tmp_path, typing_policy.parent.parent, typing_environment)
 	try:
-		shutil.copytree(typing_environment, runtime, symlinks=True)
-		(runtime / "runtime.json").write_text(
-			json.dumps(asdict(identity) | {"fingerprint": runtime_fingerprint(identity)}),
-			encoding="utf-8",
-		)
 		code, result = invoke(request(tmp_path, typing_policy, "app/models.py", background=True))
 		assert (code, result["status"]) == (1, "failed"), json.dumps(result)
 		component = result["components"][0]

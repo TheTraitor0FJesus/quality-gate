@@ -235,7 +235,7 @@ def _run_component(
 	if index >= len(prepared.runtimes):
 		return {**item, "reason": "runtime_unavailable"}
 	runtime = prepared.runtimes[index]
-	if not runtime.current or runtime.python is None:
+	if not runtime.intact() or runtime.python is None:
 		return {**item, "reason": "runtime_unavailable"}
 	if not component.test_paths or any(not (root / path).exists() for path in component.test_paths):
 		return {**item, "reason": "test_paths_unavailable"}

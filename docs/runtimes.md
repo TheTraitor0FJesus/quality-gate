@@ -12,11 +12,22 @@ quality-gate --root <repository> runtimes --json
 
 The command is read-only. It validates the manifest, verifies the exact selected policy release,
 and inspects each component's exact runtime identity using the same fingerprint and paths as
-Quality Gate setup. It checks that the recorded interpreter file is present but does not execute it;
-`available` means the runtime metadata matches the manifest and the executable path exists, not that
-the interpreter has been started or its binary integrity has been verified. It does not select or
+Quality Gate setup. An available runtime matches its recorded installation files, including the interpreter.
+Inspection does not start the cached interpreter. It does not select or
 quarantine policy entries, create cache directories, prepare environments, install dependencies,
 run tests, or create a temporary workspace.
+
+## Shared environments
+
+Two components can report the same executable. Setup shares an environment within one repository
+when the policy, Python installation and dependency inputs match. Test paths, component names and
+timeouts do not split a shared environment. Each component still has its own test process and results.
+Setup keeps local projects and ambiguous requirements separate by component.
+
+Run setup once after moving to the new cache format. The previous engine keeps its original entries
+for rollback. Do not install packages into a prepared environment. If files change or disappear,
+inspection reports the environment as unavailable. Stop users of the affected environment and move
+only that entry aside before repeating setup, or sync and prepare a clean cache.
 
 ## Schema 1
 

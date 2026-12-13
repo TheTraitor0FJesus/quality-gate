@@ -14,7 +14,6 @@ import time
 import uuid
 import zipfile
 from collections.abc import Iterator
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -25,7 +24,7 @@ from quality_gate.distribution import ReleaseManifest, default_cache_root, verif
 from quality_gate.edit_type_environment import MYPY_DEPENDENCIES
 from quality_gate.path_safety import is_link_or_reparse
 from quality_gate.release_contract import UNIFIED_RELEASE, UNIFIED_RELEASE_PACKAGE_VERSION
-from quality_gate.runtime import RuntimeManager, runtime_fingerprint, runtime_identity
+from quality_gate.runtime import RuntimeManager
 
 pytest_plugins = ("test_edit_check",)
 
@@ -447,15 +446,16 @@ def _prepare_argus_layout(root: Path, *, signature: str = "str") -> None:
 def _prepare_candidate_runtime(root: Path, cache: Path, environment: Path) -> Path:
 	manifest = load_manifest(root)
 	component = manifest.python[0]
-	identity = runtime_identity(root, manifest, component)
-	runtime = RuntimeManager(cache).path_for(root, identity)
-	runtime.parent.mkdir(parents=True, exist_ok=True)
-	shutil.copytree(environment, runtime, symlinks=True)
-	(runtime / "runtime.json").write_text(
-		json.dumps(asdict(identity) | {"fingerprint": runtime_fingerprint(identity)}),
-		encoding="utf-8",
-	)
-	return runtime
+
+	def install(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
+		site = (
+			"Lib/site-packages"
+			if os.name == "nt"
+			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+		)
+		shutil.copytree(environment / site, python.parent.parent / site, dirs_exist_ok=True)
+
+	return RuntimeManager(cache).ensure(root, manifest, component, install=install).path
 
 
 @pytest.fixture

@@ -96,26 +96,10 @@ def _prepare(
 			raise DistributionError("policy release override must use vMAJOR.MINOR.PATCH")
 		manifest = replace(manifest, policy_release=policy_release)
 	cache = PolicyCache(cache_dir)
-	policy_stage = "policy.cache-lookup-validation"
-	try:
-		with _preparation_stage(
-			policy_stage, f"immutable policy release {manifest.policy_release}"
-		):
-			policy_root = cache.select(manifest.policy_release)
-	except DistributionError:
-		_annotate_tool_cache(policy_stage, "cache miss or invalid release")
-		raise
-	_annotate_tool_cache(policy_stage, "verified cache hit")
-	validation_stage = "policy.release-manifest-validation"
-	try:
-		with _preparation_stage(validation_stage, "cached immutable release inventory"):
-			release_manifest = load_release_manifest(policy_root)
-	except DistributionError:
-		_annotate_tool_cache(validation_stage, "release validation failed")
-		raise
-	_annotate_tool_cache(validation_stage, "release inventory validated")
+	policy_root, release_manifest = _verified_policy(cache, manifest)
 	manager = RuntimeManager(cache)
 	runtimes: list[RuntimeInspection] = []
+	installed: dict[Path, RuntimeInspection] = {}
 	runtime_identities: list[RuntimeIdentity | None] = []
 	for component_index, component in enumerate(manifest.python, start=1):
 		runtime_stage = f"runtime.cache-validation.component_{component_index}"
@@ -140,17 +124,19 @@ def _prepare(
 					)
 				else:
 					runtime_identities.append(identity)
-					inspection = (
-						manager.ensure(
-							identity_root,
-							manifest,
-							component,
-							policy_root=policy_root,
-							release_manifest=release_manifest,
-						)
-						if create_runtimes
-						else manager.inspect(identity_root, identity)
-					)
+					if not create_runtimes:
+						inspection = manager.inspect(identity_root, identity)
+					else:
+						path = manager.path_for(identity_root, identity)
+						if path not in installed:
+							installed[path] = manager.ensure(
+								identity_root,
+								manifest,
+								component,
+								policy_root=policy_root,
+								release_manifest=release_manifest,
+							)
+						inspection = installed[path]
 		except RuntimeUnavailable:
 			_annotate_tool_cache(runtime_stage, "runtime identity or cache unavailable")
 			raise
@@ -168,3 +154,25 @@ def _prepare(
 		cache.requested_root,
 		tuple(runtime_identities),
 	)
+
+
+def _verified_policy(cache: PolicyCache, manifest: Manifest) -> tuple[Path, ReleaseManifest]:
+	policy_stage = "policy.cache-lookup-validation"
+	try:
+		with _preparation_stage(
+			policy_stage, f"immutable policy release {manifest.policy_release}"
+		):
+			policy_root = cache.select(manifest.policy_release)
+	except DistributionError:
+		_annotate_tool_cache(policy_stage, "cache miss or invalid release")
+		raise
+	_annotate_tool_cache(policy_stage, "verified cache hit")
+	validation_stage = "policy.release-manifest-validation"
+	try:
+		with _preparation_stage(validation_stage, "cached immutable release inventory"):
+			release_manifest = load_release_manifest(policy_root)
+	except DistributionError:
+		_annotate_tool_cache(validation_stage, "release validation failed")
+		raise
+	_annotate_tool_cache(validation_stage, "release inventory validated")
+	return policy_root, release_manifest
