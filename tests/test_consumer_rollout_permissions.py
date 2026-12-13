@@ -146,6 +146,7 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 			"pull-requests": "read",
 		}
 		assert "edited" in document["on"]["pull_request"]["types"]
+		assert "workflow_dispatch" not in document["on"]
 	client.mutations.clear()
 	_update_rollout(client, target.owner, target.name, "5.0.1", PROVIDER_SHA, update)
 	assert not client.mutations
@@ -370,3 +371,13 @@ def test_consumer_rollout_matches_independent_yaml_parser_when_available() -> No
 	assert parsed["permissions"] == {"contents": "read", "pull-requests": "read"}
 	assert parsed["jobs"]["quality"]["permissions"] == parsed["permissions"]
 	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
+
+
+@pytest.mark.parametrize("version,manual", [("5.2.0", False), ("5.3.0", True)])
+def test_dispatch_requires_a_full_workflow_pair(version: str, manual: bool) -> None:
+	source = (
+		"on:\n  pull_request:\n  push:\njobs:\n  quality:\n"
+		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	)
+	updated = update_workflow_references(source, PROVIDER, PROVIDER_SHA, version)
+	assert ("workflow_dispatch" in workflow_document(updated)["on"]) is manual

@@ -37,8 +37,9 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> tupl
 	callers = _pin_jobs(references, sha, version, allowed, v5)
 	if callers and v5:
 		_grant(document, (), allowed)
-		_retarget(document)
+		_retarget(document, manual=tuple(map(int, version.split("."))) > (5, 2, 0))
 		allowed.add(("on", "pull_request", "types"))
+		allowed.add(("on", "workflow_dispatch"))
 		for job in callers:
 			grants = permission_mapping(job.get("permissions", document["permissions"]))
 			if any(grants.get(scope) != "read" for scope in ("contents", "pull-requests")):
@@ -118,10 +119,12 @@ def _pr_events(document: MutableMapping[str, Any]) -> MutableMapping[str, Any] |
 	return on
 
 
-def _retarget(document: MutableMapping[str, Any]) -> None:
+def _retarget(document: MutableMapping[str, Any], *, manual: bool) -> None:
 	on = _pr_events(document)
 	if on is None:
 		return
+	if manual:
+		on.setdefault("workflow_dispatch", None)
 	trigger = on["pull_request"]
 	if trigger is None:
 		trigger = CommentedMap()

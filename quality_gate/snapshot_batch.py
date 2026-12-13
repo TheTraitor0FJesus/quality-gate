@@ -7,6 +7,37 @@ from .edit_process import _resume_windows, _stop, _windows_job
 from .edit_protocol import EditError
 
 
+def _parse_staged_entry(raw_entry: bytes) -> _snapshot._StagedEntry | None:
+	if not raw_entry:
+		return None
+	try:
+		metadata, raw_path = raw_entry.split(b"\t", 1)
+		mode, object_id, stage = metadata.split()
+	except ValueError as exc:
+		raise _snapshot.SnapshotError("the Git index contains an unsupported entry") from exc
+	if stage != b"0":
+		raise _snapshot.SnapshotError("the Git index contains unresolved merge entries")
+	if mode == b"160000":
+		raise _snapshot.SnapshotError("Git submodules are not supported by this snapshot")
+	if mode not in _snapshot._SUPPORTED_MODES:
+		raise _snapshot.SnapshotError("the Git index contains an unsupported entry mode")
+	if object_id in {
+		b"0" * _snapshot._SHA1_OBJECT_ID_BYTES,
+		b"0" * _snapshot._SHA256_OBJECT_ID_BYTES,
+	}:
+		raise _snapshot.SnapshotError(
+			"Git intent-to-add entries are not supported by this snapshot"
+		)
+	if not _snapshot._valid_object_id(object_id):
+		raise _snapshot.SnapshotError("the Git index contains an invalid object ID")
+	return _snapshot._StagedEntry(
+		mode=mode,
+		object_id=object_id,
+		raw_path=raw_path,
+		relative_path=_snapshot._validated_relative_path(raw_path),
+	)
+
+
 def _prepare_index(
 	repository: _snapshot.Path,
 	staging_root: _snapshot.Path,

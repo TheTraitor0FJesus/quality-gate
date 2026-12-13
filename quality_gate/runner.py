@@ -324,12 +324,6 @@ from .runner_snapshot import (
 	_record_admission_failure as _record_admission_failure,
 )
 from .runner_snapshot import (
-	_record_snapshot_failure as _record_snapshot_failure,
-)
-from .runner_snapshot import (
-	_record_workspace_failure as _record_workspace_failure,
-)
-from .runner_snapshot import (
 	_run_candidate_checks as _run_candidate_checks,
 )
 from .runner_snapshot import (
@@ -337,9 +331,6 @@ from .runner_snapshot import (
 )
 from .runner_snapshot import (
 	_run_snapshot_operation as _run_snapshot_operation,
-)
-from .runner_snapshot import (
-	_snapshot_failure_stage as _snapshot_failure_stage,
 )
 from .runner_snapshot import (
 	audit as audit,
@@ -355,6 +346,15 @@ from .runner_snapshot import (
 )
 from .runner_snapshot import (
 	check as check,
+)
+from .runner_snapshot_errors import (
+	_record_snapshot_failure as _record_snapshot_failure,
+)
+from .runner_snapshot_errors import (
+	_record_workspace_failure as _record_workspace_failure,
+)
+from .runner_snapshot_errors import (
+	_snapshot_failure_stage as _snapshot_failure_stage,
 )
 from .runner_web import (
 	_biome_asset_paths as _biome_asset_paths,

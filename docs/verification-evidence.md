@@ -115,6 +115,17 @@ configuration and waiver rules. A cache hit cannot make an excluded or ineligibl
 file applicable, cannot turn a newly valid waiver into a stored pass, and cannot
 turn a stale runtime into a ready one.
 
+## Staged Python baseline
+
+[Staged baseline selection](../quality_gate/staged_baseline.py) uses a separate identity kind
+in the same authenticated store. Its scope is the [Python input projection](testing.md#when-python-can-be-reused)
+of the captured index. It binds the executing engine, repository, verified release inventory and
+each inspected installation digest, not only dependency declarations. Publish after successful
+snapshot validation and cleanup, never for partial checks, waivers in place of required Python
+passes, or reused suites. The record contains the original candidate digest, not source content.
+The result for each reused check identifies the original operation and duration. Independent
+pytest and CI never consume this record.
+
 ## Ruff and format eligibility
 
 For the released Ruff policy, file-local lint evidence excludes `I` rules. Ruff's

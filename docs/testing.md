@@ -9,18 +9,52 @@ before replacing runtimes or removing a checkout. `setup` supplies pytest and, w
 | --- | --- | --- |
 | Local commit | Exact staged candidate | Agent-selected development tests only |
 | Feature push | Existing shared quality route when called | No automatic full run |
-| PR to a non-default branch | PR range | No automatic full run |
-| PR to the default branch | PR range | Proposed merge of current base and head |
+| PR to a non-default branch | Proposed merge and PR history | No automatic full run |
+| PR to the default branch | Proposed merge and PR history | Same merge, fresh or verified baseline |
+| Manual Quality Gate dispatch | Full candidate quality | All applicable tests, fresh |
 | Ordinary default-branch push or merge | Existing detection check | No automatic full run |
 | Product verification before publication | Installed candidate audit | Exact source and candidate policy on Windows and Linux |
 
-The shared workflow has two independent execution jobs, each with its own environment preparation.
+The pinned planner verifies the current PR base, head, merge SHA and ordered parents before
+component setup. Quality and independent pytest can then run in parallel. The candidate secret
+scan checks merge content; the separate base-to-merge range includes commits reachable through
+the head even when their changes disappear from the final tree. A missing or stale merge requires
+a new run. The required aggregate rechecks the PR and accepts a skipped test job only when the
+event or the verified plan calls for it. A failed, cancelled or missing mandatory job blocks success.
+
+### When Python can be reused
+
+[Python input selection](../quality_gate/adaptive.py) keeps every Git path and mode. It omits
+only the contents of conventional, non-executable documentation outside declared Python inputs
+and eligible declared web assets. A rename, addition, deletion, mode change, mixed Python change,
+fixture, unknown input or configuration change invalidates the comparison. Repository, documentation,
+web and secret checks retain their own applicability. A fresh Python route runs all applicable
+components and declared selections, not just changed tests.
+
+Local commits use [authenticated evidence](verification-evidence.md), never Actions results.
+The [CI planner](../quality_gate/ci_plan.py) instead checks successful Actions runs and individual
+job conclusions for the same base, pinned provider and offline Python context. An eligible full
+run on the default branch via **Actions → Quality Gate → Run workflow**, or a verified earlier
+PR run with the managed caller, can establish the baseline. Only dependency-free Python 3.12
+consumers with matching hosted Linux image and interpreter identity are eligible. Every component
+must have owned analysis targets. When tests apply, the planner also requires a bounded, closed
+set of simple Python modules without imports, dynamic calls, test configuration or hooks.
+For example, a test reading README.md requires fresh pytest even for a README-only change.
+Custom dependencies,
+documentation adapters, uncertain provenance and unavailable Actions metadata select fresh checks.
+Private repositories without access to past job conclusions run fresh under the existing read grants.
+No downloaded test report or local evidence authorizes a CI skip. If the proof changes after selection,
+retry with fresh verification. Manual dispatch ignores earlier results; it does not replace full-history
+audit or installed-product qualification.
+
+### Provider and independent execution
+
 For the Quality Gate provider, quality CI uses the candidate engine through
 `scripts/release_adapter.py bootstrap-check` with the manifest's published policy. Local commit
 hooks use the installed engine. When engine behavior changes, a passing installed-engine hook
 does not establish that the candidate bootstrap checks pass, even with the same policy release.
 The lightweight `Quality Gate` aggregate retains the existing required-check name and requires both
-results for default-target PRs. Strict up-to-date protection prevents reuse after a base change.
+quality and behavioral verification for default-target PRs. Strict up-to-date protection prevents reuse after a base change.
 The workflow also checks merge parents and rechecks current PR identity before reporting success.
 A retargeted PR requires a fresh check. Callers with explicit activity lists must include `edited`.
 

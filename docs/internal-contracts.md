@@ -59,8 +59,8 @@ evidence, `original_elapsed_ms` is the longest original producer operation durat
 files. `original_operation_id` identifies that producer by its operation name and UTC start time.
 This representative duration includes the producer's work beyond formatting and is not a sum of
 per-file execution times. Mixed fresh and reused checks remain `executed`; fully reused formatting
-is `reused`, including a retained failed outcome. The current Gate does not implement whole-suite
-result reuse or automatic rerun selection. Telemetry is additive, redacted and bounded; it does not
+is `reused`, including a retained failed outcome. [Adaptive selection](testing.md#when-python-can-be-reused) preserves the distinction between
+current execution and verified earlier work. Live progress goes to stderr, not result JSON. Telemetry is additive, redacted and bounded; it does not
 change whether a check is eligible or which exit code wins.
 
 Gate v5 never executes pytest or Coverage. Independent execution belongs to

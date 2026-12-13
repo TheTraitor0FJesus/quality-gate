@@ -32,6 +32,7 @@ from .contracts import (
 from .edit_process import run_process as supervise_process
 from .edit_protocol import EditError
 from .path_safety import is_link_or_reparse
+from .snapshot_batch import _parse_staged_entry as _parse_staged_entry
 from .snapshot_io import positive_snapshot_limit as _positive_limit
 from .snapshot_io import validate_snapshot_deadline as _validate_deadline
 
@@ -211,35 +212,6 @@ class _StagedEntry:
 def _valid_object_id(object_id: bytes) -> bool:
 	return len(object_id) in {_SHA1_OBJECT_ID_BYTES, _SHA256_OBJECT_ID_BYTES} and all(
 		byte in b"0123456789abcdef" for byte in object_id
-	)
-
-
-def _parse_staged_entry(raw_entry: bytes) -> _StagedEntry | None:
-	if not raw_entry:
-		return None
-	try:
-		metadata, raw_path = raw_entry.split(b"\t", 1)
-		mode, object_id, stage = metadata.split()
-	except ValueError as exc:
-		raise SnapshotError("the Git index contains an unsupported entry") from exc
-	if stage != b"0":
-		raise SnapshotError("the Git index contains unresolved merge entries")
-	if mode == b"160000":
-		raise SnapshotError("Git submodules are not supported by this snapshot")
-	if mode not in _SUPPORTED_MODES:
-		raise SnapshotError("the Git index contains an unsupported entry mode")
-	if object_id in {
-		b"0" * _SHA1_OBJECT_ID_BYTES,
-		b"0" * _SHA256_OBJECT_ID_BYTES,
-	}:
-		raise SnapshotError("Git intent-to-add entries are not supported by this snapshot")
-	if not _valid_object_id(object_id):
-		raise SnapshotError("the Git index contains an invalid object ID")
-	return _StagedEntry(
-		mode=mode,
-		object_id=object_id,
-		raw_path=raw_path,
-		relative_path=_validated_relative_path(raw_path),
 	)
 
 
@@ -528,6 +500,7 @@ def _create_snapshot(
 		snapshot = CandidateSnapshot(
 			root=candidate_root,
 			repository_index=index_path,
+			captured_index=index_copy,
 			_source_fingerprint=source_fingerprint,
 			_cleanup_root=staging_root,
 		)
@@ -557,6 +530,7 @@ class CandidateSnapshot:
 	repository_index: Path
 	_source_fingerprint: _IndexFingerprint = field(repr=False)
 	_cleanup_root: Path = field(repr=False)
+	captured_index: Path | None = field(default=None, repr=False)
 
 	@property
 	def index_identity(self) -> str:

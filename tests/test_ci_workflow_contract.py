@@ -162,17 +162,11 @@ def test_provider_verification_budgets_fit_the_ci_job() -> None:
 	"""Keep component and Gate deadlines nested below the CI job deadline."""
 	manifest = tomllib.loads((REPOSITORY / "quality-gate.toml").read_text(encoding="utf-8"))
 	defaults = manifest["repository"]["defaults"]
-	workflow = (
-		WORKFLOW.read_text(encoding="utf-8")
-		+ "\n"
-		+ (REPOSITORY / ".github/actions/prepare/action.yml").read_text(encoding="utf-8")
-	)
-	job_timeout_minutes = int(
-		next(
-			line.strip().split(":", maxsplit=1)[1]
-			for line in workflow.splitlines()
-			if line.strip().startswith("timeout-minutes:")
-		)
+	from ruamel.yaml import YAML
+
+	jobs = YAML(typ="safe").load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+	job_timeout_minutes = min(
+		jobs[name]["timeout-minutes"] for name in ("quality-checks", "pytest")
 	)
 	test_timeout = defaults["test_timeout_seconds"]
 	component_timeout = manifest["python"][0]["timeout_seconds"]
