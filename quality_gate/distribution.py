@@ -269,6 +269,7 @@ class PolicyCache:
 	"""Manage immutable releases and their active/previous selection state."""
 
 	def __init__(self, root: Path | str | None = None) -> None:
+		self.explicit = root is not None
 		self.requested_root = Path(root or default_cache_root()).expanduser()
 		self.root = self.requested_root.resolve()
 		self.releases = self.root / "releases"

@@ -180,11 +180,8 @@ def test_damaged_runtime_never_overwrites_other_entries(
 	marker.write_bytes(b"legacy")
 	assert not manager.inspect(tmp_path, identity).current
 	if damage == "lock":
-		lock = target.parent / f".{target.name}.lock"
-		lock.touch()
-		with pytest.raises(DistributionError, match="locked"):
+		with manager.setup(tmp_path), pytest.raises(DistributionError, match="locked"):
 			manager.ensure(tmp_path, manifest, component, lock_timeout_seconds=0)
-		assert lock.exists()
 	else:
 		current = manager.ensure(tmp_path, manifest, component)
 		assert current.current and current.python

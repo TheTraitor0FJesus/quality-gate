@@ -46,6 +46,7 @@ from .edit_type_inputs import (
 	request_files,
 )
 from .python_scope import import_roots, owns, resolve_scope
+from .runtime import runtime_users
 
 DIRECTORY_CONFIGURATION_NAMES = (
 	"pyproject.toml",
@@ -91,6 +92,7 @@ def typing_unchecked(reason: str) -> dict[str, Any]:
 	}
 
 
+@runtime_users()
 def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[str, Any]:
 	"""Analyze one working-tree request under the caller's remaining deadline."""
 	return _TypingInvocation(request, deadline, workspace).execute()

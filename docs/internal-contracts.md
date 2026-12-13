@@ -103,12 +103,20 @@ Sources: [hook protocol](../quality_gate/hooks.py),
 
 ## Prepared runtime integrity
 
-[RuntimeManager](../quality_gate/runtime.py) locks the repository and installation key during setup.
-It publishes a staged installation by rename after validation. The versioned key excludes component
+[RuntimeManager](../quality_gate/runtime.py) uses one exclusive lock per checkout runtime namespace
+for setup. Engine consumers hold shared locks through use; Gate releases them after cleanup.
+Install directly at the final path because console scripts embed it. The
+[storage transaction](../quality_gate/runtime_storage.py) authenticates directory identities
+and switches the complete selection after validation. A retained installation can belong to
+both selections during the switch. Interrupted installation and obsolete generations are
+reclaimed before more replacements are admitted. Ambiguous ownership blocks cleanup.
+See [lifecycle tests](../tests/test_runtime_lifecycle.py).
+
+The versioned key excludes component
 verification settings. Keep those settings in the [evidence identity](verification-evidence.md).
 Inspection compares the policy inventory and the installed file digest without running cached code.
 A missing or inconsistent entry cannot prove readiness. Setup leaves damaged entries in place rather
-than deleting an unknown directory. See [runtime recovery](runtimes.md#shared-environments).
+than deleting an unknown directory. See [runtime recovery](runtimes.md#storage-and-replacement).
 
 The digest detects changes between uses, not hostile writers that can replace both metadata and
 files. Each component must check the installation before using a previously selected interpreter.

@@ -80,7 +80,9 @@ def test_runtime_path_preflight_does_not_read_missing_dependency_input(tmp_path:
 	paths = release_audit._runtime_tool_paths(tmp_path, tmp_path / "cache")
 	assert paths
 	assert all(
-		len(path.parts[-3]) == SHA256_HEX_CHARS for path in paths if path.name == "python.exe"
+		len(path.parts[-3].removeprefix("env-")) == SHA256_HEX_CHARS
+		for path in paths
+		if path.name == "python.exe"
 	)
 
 

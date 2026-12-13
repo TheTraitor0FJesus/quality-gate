@@ -79,6 +79,14 @@ def prepare_bootstrap(
 	)
 
 
+def _selected_manifest(manifest: Manifest, policy_release: str | None) -> Manifest:
+	if policy_release is None:
+		return manifest
+	if _POLICY_RELEASE.fullmatch(policy_release) is None:
+		raise DistributionError("policy release override must use vMAJOR.MINOR.PATCH")
+	return replace(manifest, policy_release=policy_release)
+
+
 def _prepare(
 	root: Path,
 	*,
@@ -90,61 +98,69 @@ def _prepare(
 	"""Prepare one selected policy release and optionally every Python runtime."""
 	actual_root = root.resolve()
 	identity_root = (repository_root or actual_root).resolve()
-	manifest = load_manifest(actual_root)
-	if policy_release is not None:
-		if _POLICY_RELEASE.fullmatch(policy_release) is None:
-			raise DistributionError("policy release override must use vMAJOR.MINOR.PATCH")
-		manifest = replace(manifest, policy_release=policy_release)
+	source_manifest = load_manifest(actual_root)
+	manifest = _selected_manifest(source_manifest, policy_release)
 	cache = PolicyCache(cache_dir)
 	policy_root, release_manifest = _verified_policy(cache, manifest)
 	manager = RuntimeManager(cache)
 	runtimes: list[RuntimeInspection] = []
 	installed: dict[Path, RuntimeInspection] = {}
 	runtime_identities: list[RuntimeIdentity | None] = []
-	for component_index, component in enumerate(manifest.python, start=1):
-		runtime_stage = f"runtime.cache-validation.component_{component_index}"
-		try:
-			with _preparation_stage(runtime_stage, str(component.path).replace("\\", "/")):
-				try:
-					identity = runtime_identity(
-						actual_root,
-						manifest,
-						component,
-						repository=str(identity_root),
-					)
-				except RuntimeUnavailable as error:
-					if create_runtimes:
-						raise
-					runtime_identities.append(None)
-					inspection = RuntimeInspection(
-						manager.root / "unavailable" / component.name,
-						None,
-						False,
-						str(error),
-					)
-				else:
-					runtime_identities.append(identity)
-					if not create_runtimes:
-						inspection = manager.inspect(identity_root, identity)
+	with manager.setup(identity_root) if create_runtimes else nullcontext() as batch:
+		for component_index, component in enumerate(manifest.python, start=1):
+			runtime_stage = f"runtime.cache-validation.component_{component_index}"
+			try:
+				with _preparation_stage(runtime_stage, str(component.path).replace("\\", "/")):
+					try:
+						identity = runtime_identity(
+							actual_root,
+							manifest,
+							component,
+							repository=str(identity_root),
+						)
+					except RuntimeUnavailable as error:
+						if create_runtimes:
+							raise
+						runtime_identities.append(None)
+						inspection = RuntimeInspection(
+							manager.namespace(identity_root) / "unavailable" / component.name,
+							None,
+							False,
+							str(error),
+						)
 					else:
-						path = manager.path_for(identity_root, identity)
-						if path not in installed:
-							installed[path] = manager.ensure(
-								identity_root,
-								manifest,
-								component,
-								policy_root=policy_root,
-								release_manifest=release_manifest,
-							)
-						inspection = installed[path]
-		except RuntimeUnavailable:
-			_annotate_tool_cache(runtime_stage, "runtime identity or cache unavailable")
-			raise
-		runtimes.append(inspection)
-		_annotate_tool_cache(
-			runtime_stage,
-			"validated hit" if inspection.current else f"miss or stale: {inspection.reason}",
-		)
+						runtime_identities.append(identity)
+						if not create_runtimes:
+							inspection = manager.inspect(identity_root, identity)
+						else:
+							path = manager.path_for(identity_root, identity)
+							if path not in installed:
+								installed[path] = manager.ensure(
+									actual_root,
+									manifest,
+									component,
+									repository_root=identity_root,
+									transaction=batch,
+									policy_root=policy_root,
+									release_manifest=release_manifest,
+								)
+							inspection = installed[path]
+			except RuntimeUnavailable:
+				_annotate_tool_cache(runtime_stage, "runtime identity or cache unavailable")
+				raise
+			runtimes.append(inspection)
+			_annotate_tool_cache(
+				runtime_stage,
+				"validated hit" if inspection.current else f"miss or stale: {inspection.reason}",
+			)
+		if batch is not None:
+			if source_manifest != load_manifest(actual_root) or any(
+				identity
+				!= runtime_identity(actual_root, manifest, component, repository=str(identity_root))
+				for component, identity in zip(manifest.python, runtime_identities, strict=True)
+			):
+				raise RuntimeUnavailable("runtime inputs changed during setup; retry setup")
+			batch.commit(set(installed))
 	return PreparedEnvironment(
 		actual_root,
 		manifest,

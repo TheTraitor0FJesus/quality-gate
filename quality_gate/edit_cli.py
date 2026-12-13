@@ -291,6 +291,8 @@ def _run_worker(
 					"TMP",
 					"LOCALAPPDATA",
 					"XDG_CACHE_HOME",
+					"XDG_STATE_HOME",
+					"QUALITY_GATE_ISOLATED_CHECKOUT",
 					"QUALITY_GATE_SYSTEM_TEMP",
 					"HOME",
 					"USERPROFILE",

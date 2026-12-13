@@ -24,7 +24,7 @@ from .distribution import DistributionError
 from .edit_process import run_process
 from .edit_protocol import EditError
 from .launcher import PreparedEnvironment, prepare, prepare_bootstrap
-from .runtime import RuntimeUnavailable
+from .runtime import RuntimeUnavailable, runtime_users
 
 MAX_JUNIT_BYTES = 16 * 1024 * 1024
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024
@@ -325,7 +325,10 @@ def run_tests(
 	else:
 		try:
 			if any(component.tests_applicable for component in prepared.manifest.python):
-				with _source_worktree(root, source_sha) as source_root:
+				with (
+					runtime_users(prepared.runtimes),
+					_source_worktree(root, source_sha) as source_root,
+				):
 					result["components"] = [
 						_run_component(prepared, index, output, deadline, source_root)
 						for index in range(len(prepared.manifest.python))
