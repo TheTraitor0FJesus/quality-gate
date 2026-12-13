@@ -24,6 +24,7 @@ from .distribution import DistributionError
 from .edit_process import run_process
 from .edit_protocol import EditError
 from .launcher import PreparedEnvironment, prepare, prepare_bootstrap
+from .progress import Progress, report
 from .runtime import RuntimeUnavailable, runtime_users
 
 MAX_JUNIT_BYTES = 16 * 1024 * 1024
@@ -298,6 +299,28 @@ def _run_component(
 	return {**item, **outcome}
 
 
+def _observed_components(
+	prepared: PreparedEnvironment,
+	output: Path,
+	deadline: float,
+	root: Path,
+) -> list[dict[str, Any]]:
+	items = []
+	with Progress() as progress:
+		for index, component in enumerate(prepared.manifest.python):
+			name = f"pytest.component_{index + 1}"
+			if component.tests_applicable:
+				progress.start(name, time.monotonic())
+			item = _run_component(prepared, index, output, deadline, root)
+			progress.finish(name, completed=True)
+			reason = item.get("reason") or (
+				"see JUnit report" if item["status"] == "failed" else ""
+			)
+			report(f"{name}: {item['status']} {reason}".rstrip())
+			items.append(item)
+	return items
+
+
 def run_tests(
 	prepared: PreparedEnvironment,
 	output: Path,
@@ -320,6 +343,7 @@ def run_tests(
 		"components": [],
 	}
 	deadline = time.monotonic() + timeout_seconds
+	report(f"pytest plan: {len(prepared.manifest.python)} components at {source_sha}")
 	if not _exact_source(root, source_sha, output):
 		result["reason"] = "source_changed"
 	else:
@@ -329,17 +353,13 @@ def run_tests(
 					runtime_users(prepared.runtimes),
 					_source_worktree(root, source_sha) as source_root,
 				):
-					result["components"] = [
-						_run_component(prepared, index, output, deadline, source_root)
-						for index in range(len(prepared.manifest.python))
-					]
+					result["components"] = _observed_components(
+						prepared, output, deadline, source_root
+					)
 					if not _exact_source(source_root, source_sha, output):
 						result.update(status="error", reason="source_changed")
 			else:
-				result["components"] = [
-					_run_component(prepared, index, output, deadline, root)
-					for index in range(len(prepared.manifest.python))
-				]
+				result["components"] = _observed_components(prepared, output, deadline, root)
 		except RuntimeUnavailable as error:
 			result.update(
 				status="error", reason="source_snapshot_unavailable", detail=redact(str(error))
@@ -357,6 +377,8 @@ def run_tests(
 			)
 		if not _exact_source(root, source_sha, output):
 			result.update(status="error", reason="source_changed")
+	if "reason" in result:
+		report(f"pytest incomplete: {result['reason']}; fresh verification required")
 	(output / "result.json").write_text(
 		json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
 	)

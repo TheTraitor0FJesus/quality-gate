@@ -45,6 +45,13 @@ class PreparedEnvironment:
 	runtime_identities: tuple[RuntimeIdentity | None, ...]
 
 
+def prepare_policy(root: Path, manifest: Manifest) -> PreparedEnvironment:
+	"""Verify the immutable tools without inspecting or creating component runtimes."""
+	cache = PolicyCache()
+	policy_root, release = _verified_policy(cache, manifest)
+	return PreparedEnvironment(root, manifest, policy_root, release, (), cache.requested_root, ())
+
+
 def prepare(
 	root: Path,
 	*,

@@ -261,3 +261,28 @@ def _run_bounded_command(
 			raise subprocess.TimeoutExpired(command, limit) from error
 		raise OSError("readiness probe could not complete") from error
 	return subprocess.CompletedProcess(command, returncode, stdout, stderr)
+
+
+def native_cleanup_root(payload: bytes, root: Path) -> Path:
+	from .operation import MAX_CLEANUP_INVENTORY_BYTES
+
+	if not isinstance(payload, bytes) or len(payload) > MAX_CLEANUP_INVENTORY_BYTES:
+		raise ValueError("native cache cleanup registration exceeded its bound")
+	try:
+		data = json.loads(payload.decode("utf-8"))
+		selection = data["selection"]
+		cache_path = Path(selection["path"])
+		if (
+			data["schema"] != 1
+			or not isinstance(selection, dict)
+			or selection["tool"] not in {"ruff", "mypy"}
+			or not cache_path.is_absolute()
+			or cache_path.name != selection["namespace_id"]
+		):
+			raise ValueError("native cache cleanup registration is invalid")
+	except (KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
+		raise ValueError("native cache cleanup registration is invalid") from error
+	actual = cache_path / "_s" / "c"
+	if actual == root or actual in root.parents or root in actual.parents:
+		raise ValueError("native cache cleanup root overlaps the operation repository")
+	return actual

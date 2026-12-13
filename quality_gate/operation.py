@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import sys
@@ -33,7 +32,7 @@ from .operation_support import (
 from .operation_support import (
 	_is_system_workspace_temp as _is_system_workspace_temp,
 )
-from .operation_support import _StageObservation, cleanup_inventory
+from .operation_support import _StageObservation, cleanup_inventory, native_cleanup_root
 from .operation_support import (
 	observe_check as observe_check,
 )
@@ -43,9 +42,11 @@ from .operation_support import (
 from .operation_support import (
 	run_probe as run_probe,
 )
+from .progress import Progress
 
 if TYPE_CHECKING:
 	from .native_cache import NativeToolCacheSelection
+	from .staged_baseline import Baseline
 
 OPERATION_CLEANUP_SECONDS = 120
 MAX_CLEANUP_INVENTORY_BYTES = 64 * 1024
@@ -77,6 +78,7 @@ class GateOperation:
 		admission_wait_ms: int | None = None,
 	) -> None:
 		self.started = time.monotonic()
+		self.progress = Progress()
 		if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
 			raise ValueError("operation work budget must be positive and finite")
 		if not math.isfinite(cleanup_seconds) or cleanup_seconds < 0:
@@ -90,6 +92,8 @@ class GateOperation:
 		self.cleanup_seconds = cleanup_seconds
 		self.command_timeout_seconds = 120
 		self.candidate = "unavailable"
+		self.captured_index: Path | None = None
+		self.baseline: Baseline | None = None
 		self.scope = "repository root and staged candidate preparation"
 		self.results: list[CheckResult] = []
 		self.stages: list[StageTiming] = []
@@ -115,6 +119,7 @@ class GateOperation:
 		self._token: Token[GateOperation | None] | None = None
 
 	def __enter__(self) -> GateOperation:
+		self.progress.open()
 		self._token = _active.set(self)
 		return self
 
@@ -129,8 +134,15 @@ class GateOperation:
 				self.complete = False
 			if isinstance(error, OperationTimeoutError):
 				self._record_timeout(error)
+			self.progress.start("cleanup", time.monotonic())
 			self.cleanup()
+			self.progress.finish(
+				"cleanup", completed=not any(r.check_id == "runtime.cleanup" for r in self.results)
+			)
+			for result in self.results:
+				self.progress.result(result)
 		finally:
+			self.progress.close()
 			self._finished = time.monotonic()
 			if self._token is not None:
 				_active.reset(self._token)
@@ -193,11 +205,13 @@ class GateOperation:
 			self.remaining()
 			if not process_required:
 				observation.process_started = True
+			self.progress.begin(name, check=check, started=started)
 			yield
 			self.remaining()
 			self.last_completed_stage = name
 		finally:
 			end = time.monotonic() if self._cleanup_started is None else self._cleanup_started
+			self.progress.finish(name, completed=sys.exc_info()[0] is None)
 			self._active_stages.pop()
 			selection = observation.cache_selection
 			timing = StageTiming(
@@ -272,7 +286,9 @@ class GateOperation:
 					else "result produced without a timed stage"
 				),
 			)
-		return self.record_result(result)
+		observed = self.record_result(result)
+		self.progress.result(observed)
+		return observed
 
 	def note_not_run(self, stage: str, scope: str, reason: str) -> None:
 		"""Report an expected check that a completed prerequisite prevented."""
@@ -299,6 +315,8 @@ class GateOperation:
 		"""Retain expected check scopes so an interrupted operation reports skipped work."""
 		for check_id, scope in checks:
 			self._planned_checks.setdefault(check_id, scope[:MAX_TELEMETRY_TEXT])
+
+		self.progress.plan(self._planned_checks)
 
 	def mark_incomplete(self, stage: str, reason: str) -> None:
 		"""Record a prerequisite failure and the checks it prevented."""
@@ -348,25 +366,7 @@ class GateOperation:
 
 	def register_native_cache_cleanup(self, payload: bytes) -> None:
 		"""Register one serialized, ownership-checked native source tree cleanup."""
-		if not isinstance(payload, bytes) or len(payload) > MAX_CLEANUP_INVENTORY_BYTES:
-			raise ValueError("native cache cleanup registration exceeded its bound")
-		try:
-			data = json.loads(payload.decode("utf-8"))
-			selection = data["selection"]
-			cache_path = Path(selection["path"])
-			if (
-				data["schema"] != 1
-				or not isinstance(selection, dict)
-				or selection["tool"] not in {"ruff", "mypy"}
-				or not cache_path.is_absolute()
-				or cache_path.name != selection["namespace_id"]
-			):
-				raise ValueError("native cache cleanup registration is invalid")
-		except (KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
-			raise ValueError("native cache cleanup registration is invalid") from error
-		actual = cache_path / "_s" / "c"
-		if actual == self.root or actual in self.root.parents or self.root in actual.parents:
-			raise ValueError("native cache cleanup root overlaps the operation repository")
+		actual = native_cleanup_root(payload, self.root)
 		existing = self._native_cache_cleanup.get(actual)
 		if existing is not None:
 			if existing == payload:

@@ -25,10 +25,29 @@ def _job(name: str) -> str:
 	return match[1]
 
 
-def test_pytest_has_its_own_setup_and_only_runs_for_default_target_prs() -> None:
+def test_content_jobs_use_verified_merge_and_scan_its_reachable_range() -> None:
+	for job in ("quality-checks", "pytest"):
+		body = _job(job)
+		assert "ref: ${{ github.sha }}" in body
+		assert "needs: plan" in body
+	quality = _job("quality-checks")
+	assert quality.index("git diff-index --cached --quiet") < quality.index("bootstrap-check")
+	assert "QUALITY_GATE_HEAD: ${{ github.sha }}" in _job("quality-checks")
+	assert "QUALITY_GATE_BASE: ${{ github.event.pull_request.base.sha }}" in _job("quality-checks")
+	assert "Verify merge parents" in _job("plan")
+	for job in ("plan", "quality-gate"):
+		assert '--merge-sha "$GITHUB_SHA"' in _job(job)
+
+
+def test_pytest_has_independent_setup_for_default_target_prs_and_manual_runs() -> None:
 	job = _job("pytest")
-	assert f"if: {REQUIRED}" in job
-	assert "needs:" not in job
+	assert REQUIRED in job
+	assert "github.event_name == 'workflow_dispatch'" in job
+	for path in (".github/workflows/quality.yml", "templates/quality.yml"):
+		assert "  workflow_dispatch:" in (ROOT / path).read_text(encoding="utf-8")
+	assert "github.event_name == 'workflow_dispatch'" in _job("quality-checks")
+	assert "github.event_name == 'workflow_dispatch'" in _job("quality-gate")
+	assert "needs: plan" in job
 	assert "./.quality-gate-ci/.github/actions/prepare" in job
 	assert "ref: ${{ github.sha }}" in job
 	assert "quality_gate.pytest_ci" in job
@@ -68,7 +87,7 @@ def test_required_gate_fails_closed_for_missing_or_failed_tests(
 ) -> None:
 	job = _job("quality-gate")
 	assert "name: Quality Gate" in job
-	assert "needs: [quality-checks, pytest]" in job
+	assert "needs: [plan, quality-checks, pytest]" in job
 	assert "always()" in job
 	assert REQUIRED in job
 	assert "needs.pytest.result" in job
@@ -84,26 +103,34 @@ def test_required_gate_fails_closed_for_missing_or_failed_tests(
 		check=False,
 		env={
 			**os.environ,
+			"PLAN_RESULT": "success",
 			"QUALITY_RESULT": quality,
 			"TEST_RESULT": tests,
+			"APPLICABLE": "true",
 			"TESTS_REQUIRED": required,
+			"SELECTION": "fresh",
 		},
 	)
 	assert (result.returncode == 0) is passed, result.stderr
 
 
-@pytest.mark.parametrize("changed", ["state", "base_ref", "base_sha", "head_sha", "missing"])
+@pytest.mark.parametrize(
+	"changed", ["state", "base_ref", "base_sha", "head_sha", "merge_commit_sha", "missing"]
+)
 def test_stale_or_incomplete_pr_identity_is_rejected(changed: str) -> None:
 	from quality_gate.ci_candidate import validate_pull
 
 	pull: dict[str, object] = {
 		"state": "open",
+		"merge_commit_sha": "merge",
 		"base": {"ref": "main", "sha": "base"},
 		"head": {"sha": "head"},
 	}
-	validate_pull(pull, "main", "base", "head")
+	validate_pull(pull, "main", "base", "head", "merge")
 	if changed == "state":
 		pull["state"] = "closed"
+	elif changed == "merge_commit_sha":
+		pull[changed] = "changed"
 	elif changed == "missing":
 		pull = {}
 	else:
@@ -112,7 +139,7 @@ def test_stale_or_incomplete_pr_identity_is_rejected(changed: str) -> None:
 		assert isinstance(details, dict)
 		details[key] = "changed"
 	with pytest.raises(ValueError, match="fresh complete check"):
-		validate_pull(pull, "main", "base", "head")
+		validate_pull(pull, "main", "base", "head", "merge")
 
 
 @pytest.mark.parametrize("version", ["4.8.0", "4.9.0", "5.0.0"])
@@ -162,3 +189,77 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	code = release_adapter.main(["bootstrap-check", "--policy-release", policy.version])
 	output = capsys.readouterr().out
 	assert code == 0, output
+
+
+@pytest.mark.parametrize(
+	("selection", "result", "passed"),
+	[("reuse", "skipped", True), ("reuse", "cancelled", False), ("", "success", False)],
+)
+def test_aggregate_requires_a_verified_selection(selection: str, result: str, passed: bool) -> None:
+	job = _job("quality-gate")
+	assert "needs.plan.outputs.selection" in job
+	assert "needs.plan.outputs.selection" in _job("pytest")
+	assert "needs.plan.outputs.selection" in _job("quality-checks")
+	assert "ci_plan.py" in _job("plan")
+	script = textwrap.dedent(job.rsplit("run: |\n", 1)[1])
+	process = subprocess.run(
+		[sys.executable, "-c", script],
+		env={
+			**os.environ,
+			"PLAN_RESULT": "success",
+			"QUALITY_RESULT": "success",
+			"TEST_RESULT": result,
+			"APPLICABLE": "true",
+			"TESTS_REQUIRED": "true",
+			"SELECTION": selection,
+		},
+		capture_output=True,
+		timeout=10,
+		check=False,
+	)
+	assert (process.returncode == 0) is passed
+
+
+def test_aggregate_distinguishes_non_applicable_tests() -> None:
+	script = textwrap.dedent(_job("quality-gate").rsplit("run: |\n", 1)[1])
+	process = subprocess.run(
+		[sys.executable, "-c", script],
+		env={
+			**os.environ,
+			"PLAN_RESULT": "success",
+			"QUALITY_RESULT": "success",
+			"TEST_RESULT": "success",
+			"TESTS_REQUIRED": "true",
+			"APPLICABLE": "false",
+			"SELECTION": "fresh",
+		},
+		capture_output=True,
+		timeout=10,
+		check=True,
+	)
+	assert b"not applicable" in process.stdout and b"executed" not in process.stdout
+
+
+@pytest.mark.parametrize("command", ["quality_gate setup", "quality_gate.pytest_ci"])
+def test_consumer_cannot_shadow_provider(tmp_path: Path, command: str) -> None:
+	source = (
+		_job("pytest")
+		if "pytest_ci" in command
+		else (ROOT / ".github/actions/prepare/action.yml").read_text(encoding="utf-8")
+	)
+	line = next(line for line in source.splitlines() if "PYTHONPATH=" in line and command in line)
+	for parent, marker in ((tmp_path, "shadow"), (tmp_path / ".quality-gate-ci", "provider")):
+		package = parent / "quality_gate"
+		package.mkdir(parents=True)
+		(package / "__init__.py").write_text("", encoding="utf-8")
+		for module in ("__main__", "pytest_ci"):
+			(package / f"{module}.py").write_text(f"print({marker!r})", encoding="utf-8")
+	result = subprocess.run(
+		["bash", "-ec", line],
+		cwd=tmp_path,
+		env={**os.environ, "GITHUB_WORKSPACE": str(tmp_path)},
+		capture_output=True,
+		timeout=10,
+		check=True,
+	)
+	assert result.stdout.strip() == b"provider"

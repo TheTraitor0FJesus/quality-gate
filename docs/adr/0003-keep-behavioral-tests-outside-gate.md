@@ -15,9 +15,13 @@ The v5 design separates execution and retains both obligations at their required
 ## Consequences
 
 A successful local Gate result establishes only the applicable quality checks.
-Development tests are selected independently. Default-target PRs require complete
-pytest on the proposed merge, and publication retains full product verification on
-Windows and Linux. The existing required CI aggregate combines quality and applicable
+Development tests are selected independently. Default-target PRs require complete behavioral
+verification of the proposed merge. Repeating every test on an ordinary documentation edit
+adds latency without checking new Python behavior when both the inputs and prior execution
+can be verified. Accept compatible successful provider evidence only in that case; otherwise
+run all applicable selections. A path filter alone cannot establish equivalence. Manual full
+verification and publication still require fresh execution, including exhaustive Linux
+product qualification for release. The existing required CI aggregate combines quality and applicable
 test results, so separating jobs does not make a missing test result successful.
 
 This decision expresses a latency goal, not a measured Gate runtime guarantee.

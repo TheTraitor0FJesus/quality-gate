@@ -134,4 +134,6 @@ def test_provider_full_pytest_ci_installs_the_parallel_extra() -> None:
 		"${{ github.repository == 'TheTraitor0FJesus/quality-gate' && '1' || '0' }}"
 	)
 	action = (REPOSITORY / ".github/actions/prepare/action.yml").read_text(encoding="utf-8")
-	assert 'PYTHONPATH="$GITHUB_WORKSPACE/.quality-gate-ci" python -m quality_gate setup' in action
+	assert (
+		'PYTHONPATH="$GITHUB_WORKSPACE/.quality-gate-ci" python -P -m quality_gate setup' in action
+	)

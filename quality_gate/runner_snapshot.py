@@ -3,10 +3,14 @@ from __future__ import annotations
 from typing import Literal
 
 from . import runner as _runner
+from .adaptive import Inputs, candidate_inputs
+from .ci_plan import Plan, verified_plan
+from .launcher import prepare_policy
 from .runner_environment_examples import (
 	environment_example_results as _environment_example_results,
 )
 from .runner_python_scope import python_scope as _python_scope
+from .staged_baseline import reuse_results, staged_baseline
 
 
 def _load_snapshot_manifest(
@@ -81,6 +85,24 @@ def _append_snapshot_baseline_checks(
 	results.extend(_runner.web_budget_results(root, manifest))
 
 
+def _environment(
+	root: _runner.Path,
+	manifest: _runner.Manifest,
+	repository_root: _runner.Path | None,
+	mode: str,
+	policy_release: str | None,
+) -> _runner.PreparedEnvironment:
+	if _proof(mode):
+		return prepare_policy(root, manifest)
+	if policy_release is not None:
+		return _runner.prepare_bootstrap(
+			root,
+			policy_release=policy_release,
+			repository_root=repository_root or root,
+		)
+	return _runner.prepare(root, repository_root=repository_root or root)
+
+
 def _prepare_snapshot_environment(
 	root: _runner.Path,
 	manifest: _runner.Manifest,
@@ -96,23 +118,14 @@ def _prepare_snapshot_environment(
 		if operation is not None:
 			operation.plan_checks(_runner._planned_check_scopes(root, manifest, components, mode))
 
-		def prepare_environment() -> _runner.PreparedEnvironment:
-			if policy_release is not None:
-				return _runner.prepare_bootstrap(
-					root,
-					policy_release=policy_release,
-					repository_root=repository_root or root,
-				)
-			return _runner.prepare(root, repository_root=repository_root or root)
-
 		if operation is None:
-			prepared = prepare_environment()
+			prepared = _environment(root, manifest, repository_root, mode, policy_release)
 		else:
 			with operation.stage(
 				"policy.cache-validation",
 				"selected immutable policy release and component runtime caches",
 			):
-				prepared = prepare_environment()
+				prepared = _environment(root, manifest, repository_root, mode, policy_release)
 		operation = _runner.current_operation()
 		if operation is not None:
 			operation.plan_checks(
@@ -250,6 +263,36 @@ def _append_python_snapshot_checks(
 	results.extend(run_results)
 
 
+def _proof(mode: str) -> tuple[Inputs, Plan] | None:
+	return verified_plan.get() if mode == "check" else None
+
+
+def _planned_inputs(
+	manifest: _runner.Manifest, mode: str, *, local: bool
+) -> tuple[Inputs | None, Plan | None]:
+	operation = _runner.current_operation()
+	proof = _proof(mode)
+	index = operation.captured_index if operation else None
+	if proof:
+		if (
+			not operation
+			or not index
+			or candidate_inputs(operation.root, manifest, index=index) != proof[0]
+		):
+			raise _runner.SnapshotError("verified CI plan does not match the captured index")
+		return None, proof[1]
+	if (
+		local
+		and operation
+		and index
+		and manifest.python
+		and mode == "check"
+		and not _runner.running_in_ci()
+	):
+		return candidate_inputs(operation.root, manifest, index=index), None
+	return None, None
+
+
 def _check_snapshot(
 	actual_root: _runner.Path,
 	*,
@@ -276,6 +319,7 @@ def _check_snapshot(
 		index_file=index_file,
 		mode=mode,
 	)
+	inputs, plan = _planned_inputs(manifest, mode, local=not (base or head or policy_release))
 	prepared_snapshot = _runner._prepare_snapshot_environment(
 		actual_root,
 		manifest,
@@ -316,7 +360,6 @@ def _check_snapshot(
 		head=head,
 		mode=mode,
 	)
-	_runner._progress("repository checks completed; 1 stage remaining.")
 	operation = _runner.current_operation()
 	deadline = (
 		operation.deadline
@@ -326,10 +369,20 @@ def _check_snapshot(
 	results.extend(
 		_runner._web_check_results(actual_root, manifest, prepared, results, deadline=deadline)
 	)
+	baseline = staged_baseline(operation, inputs, prepared) if inputs and operation else None
+	reused = baseline.lookup(operation) if baseline and operation else []
+	if plan and operation:
+		reused = reuse_results(operation, prepared, plan.duration_ms, f"Actions:{plan.run}")
+	if reused:
+		results.extend(reused)
+		return _runner.Verdict(tuple(results))
+	if components:
+		_runner._progress("Python: fresh; full route or no compatible verified baseline")
 	_runner._append_python_snapshot_checks(
 		actual_root, manifest, components, prepared, results, deadline
 	)
-	_runner._progress("component checks completed; preparing report.")
+	if baseline and operation and all(item.intact() for item in prepared.runtimes):
+		operation.baseline = baseline
 	return _runner.Verdict(tuple(results))
 
 
@@ -438,8 +491,11 @@ def _execute_snapshot_operation(
 					register_cleanup=operation.register_cleanup,
 				)
 			)
-		_runner._progress("preparation completed; 2 stages remaining.")
 		operation.candidate = _runner._snapshot_candidate_identity(snapshot)
+		operation.captured_index = getattr(snapshot, "captured_index", None)
+		_runner._progress(
+			f"candidate: {operation.candidate}; plan: repository, documentation, secrets"
+		)
 		operation.scope = "staged Git index; checks declared by the candidate manifest"
 		_runner._run_candidate_checks(
 			operation,
@@ -451,73 +507,6 @@ def _execute_snapshot_operation(
 			mode=mode,
 			policy_release=policy_release,
 		)
-
-
-def _snapshot_failure_stage(operation: _runner.GateOperation) -> str:
-	return (
-		"candidate.snapshot-validation"
-		if operation.last_completed_stage == "candidate.checks"
-		else "candidate.snapshot"
-	)
-
-
-def _record_snapshot_failure(
-	operation: _runner.GateOperation,
-	error: _runner.SnapshotError,
-	mode: Literal["check", "audit", "product"],
-) -> None:
-	stage = _runner._snapshot_failure_stage(operation)
-	if _runner.time.monotonic() >= operation.deadline:
-		operation.current_stage = stage
-		operation.interrupted_stage = stage
-		try:
-			operation.remaining()
-		except _runner.OperationTimeoutError as timeout:
-			raise timeout from error
-	operation.mark_incomplete(
-		stage,
-		"candidate snapshot construction or validation did not complete",
-	)
-	operation.record_unmeasured_result(
-		_runner._error_result(
-			_runner.QualityGateError(
-				error.message,
-				check_id="candidate.snapshot",
-				exit_code=_runner.EXIT_UNCHECKED,
-				recovery_action=f"restore a stable supported Git index and run {mode} again",
-			)
-		),
-		scope="staged Git index and blob materialization",
-	)
-
-
-def _record_workspace_failure(
-	operation: _runner.GateOperation, error: _runner.TemporaryWorkspaceError
-) -> None:
-	if _runner.time.monotonic() >= operation.deadline:
-		operation.current_stage = "temporary.workspace"
-		operation.interrupted_stage = "temporary.workspace"
-		try:
-			operation.remaining()
-		except _runner.OperationTimeoutError as timeout:
-			raise timeout from error
-	operation.mark_incomplete(
-		"temporary.workspace",
-		"temporary workspace ownership or cleanup transfer did not complete",
-	)
-	operation.record_unmeasured_result(
-		_runner._error_result(
-			_runner.QualityGateError(
-				str(error),
-				check_id="temporary.workspace",
-				exit_code=_runner.EXIT_UNCHECKED,
-				recovery_action=(
-					"restore a writable repository temp directory and retry the quality gate"
-				),
-			)
-		),
-		scope="repository temporary workspace",
-	)
 
 
 def _run_snapshot_operation(
@@ -609,6 +598,8 @@ def _run_snapshot(
 					policy_release=policy_release,
 				)
 	except _runner.AdmissionError as error:
+		_runner._progress("admission incomplete; candidate checks not started; see recovery")
+
 		wait_ms = (
 			int((_runner.time.monotonic() - queued_at) * 1000)
 			if local and operation is None
@@ -617,7 +608,10 @@ def _run_snapshot(
 		return _runner._record_admission_failure(operation, error, wait_ms=wait_ms)
 	if operation is None:
 		raise RuntimeError("Gate operation was not initialized")
-	return operation.verdict()
+	verdict = operation.verdict()
+	if operation.baseline:
+		operation.baseline.publish(verdict)
+	return verdict
 
 
 def bootstrap_check(

@@ -163,7 +163,7 @@ def _run_ruff_with_evidence(
 ) -> list[tuple[str, list[str], int]]:
 	"""Use per-file results only when the provider proves current eligibility."""
 	operation = _runner.current_operation()
-	if operation is None or len(commands) < _RUFF_COMMAND_PAIR_SIZE:
+	if operation is None or operation.mode != "check" or len(commands) < _RUFF_COMMAND_PAIR_SIZE:
 		return commands
 	check_id = f"python.component_{context.component_index}.ruff"
 	format_id = f"python.component_{context.component_index}.format"

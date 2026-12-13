@@ -44,8 +44,8 @@ behavioral tests passed. For unavailable prerequisites, follow
 
 Follow [consumer setup](docs/consumer-setup.md#add-quality-gate) to copy the workflow
 caller and pin a compatible full provider SHA. On a default-target PR, the shared
-workflow runs quality checks and full pytest separately; the required `Quality Gate`
-aggregate combines their results. Local hook installation belongs to the host
+workflow verifies quality and behavior separately on the proposed merge. The required
+`Quality Gate` aggregate enforces the [selected checks](docs/testing.md#when-python-can-be-reused). Local hook installation belongs to the host
 configuration. See [hook boundaries](docs/internal-contracts.md#native-hooks).
 
 ## Find documentation
