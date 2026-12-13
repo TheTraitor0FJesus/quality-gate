@@ -70,8 +70,8 @@ class RuntimeInspection:
 		if self.contents is None:
 			return True
 		try:
-			_safe_path(self.path)
-			return _contents(self.path) == self.contents
+			record = _read_record(self.path)
+			return _inspection_digest(record, _contents(self.path)) == self.contents
 		except OSError:
 			return False
 
@@ -187,6 +187,19 @@ def _safe_path(path: Path) -> None:
 			raise OSError("unsafe runtime cache path")
 
 
+def _read_record(root: Path) -> bytes:
+	metadata = root / "runtime.json"
+	_safe_path(metadata)
+	if not stat.S_ISREG(metadata.stat().st_mode):
+		raise OSError("invalid runtime metadata")
+	return metadata.read_bytes()
+
+
+def _inspection_digest(record: bytes, contents: str) -> str:
+	# The stored digest cannot cover its own record. Bind the validated bytes for later uses.
+	return hashlib.sha256(contents.encode() + record).hexdigest()
+
+
 def _contents(root: Path) -> str:
 	digest = hashlib.sha256()
 	for directory, folders, names in os.walk(root, onerror=_raise_walk_error):
@@ -229,16 +242,13 @@ class RuntimeManager:
 		"""Inspect whether the runtime for an identity is current and executable."""
 		path = self.path_for(root, identity)
 		python = _python_executable(path)
-		metadata = path / "runtime.json"
 		try:
 			_safe_path(self.cache.requested_root.absolute())
-			_safe_path(metadata)
 			_safe_path(python)
 			if not stat.S_ISREG(python.stat().st_mode):
 				return RuntimeInspection(path, None, False, "runtime is missing")
-			if not stat.S_ISREG(metadata.stat().st_mode):
-				return RuntimeInspection(path, None, False, "runtime state is unreadable")
-			stored = json.loads(metadata.read_text(encoding="utf-8"))
+			record = _read_record(path)
+			stored = json.loads(record.decode("utf-8"))
 			if not isinstance(stored, dict):
 				return RuntimeInspection(path, None, False, "runtime metadata is corrupt")
 			policy = self.cache.releases / identity.policy_release
@@ -254,7 +264,7 @@ class RuntimeManager:
 			return RuntimeInspection(path, None, False, "runtime metadata is corrupt")
 		if stored != _prepared(identity) | {"policy": expected, "contents": contents}:
 			return RuntimeInspection(path, None, False, "runtime identity is stale")
-		return RuntimeInspection(path, python, True, contents=contents)
+		return RuntimeInspection(path, python, True, contents=_inspection_digest(record, contents))
 
 	def ensure(
 		self,

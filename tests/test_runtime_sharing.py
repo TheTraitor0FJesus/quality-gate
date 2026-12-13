@@ -121,15 +121,15 @@ def test_nested_constraints_and_local_sources_bind_preparation(tmp_path: Path, m
 	assert path() != changed
 
 
-@pytest.mark.parametrize("mutate", [False, True])
+@pytest.mark.parametrize("mutate", [None, "unexpected", "runtime.json"])
 def test_shared_runtime_runs_each_selection_unless_modified(
-	tmp_path: Path, mutate: bool, short_runtime_cache: Path
+	tmp_path: Path, mutate: str | None, short_runtime_cache: Path
 ) -> None:
 	from quality_gate.pytest_ci import run_tests
 
 	source = "import sys\nfrom pathlib import Path\ndef test_probe():\n    assert True\n"
 	if mutate:
-		source += "    (Path(sys.prefix) / 'unexpected').touch()\n"
+		source += f"    (Path(sys.prefix) / {mutate!r}).write_bytes(b'{{}}')\n"
 	prepared, sha = _candidate(tmp_path, source)
 	version = f"{sys.version_info.major}.{sys.version_info.minor}"
 	first = replace(prepared.manifest.python[0], dependency_inputs=(), python_version=version)
@@ -137,9 +137,7 @@ def test_shared_runtime_runs_each_selection_unless_modified(
 	manifest = replace(prepared.manifest, python=(first, second))
 
 	def install(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
-		site = (
-			"Lib/site-packages" if sys.platform == "win32" else f"lib/python{version}/site-packages"
-		)
+		site = f"lib/python{version}/site-packages"
 		(python.parent.parent / site / "tools.pth").write_text(
 			sysconfig.get_path("purelib") + "\n", encoding="utf-8"
 		)
@@ -287,13 +285,47 @@ def test_changed_policy_tool_blocks_publication(
 	assert manager.inspect(tmp_path, runtime_identity(tmp_path, other, component)) == ready
 
 
+@pytest.mark.parametrize(
+	("config", "declaration"),
+	[
+		("setup.py", "from setuptools import setup\nsetup(package_dir={'': 'build/lib'})\n"),
+		(
+			"setup.py",
+			"from setuptools import setup\nimport os\n"
+			"setup(package_dir={'': os.path.join('build', 'lib')})\n",
+		),
+		("setup.cfg", "[options]\npackage_dir =\n    = build/lib\n"),
+		("pyproject.toml", '[tool.setuptools.package-dir]\n"" = "build/lib"\n'),
+	],
+)
+def test_setuptools_source_under_build_changes_runtime_key(
+	tmp_path: Path, config: str, declaration: str
+) -> None:
+	manifest = load_manifest(Path(__file__).parent / "fixtures" / "valid")
+	component = replace(manifest.python[0], dependency_inputs=("requirements.txt",))
+	(tmp_path / "requirements.txt").write_text("./pkg\n", encoding="utf-8")
+	project = tmp_path / "pkg"
+	source = project / "build/lib/module.py"
+	source.parent.mkdir(parents=True)
+	(project / "pyproject.toml").write_text(
+		'[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n',
+		encoding="utf-8",
+	)
+	(project / config).write_text(declaration, encoding="utf-8")
+	source.write_bytes(b"value = 1")
+	manager = RuntimeManager(tmp_path / "cache")
+	before = manager.path_for(tmp_path, runtime_identity(tmp_path, manifest, component))
+	source.write_bytes(b"value = 2")
+	assert manager.path_for(tmp_path, runtime_identity(tmp_path, manifest, component)) != before
+
+
 def test_legacy_setuptools_outputs_do_not_invalidate_installation(
 	tmp_path: Path, short_runtime_cache: Path
 ) -> None:
 	manifest = load_manifest(Path(__file__).parent / "fixtures" / "valid")
 	component = replace(manifest.python[0], dependency_inputs=("pyproject.toml",))
 	(tmp_path / "pyproject.toml").write_text(
-		'[build-system]\nrequires = ["setuptools"]\n'
+		'[build-system]\nrequires = ["setuptools", "build"]\n'
 		'build-backend = "setuptools.build_meta:__legacy__"\n',
 		encoding="utf-8",
 	)

@@ -44,6 +44,19 @@ def _uses_setuptools(project: Path) -> bool:
 	)
 
 
+def _build_is_source(project: Path, folder: Path) -> bool:
+	# Don't execute setup.py. A package_dir may assemble the path from components.
+	path = folder.relative_to(project).as_posix().encode()
+	for name in ("setup.py", "setup.cfg", "pyproject.toml"):
+		config = project / name
+		if not config.is_file():
+			continue
+		data = config.read_bytes()
+		if path in data or (name == "setup.py" and b"package_dir" in data and b"build" in data):
+			return True
+	return any(folder.glob("*.egg-info/PKG-INFO"))
+
+
 def _source_directory(project: Path, folder: Path, repository: Path, setuptools: bool) -> bool:
 	if folder.name in {".git", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}:
 		return False
@@ -57,6 +70,7 @@ def _source_directory(project: Path, folder: Path, repository: Path, setuptools:
 	return not (
 		folder.parent == project / "build"
 		and (folder.name == "lib" or folder.name.startswith(("bdist.", "lib.")))
+		and not _build_is_source(project, folder)
 	)
 
 
