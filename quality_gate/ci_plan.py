@@ -145,6 +145,7 @@ def _source(root: Path, run: dict[str, Any], context: Context, base: str, sha: s
 		or pull["base"]["ref"] != context.default_branch
 		or pull["head"]["sha"] != head
 		or head in {base, sha}
+		or (run["path"] != _WORKFLOW and pull["head"]["ref"] != run["head_branch"])
 	):
 		return False
 	if run_probe(
@@ -173,9 +174,12 @@ def _managed(root: Path, context: Context, commits: tuple[str, ...]) -> bool:
 def _authority(root: Path, run: dict[str, Any], context: Context, base: str, sha: str) -> bool:
 	return bool(
 		_successful(run)
+		and (
+			run["path"] == _WORKFLOW
+			or (run["head_branch"] and run["path"] == f"{_WORKFLOW}@{run['head_branch']}")
+		)
 		and _source(root, run, context, base, sha)
 		and run["repository"]["full_name"] == context.repository
-		and run["path"] == _WORKFLOW
 		and len(run["referenced_workflows"]) == 1
 		and run["referenced_workflows"][0]["path"] == f"{_PROVIDER}/{_WORKFLOW}@{context.pin}"
 		and run["referenced_workflows"][0]["sha"] == context.pin

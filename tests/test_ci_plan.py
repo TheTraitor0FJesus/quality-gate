@@ -6,6 +6,8 @@ from typing import Any
 import pytest
 from cli_feature_support72 import REPOSITORY, _disposable_repository, _git
 
+from quality_gate.contracts import Verdict
+
 PIN = "a" * 40
 REPOSITORY_NAME = "example/project"
 PROVIDER = "TheTraitor0FJesus/quality-gate"
@@ -21,7 +23,7 @@ def _commit(root: Path) -> str:
 	return _git(root, "rev-parse", "HEAD").stdout.strip()
 
 
-def _baseline(tmp_path: Path) -> tuple[Path, Path, str]:
+def _baseline(tmp_path: Path, *, migrated: bool) -> tuple[Path, Path, str]:
 	root = _disposable_repository(tmp_path, "python-tests")
 	from quality_gate.contracts import load_manifest
 
@@ -33,21 +35,47 @@ def _baseline(tmp_path: Path) -> tuple[Path, Path, str]:
 		encoding="utf-8",
 	)
 	template = (REPOSITORY / "templates/quality.yml").read_text(encoding="utf-8")
-	(root / WORKFLOW).write_text(
-		template.replace("<40-character-commit-sha>", PIN), encoding="utf-8"
-	)
+	if migrated:
+		from quality_gate.consumer_workflow import update_document
+
+		previous = template.replace("  workflow_dispatch:\n", "").replace(
+			"<40-character-commit-sha>", "b" * 40
+		)
+		caller = update_document(previous, PROVIDER, PIN, "5.3.0")
+	else:
+		caller = template.replace("<40-character-commit-sha>", PIN)
+	(root / WORKFLOW).write_text(caller, encoding="utf-8")
 	guide = root / "README.md"
 	guide.write_text("# app\n", encoding="utf-8")
 	base = _commit(root)
 	return root, guide, base
 
 
+def _assert_reused_python(verdict: Verdict) -> None:
+	observed = {item.check_id: item.telemetry for item in verdict.results}
+	for check in (
+		"secrets.candidate",
+		"secrets.history",
+		"repository.workflow",
+		"repository.documentation.links",
+	):
+		timing = observed[check]
+		assert timing and timing.disposition == "executed"
+	for check in ("python.component_1.ruff", "python.component_1.mypy"):
+		timing = observed[check]
+		assert timing and timing.disposition == "reused"
+
+
+@pytest.mark.parametrize(
+	("migrated", "dispatch_path"),
+	[(False, WORKFLOW), (False, f"{WORKFLOW}@main"), (True, WORKFLOW)],
+)
 def test_only_successful_compatible_actions_authorize_reuse(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, migrated: bool, dispatch_path: str
 ) -> None:
 	from quality_gate.ci_plan import Context, select
 
-	root, guide, base = _baseline(tmp_path)
+	root, guide, base = _baseline(tmp_path, migrated=migrated)
 	context = Context(REPOSITORY_NAME, PIN, "linux-python-identity", "main")
 	full = select(root, context, base, None, lambda _: pytest.fail("manual consulted history"))
 	assert full.selection == "fresh" and full.key
@@ -59,7 +87,7 @@ def test_only_successful_compatible_actions_authorize_reuse(
 		"conclusion": "success",
 		"run_attempt": 1,
 		"event": "workflow_dispatch",
-		"path": WORKFLOW,
+		"path": dispatch_path,
 		"head_branch": "main",
 		"head_sha": base,
 		"repository": {"full_name": REPOSITORY_NAME},
@@ -89,20 +117,31 @@ def test_only_successful_compatible_actions_authorize_reuse(
 	next_head = _commit(root)
 	run.update(
 		event="pull_request",
+		path=f"{WORKFLOW}@feature" if dispatch_path != WORKFLOW else WORKFLOW,
 		head_sha=head,
 		head_branch="feature",
-		pull_requests=[{"base": {"sha": base, "ref": "main"}, "head": {"sha": head}}],
+		pull_requests=[
+			{"base": {"sha": base, "ref": "main"}, "head": {"sha": head, "ref": "feature"}}
+		],
 	)
 	assert select(root, context, next_head, base, api).selection == "reuse"
+	run["path"] = f"{WORKFLOW}@main"
+	assert select(root, context, next_head, base, api).selection == "fresh"
+	run["head_branch"] = "main"
+	assert select(root, context, next_head, base, api).selection == "fresh"
+	run["path"] = WORKFLOW
 	run["pull_requests"] = []
 	assert select(root, context, next_head, base, api).selection == "fresh"
-	run.update(event="workflow_dispatch", head_sha=base, head_branch="main")
+	run.update(event="workflow_dispatch", head_sha=base, head_branch="main", path=dispatch_path)
 	assert _git(root, "checkout", "--detach", head).returncode == 0
 	for key, bad in (
 		("conclusion", "cancelled"),
 		("referenced_workflows", []),
 		("head_sha", head),
 		("path", ".github/workflows/untrusted.yml"),
+		("path", f"{WORKFLOW}@other"),
+		("path", f"{WORKFLOW}@main@other"),
+		("path", ".github/workflows/untrusted.yml@main"),
 	):
 		saved = run[key]
 		run[key] = bad
@@ -123,18 +162,7 @@ def test_only_successful_compatible_actions_authorize_reuse(
 	verdict = check_candidate(root, context, head, base, api, 123)
 	assert verdict.exit_code == 0, verdict.results
 	assert not (root / "temp/quality-gate-runtimes").exists()
-	observed = {item.check_id: item.telemetry for item in verdict.results}
-	for check in (
-		"secrets.candidate",
-		"secrets.history",
-		"repository.workflow",
-		"repository.documentation.links",
-	):
-		timing = observed[check]
-		assert timing and timing.disposition == "executed"
-	for check in ("python.component_1.ruff", "python.component_1.mypy"):
-		timing = observed[check]
-		assert timing and timing.disposition == "reused"
+	_assert_reused_python(verdict)
 	(root / "app/main.py").write_text("answer = 42\n", encoding="utf-8")
 	assert _git(root, "add", "app").returncode == 0
 	changed = check_candidate(root, context, head, base, api, 123)
