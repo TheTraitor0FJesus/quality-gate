@@ -170,7 +170,7 @@ def runtime_tooling_script() -> str:
 		"from quality_gate.runtime import runtime_users\n"
 		"with runtime_users(environment.runtimes):\n"
 		"    for runtime in environment.runtimes:\n"
-		"        if not runtime.current or runtime.python is None:\n"
+		"        if not runtime.intact() or runtime.python is None:\n"
 		"            raise SystemExit('prepared component runtime is unavailable')\n"
 		"        print(f'runtime tooling: {runtime.python}', flush=True)\n"
 		"        for tool in ('coverage', 'pytest'):\n"
