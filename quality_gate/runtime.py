@@ -25,6 +25,7 @@ from .distribution import (
 	load_release_manifest,
 )
 from .operation import current_operation, run_probe
+from .operation_support import run_installer
 from .runtime_inputs import dependencies, parallel_extra
 from .runtime_storage import (
 	RuntimeTransaction,
@@ -291,7 +292,7 @@ class RuntimeManager:
 				transaction = RuntimeTransaction(path, fd)
 				try:
 					yield transaction
-				except BaseException:
+				except Exception:
 					transaction.recover()
 					raise
 		except (OSError, ValueError, RecursionError) as error:
@@ -424,10 +425,10 @@ class RuntimeManager:
 			else ("--without-pip",)
 		)
 		try:
-			result = run_probe(
+			result = run_installer(
 				[str(python), "-I", "-m", "venv", "--copies", *venv_options, str(staged)],
+				lease_fd,
 				cwd=root,
-				pass_fds=(lease_fd,),
 			)
 		except OSError as error:
 			raise RuntimeUnavailable("requested Python executable is unavailable") from error
@@ -474,7 +475,7 @@ class RuntimeManager:
 			if tool.path.lower().endswith(".whl")
 		)
 		if wheels:
-			result = run_probe(
+			result = run_installer(
 				[
 					str(python),
 					"-m",
@@ -485,7 +486,7 @@ class RuntimeManager:
 					str(policy_root),
 					*(str(path) for path in wheels),
 				],
-				pass_fds=(lease_fd,),
+				lease_fd,
 			)
 			if result.returncode:
 				raise RuntimeUnavailable("policy or external tool installation failed")
@@ -515,7 +516,7 @@ class RuntimeManager:
 				command = [str(python), "-m", "pip", "install", project]
 			else:
 				continue
-			result = run_probe(command, cwd=root, pass_fds=(lease_fd,))
+			result = run_installer(command, lease_fd, cwd=root)
 			if result.returncode:
 				raise RuntimeUnavailable(f"dependency installation failed for {relative}")
 

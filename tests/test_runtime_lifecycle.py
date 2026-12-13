@@ -1,4 +1,5 @@
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -139,16 +140,19 @@ RuntimeManager().ensure(root, manifest, manifest.python[0])
 	assert not list(ready.path.parent.rglob("qg-*"))
 
 
-def test_live_installer_blocks_recovery_after_controller_kill(tmp_path: Path) -> None:
+@pytest.mark.parametrize("interrupt", [False, True], ids=["kill", "interrupt-nested"])
+def test_setup_cancellation_excludes_live_installers(tmp_path: Path, interrupt: bool) -> None:
 	_manifest(tmp_path)
 	manifest = load_manifest(tmp_path)
 	manager = RuntimeManager()
 	python = tmp_path / "installer"
 	python.write_text(
 		f"""#!{sys.executable}
-import os, socket, sys
+import os, socket, subprocess, sys
 from pathlib import Path
 if 'INSTALL_SOCKET' in os.environ:
+    if {interrupt} and 'nested' not in sys.argv:
+        sys.exit(subprocess.call([sys.executable, __file__, 'nested', sys.argv[-1]]))
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(30)
         channel.connect(bytes.fromhex(os.environ['INSTALL_SOCKET']))
@@ -179,17 +183,23 @@ RuntimeManager().ensure(root, manifest, manifest.python[0], python_executable=ro
 		) as controller:
 			channel, _ = listener.accept()
 			with channel:
-				controller.kill()
-				controller.wait(timeout=10)
-				with pytest.raises(DistributionError, match="locked"):
-					manager.ensure(
-						tmp_path,
-						manifest,
-						manifest.python[0],
-						python_executable=python,
-						lock_timeout_seconds=0,
-					)
-				channel.sendall(b"1")
+				if interrupt:
+					controller.send_signal(signal.SIGINT)
+					assert controller.wait(timeout=10) == -signal.SIGINT
+					channel.settimeout(2)
+					assert channel.recv(1) == b""
+				else:
+					controller.kill()
+					controller.wait(timeout=10)
+					with pytest.raises(DistributionError, match="locked"):
+						manager.ensure(
+							tmp_path,
+							manifest,
+							manifest.python[0],
+							python_executable=python,
+							lock_timeout_seconds=0,
+						)
+					channel.sendall(b"1")
 	ready = manager.ensure(tmp_path, manifest, manifest.python[0], python_executable=python)
 	assert ready.current
 	assert not (ready.path / "late-write").exists()

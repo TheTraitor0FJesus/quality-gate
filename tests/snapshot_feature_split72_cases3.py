@@ -343,6 +343,7 @@ Path.mkdir = stall_mkdir
 		gate: GateOperation,
 		command: list[str],
 		*,
+		pass_fds: tuple[int, ...] = (),
 		root: Path,
 		environment: dict[str, str],
 		timeout_seconds: float | None = None,
@@ -361,6 +362,7 @@ Path.mkdir = stall_mkdir
 		return run_process(
 			gate,
 			command,
+			pass_fds=pass_fds,
 			root=root,
 			environment=environment,
 			timeout_seconds=timeout_seconds,

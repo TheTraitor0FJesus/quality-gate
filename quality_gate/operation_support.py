@@ -145,10 +145,44 @@ def observe_check(
 	return operation.record_result(result)
 
 
+def run_installer(
+	command: list[str], lease_fd: int, *, cwd: Path | None = None
+) -> subprocess.CompletedProcess[bytes]:
+	"""Keep the lease on controller death and stop nested writers on cancellation."""
+	from .edit_process import _stop
+	from .operation import current_operation
+
+	if current_operation() is not None:
+		return _run_bounded_command(
+			command,
+			cwd=cwd,
+			pass_fds=(lease_fd,),
+			environment=None,
+			timeout=None,
+			payload=None,
+			check_execution=False,
+		)
+	# subprocess.run kills only the direct child on KeyboardInterrupt. Nested
+	# installers such as ensurepip close inherited descriptors but share the group.
+	with subprocess.Popen(
+		command,
+		cwd=cwd,
+		pass_fds=(lease_fd,),
+		start_new_session=True,
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+	) as process:
+		try:
+			stdout, stderr = process.communicate()
+		except BaseException:
+			_stop(process, None, own_tree=True)
+			raise
+		return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def run_probe(
 	command: list[str],
 	*,
-	pass_fds: tuple[int, ...] = (),
 	cwd: Path | None = None,
 	environment: dict[str, str] | None = None,
 	timeout: float | None = None,
@@ -162,7 +196,6 @@ def run_probe(
 		timeout=timeout,
 		payload=payload,
 		check_execution=False,
-		pass_fds=pass_fds,
 	)
 
 
@@ -201,7 +234,6 @@ def _run_bounded_command(
 	if operation is None:
 		return subprocess.run(
 			command,
-			pass_fds=pass_fds,
 			cwd=cwd,
 			env=environment,
 			input=payload,
