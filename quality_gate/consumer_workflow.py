@@ -13,6 +13,11 @@ from .integrity_workflow_parser import parse_workflow_source
 from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
 from .workflow_yaml import dump_workflow, permission_mapping, workflow_document
 
+_EVENT_GROUP = (
+	"-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && "
+	"!github.event.changes.base)) && github.run_id || 'candidate' }}"
+)
+
 
 def update_document(source: str, provider: str, sha: str, version: str) -> str:
 	return migrate_document(source, provider, sha, version)[1]
@@ -37,7 +42,11 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> tupl
 	callers = _pin_jobs(references, sha, version, allowed, v5)
 	if callers and v5:
 		_grant(document, (), allowed)
-		_retarget(document, manual=tuple(map(int, version.split("."))) > (5, 2, 0))
+		if adaptive_policy(version):
+			_adaptive_events(document, callers)
+			allowed.update({("concurrency", "group"), ("concurrency", "cancel-in-progress")})
+		else:
+			_retarget(document, manual=False)
 		allowed.add(("on", "pull_request", "types"))
 		allowed.add(("on", "workflow_dispatch"))
 		for job in callers:
@@ -52,6 +61,58 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> tupl
 	if callers and v5:
 		parse_workflow_source(result, ".github/workflows/quality.yml")
 	return len(references), result
+
+
+def adaptive_policy(version: str) -> bool:
+	return tuple(map(int, version.removeprefix("v").split("."))) > (5, 2, 0)
+
+
+def validate_adaptive_events(source: str) -> None:
+	document = workflow_document(source)
+	callers = [
+		job
+		for _, job, name in _references(document, "TheTraitor0FJesus/quality-gate")
+		if name.casefold() == "quality.yml"
+	]
+	if callers:
+		before = copy.deepcopy(document)
+		_adaptive_events(document, callers)
+		if before != document:
+			raise ValueError("adaptive Quality Gate caller needs event migration")
+
+
+def _adaptive_events(
+	document: MutableMapping[str, Any], callers: list[MutableMapping[str, Any]]
+) -> None:
+	events = _pr_events(document)
+	if events is None:
+		return
+	push = events.get("push")
+	if isinstance(push, MutableMapping) and {"paths", "paths-ignore"}.intersection(push):
+		raise ValueError("push path filters can leave gaps in Quality Gate history")
+	_retarget(document, manual=True)
+	if any("concurrency" in job for job in callers):
+		raise ValueError("unsupported Quality Gate job concurrency")
+	route = document.setdefault(
+		"concurrency",
+		CommentedMap(
+			{
+				"group": "quality-${{ github.workflow }}-${{ github.ref }}",
+				"cancel-in-progress": True,
+			}
+		),
+	)
+	if not isinstance(route, MutableMapping) or route.get("cancel-in-progress") is not True:
+		raise ValueError("unsupported Quality Gate concurrency")
+	group = route.get("group")
+	if not isinstance(group, str):
+		raise ValueError("missing Quality Gate concurrency group")
+	group = group.removesuffix(_EVENT_GROUP)
+	if not re.fullmatch(
+		r"[a-zA-Z0-9_-]+(?:\$\{\{ github.workflow \}\}-)?\$\{\{ github.ref \}\}", group
+	):
+		raise ValueError("unsupported Quality Gate concurrency group")
+	route["group"] = group + _EVENT_GROUP
 
 
 def _references(
@@ -138,8 +199,9 @@ def _retarget(document: MutableMapping[str, Any], *, manual: bool) -> None:
 		trigger["types"] = activities
 	elif not isinstance(types, list) or any(not isinstance(item, str) for item in types):
 		raise ValueError("pull_request types must be an activity list")
-	elif "edited" not in types:
-		types.append("edited")
+	else:
+		required = ("opened", "synchronize", "reopened", "edited") if manual else ("edited",)
+		types.extend(activity for activity in required if activity not in types)
 
 
 def _grant(

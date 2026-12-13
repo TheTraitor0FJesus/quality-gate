@@ -150,6 +150,18 @@ def workflow_result(
 		workflows,
 		_is_quality_gate_origin(repository_root or root),
 	)
+	from .consumer_workflow import adaptive_policy, validate_adaptive_events
+
+	if adaptive_policy(manifest.policy_release):
+		for workflow in workflows:
+			if "pull_request" not in workflow.events or "quality.yml@" not in workflow.source:
+				continue
+			try:
+				validate_adaptive_events(workflow.source)
+			except ValueError as error:
+				findings.append(
+					_workflow_finding(workflow.path, str(error), "migrate the managed caller")
+				)
 	return _failed_or_waived(
 		"repository.workflow",
 		"workflow hygiene requirements are not satisfied",

@@ -34,7 +34,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ inputs['runner-os'] || 'ubuntu-latest' }}
+  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ inputs['runner-os'] || 'ubuntu-latest' }}-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || 'candidate' }}
   cancel-in-progress: true
 
 jobs:
@@ -44,9 +44,11 @@ jobs:
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
+      base: ${{ steps.range.outputs.base }}
       applicable: ${{ steps.selection.outputs.applicable }}
       selection: ${{ steps.selection.outputs.selection }}
       key: ${{ steps.selection.outputs.key }}
+      proof: ${{ steps.selection.outputs.proof }}
       runtime: ${{ steps.selection.outputs.runtime }}
       run: ${{ steps.selection.outputs.run }}
     steps:
@@ -98,6 +100,26 @@ jobs:
           set -euo pipefail
           python .quality-gate-ci/quality_gate/ci_candidate.py --repository "$GH_REPO" --number "$PR_NUMBER" --base-ref "$EXPECTED_BASE_REF" --base-sha "$EXPECTED_BASE" --head-sha "$EXPECTED_HEAD" --merge-sha "$GITHUB_SHA"
 
+      - name: Verify the requested history range
+        id: range
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "::notice title=Quality Gate::Default-branch pushes are detection-only on private GitHub Free repositories; local pre-push policy and pull requests remain required."
+            if [[ ! "$BEFORE" =~ ^[0-9a-f]{40}$ || "$(git rev-parse --is-shallow-repository)" != false ]] ||
+               ! git cat-file -e "$BEFORE^{commit}"; then
+              echo "::error::History incomplete: missing push base or shallow checkout; full history audit required."
+              exit 1
+            fi
+            BASE="$BEFORE"
+          fi
+          echo "History: ${BASE:-none}..$GITHUB_SHA"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+
       - name: Select the fixed planning interpreter
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.0.0
         with:
@@ -106,7 +128,7 @@ jobs:
       - name: Plan applicable checks for this exact candidate
         id: selection
         env:
-          PLAN_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          PLAN_BASE: ${{ steps.range.outputs.base }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PROVIDER_SHA: ${{ job.workflow_sha }}
           PYTHON_OVERRIDE: ${{ inputs['python-version'] }}
@@ -153,15 +175,15 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff-index --cached --quiet "$GITHUB_SHA" --
 
-      - name: Run the complete Quality Gate for a pull request range
-        if: github.event_name == 'pull_request'
+      - name: Run the complete Quality Gate for the verified range
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         shell: bash
         env:
           BASELINE_RUN: ${{ needs.plan.outputs.run }}
           PROVIDER_SHA: ${{ job.workflow_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           SELECTION: ${{ needs.plan.outputs.selection }}
-          QUALITY_GATE_BASE: ${{ github.event.pull_request.base.sha }}
+          QUALITY_GATE_BASE: ${{ needs.plan.outputs.base }}
           QUALITY_GATE_HEAD: ${{ github.sha }}
           QUALITY_GATE_POLICY_RELEASE: ${{ steps.policy_release.outputs.release }}
           QUALITY_GATE_POLICY_BOOTSTRAP: ${{ steps.policy_release.outputs.bootstrap }}
@@ -175,22 +197,23 @@ jobs:
             quality-gate check --base "$QUALITY_GATE_BASE" --head "$QUALITY_GATE_HEAD"
           fi
 
-      - name: Repeat the gate and report direct default-branch pushes
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.parity)
+      - name: Run full manual verification
+        if: github.event_name == 'workflow_dispatch' && !inputs.parity
         shell: bash
         env:
           QUALITY_GATE_POLICY_RELEASE: ${{ steps.policy_release.outputs.release }}
           QUALITY_GATE_POLICY_BOOTSTRAP: ${{ steps.policy_release.outputs.bootstrap }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "::notice title=Quality Gate::Default-branch pushes are detection-only on private GitHub Free repositories; local pre-push policy and pull requests remain required."
-          fi
           if [[ "$QUALITY_GATE_POLICY_BOOTSTRAP" == "true" ]]; then
             python scripts/release_adapter.py bootstrap-check --policy-release "$QUALITY_GATE_POLICY_RELEASE" --head "$GITHUB_SHA"
           else
             quality-gate check --head "$GITHUB_SHA"
           fi
+
+      - name: Verified PR ${{ needs.plan.outputs.proof }} ${{ github.sha }}
+        if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.proof != '' && steps.policy_release.outputs.compatible == 'true'
+        run: echo "Verified the proposed merge with the planned runtime."
 
       - name: Fresh Python ${{ needs.plan.outputs.key }}
         if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.key != '' && steps.policy_release.outputs.compatible == 'true'
@@ -213,7 +236,7 @@ jobs:
     name: Full pytest
     env:
       QUALITY_GATE_TEST_PARALLEL: ${{ github.repository == 'TheTraitor0FJesus/quality-gate' && '1' || '0' }}
-    if: needs.plan.outputs.selection == 'fresh' && ((github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity))
+    if: needs.plan.outputs.selection == 'fresh' && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity))
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
     timeout-minutes: 50
     steps:
@@ -287,6 +310,10 @@ jobs:
           set -euo pipefail
           python .quality-gate-ci/quality_gate/ci_candidate.py --repository "$GH_REPO" --number "$PR_NUMBER" --base-ref "$EXPECTED_BASE_REF" --base-sha "$EXPECTED_BASE" --head-sha "$EXPECTED_HEAD" --merge-sha "$GITHUB_SHA"
 
+      - name: Verified PR ${{ needs.plan.outputs.proof }} ${{ github.sha }}
+        if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.proof != '' && steps.policy_release.outputs.compatible == 'true'
+        run: echo "Verified the proposed merge with the planned runtime."
+
       - name: Fresh Python ${{ needs.plan.outputs.key }}
         if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.key != '' && steps.policy_release.outputs.compatible == 'true'
         run: echo "Completed fresh verification with the planned offline runtime."
@@ -339,7 +366,7 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           QUALITY_RESULT: ${{ needs.quality-checks.result }}
           TEST_RESULT: ${{ needs.pytest.result }}
-          TESTS_REQUIRED: ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity) }}
+          TESTS_REQUIRED: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity) }}
         run: |
           import os
           if os.environ['PLAN_RESULT'] != 'success':

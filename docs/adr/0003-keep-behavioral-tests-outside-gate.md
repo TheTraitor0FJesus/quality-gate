@@ -24,6 +24,12 @@ verification and publication still require fresh execution, including exhaustive
 product qualification for release. The existing required CI aggregate combines quality and applicable
 test results, so separating jobs does not make a missing test result successful.
 
+Default-branch pushes need the same independent behavioral assurance because direct pushes
+can bypass PR checks. Always repeating tests would waste a verified merge; trusting the mere
+presence of a PR would miss changed resolutions. Reuse only proven equivalent inputs and scan
+new history independently: a reverted secret leaves no trace in the final tree. Retain the edit
+trigger for retargets without letting title changes cancel required verification.
+
 This decision expresses a latency goal, not a measured Gate runtime guarantee.
 Do not reintroduce full pytest into local Gate as an incidental verification change.
 Changes to the test schedule or the quality/behavior boundary need an explicit

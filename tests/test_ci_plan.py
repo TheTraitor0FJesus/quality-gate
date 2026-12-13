@@ -1,17 +1,50 @@
 """Exercise the pinned planner with real Git trees and a controlled Actions API."""
 
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cli_feature_support72 import REPOSITORY, _disposable_repository, _git
 
+from quality_gate.ci_plan import Context, select
 from quality_gate.contracts import Verdict
 
 PIN = "a" * 40
 REPOSITORY_NAME = "example/project"
 PROVIDER = "TheTraitor0FJesus/quality-gate"
 WORKFLOW = ".github/workflows/quality.yml"
+
+
+def _actions_jobs(marker: str) -> list[dict[str, Any]]:
+	return [
+		{
+			"name": f"Quality Gate / {name}",
+			"status": "completed",
+			"conclusion": "success",
+			"run_id": 123,
+			"started_at": "2026-01-01T00:00:00Z",
+			"completed_at": "2026-01-01T00:01:00Z",
+			"steps": [{"name": marker, "conclusion": "success"}],
+		}
+		for name in ("Verify candidate", "Quality checks", "Full pytest", "Quality Gate")
+	]
+
+
+def _actions_api(
+	run: dict[str, Any], jobs: list[dict[str, Any]], merged: dict[str, Any]
+) -> Callable[[str], dict[str, Any]]:
+	def api(path: str) -> dict[str, Any]:
+		if path.endswith("/pulls"):
+			return {"pulls": run["pull_requests"] if merged else []}
+		if path.endswith("/pulls/7"):
+			return merged
+		if path.endswith("/attempts/1/jobs"):
+			return {"jobs": jobs, "total_count": len(jobs)}
+		return {"workflow_runs": [run]}
+
+	return api
 
 
 def _commit(root: Path) -> str:
@@ -73,7 +106,6 @@ def _assert_reused_python(verdict: Verdict) -> None:
 def test_only_successful_compatible_actions_authorize_reuse(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, migrated: bool, dispatch_path: str
 ) -> None:
-	from quality_gate.ci_plan import Context, select
 
 	root, guide, base = _baseline(tmp_path, migrated=migrated)
 	context = Context(REPOSITORY_NAME, PIN, "linux-python-identity", "main")
@@ -93,25 +125,12 @@ def test_only_successful_compatible_actions_authorize_reuse(
 		"repository": {"full_name": REPOSITORY_NAME},
 		"referenced_workflows": [{"path": f"{PROVIDER}/{WORKFLOW}@{PIN}", "sha": PIN}],
 	}
-	jobs: list[dict[str, Any]] = [
-		{
-			"name": f"Quality Gate / {name}",
-			"status": "completed",
-			"conclusion": "success",
-			"run_id": 123,
-			"started_at": "2026-01-01T00:00:00Z",
-			"completed_at": "2026-01-01T00:01:00Z",
-			"steps": [{"name": f"Fresh Python {full.key}", "conclusion": "success"}],
-		}
-		for name in ("Verify candidate", "Quality checks", "Full pytest", "Quality Gate")
-	]
-
-	def api(path: str) -> dict[str, object]:
-		if path.endswith("/attempts/1/jobs"):
-			return {"jobs": jobs, "total_count": len(jobs)}
-		return {"workflow_runs": [run]}
+	jobs = _actions_jobs(f"Fresh Python {full.key}")
+	api = _actions_api(run, jobs, {})
 
 	assert select(root, context, head, base, api).selection == "reuse"
+	push = replace(context, event="push")
+	assert select(root, push, head, base, api).selection == "reuse"
 	assert select(root, context, head, base, lambda _: {}).selection == "fresh"
 	guide.write_text("# app second change\n", encoding="utf-8")
 	next_head = _commit(root)
@@ -198,8 +217,6 @@ def test_language_inputs_retain_paths_modes_and_non_document_content(
 	path: str,
 	ordinary: bool,
 ) -> None:
-	from dataclasses import replace
-
 	from quality_gate.adaptive import candidate_inputs
 	from quality_gate.contracts import WebComponent, load_manifest
 
@@ -231,7 +248,6 @@ def test_language_inputs_retain_paths_modes_and_non_document_content(
 def test_uncertain_test_inputs_or_empty_analysis_cannot_certify_reuse(
 	tmp_path: Path, fixture: str
 ) -> None:
-	from quality_gate.ci_plan import Context, select
 
 	root = _disposable_repository(tmp_path, "valid" if fixture == "no-targets" else "python-tests")
 	(root / "README.md").write_text("expected", encoding="utf-8")
@@ -268,3 +284,151 @@ def test_uncertain_test_inputs_or_empty_analysis_cannot_certify_reuse(
 	context = Context(REPOSITORY_NAME, PIN, "linux", "main")
 	full = select(root, context, sha, None, lambda _: pytest.fail("unexpected API lookup"))
 	assert full.selection == "fresh" and not full.key
+
+
+def _verify_edit_route(
+	root: Path,
+	merge: str,
+	pull: dict[str, Any],
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	import json
+
+	from quality_gate import ci_plan
+	from quality_gate.workflow_yaml import workflow_document
+
+	event = root.parent / "event.json"
+	output = root.parent / "outputs"
+	monkeypatch.chdir(root)
+	for key, value in {
+		"GITHUB_EVENT_NAME": "pull_request",
+		"GITHUB_EVENT_PATH": str(event),
+		"GITHUB_REPOSITORY": REPOSITORY_NAME,
+		"GITHUB_SHA": merge,
+		"GITHUB_OUTPUT": str(output),
+		"PROVIDER_SHA": PIN,
+		"DEFAULT_BRANCH": "main",
+		"PLAN_BASE": pull["base"]["sha"],
+		"ImageVersion": "linux-fixture",
+		"PYTHON_OVERRIDE": "",
+	}.items():
+		monkeypatch.setenv(key, value)
+	jobs = workflow_document((REPOSITORY / WORKFLOW).read_text(encoding="utf-8"))["jobs"]
+	assert jobs["plan"]["outputs"]["proof"] == "${{ steps.selection.outputs.proof }}"
+	for job in ("quality-checks", "pytest"):
+		step = next(item for item in jobs[job]["steps"] if item["name"].startswith("Verified PR "))
+		assert step["name"] == "Verified PR ${{ needs.plan.outputs.proof }} ${{ github.sha }}"
+		assert "needs.plan.outputs.selection == 'fresh'" in step["if"]
+		assert "steps.policy_release.outputs.compatible == 'true'" in step["if"]
+	for changed in ("title", "base"):
+		event.write_text(
+			json.dumps(
+				{"action": "edited", "pull_request": pull, "changes": {changed: {"from": "old"}}}
+			),
+			encoding="utf-8",
+		)
+		output.write_text("", encoding="utf-8")
+		ci_plan.main()
+		values = dict(
+			line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines()
+		)
+		if changed == "title":
+			assert values["selection"] == "reuse" and values["run"] == "123"
+		else:
+			assert values["selection"] == "fresh" and values["proof"]
+
+
+def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
+	tmp_path: Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	from quality_gate import ci_plan
+
+	root, _, base = _baseline(tmp_path, migrated=True)
+	(root / "app/main.py").write_text("answer = 42\n", encoding="utf-8")
+	head = _commit(root)
+	assert _git(root, "checkout", "--detach", base).returncode == 0
+	assert (
+		_git(
+			root,
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=t@example.org",
+			"merge",
+			"--no-ff",
+			head,
+			"-m",
+			"proposed",
+		).returncode
+		== 0
+	)
+	merge = _git(root, "rev-parse", "HEAD").stdout.strip()
+	monkeypatch.setenv("ImageVersion", "linux-fixture")
+	monkeypatch.setenv("PYTHON_OVERRIDE", "")
+	context = Context(REPOSITORY_NAME, PIN, ci_plan.runtime_key(), "main")
+	pull = {"number": 7, "head": {"sha": head}, "base": {"ref": "main", "sha": base}}
+	run: dict[str, Any] = {
+		"id": 123,
+		"status": "completed",
+		"conclusion": "success",
+		"run_attempt": 1,
+		"event": "pull_request",
+		"path": WORKFLOW,
+		"head_branch": "feature",
+		"head_sha": head,
+		"repository": {"full_name": REPOSITORY_NAME},
+		"pull_requests": [pull],
+		"referenced_workflows": [{"path": f"{PROVIDER}/{WORKFLOW}@{PIN}", "sha": PIN}],
+	}
+	pr = replace(context, event="pull_request", number=7, head=head, target="main")
+	first = select(root, pr, merge, base, lambda _: {"workflow_runs": []})
+	assert first.selection == "fresh" and first.proof
+	jobs = _actions_jobs(f"Verified PR {first.proof} {merge}")
+	merged: dict[str, Any] = {}
+	api = _actions_api(run, jobs, merged)
+
+	monkeypatch.setattr(ci_plan, "public_api", api)
+	_verify_edit_route(root, merge, pull, monkeypatch)
+	edit = replace(pr, edited=True)
+	assert select(root, edit, merge, base, api).selection == "reuse"
+	assert select(root, replace(edit, retargeted=True), merge, base, api).selection == "fresh"
+	assert select(root, edit, merge, base, lambda _: {}).selection == "fresh"
+	jobs[2]["steps"] = [{"name": "Fresh Python " + first.key, "conclusion": "success"}]
+	assert select(root, edit, merge, base, api).selection == "fresh"
+	jobs[2]["steps"] = jobs[1]["steps"]
+	for stale in (
+		replace(edit, number=8),
+		replace(edit, target="next"),
+		replace(edit, head=base),
+		replace(edit, runtime="other"),
+	):
+		assert select(root, stale, merge, base, api).selection == "fresh"
+	for conclusion in ("cancelled", "failure", None):
+		run["conclusion"] = conclusion
+		assert select(root, edit, merge, base, api).selection == "fresh"
+	run["conclusion"] = "success"
+	assert _git(root, "checkout", "--detach", base).returncode == 0
+	assert _git(root, "merge", "--squash", head).returncode == 0
+	assert (
+		_git(
+			root, "-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-m", "squash"
+		).returncode
+		== 0
+	)
+	squash = _git(root, "rev-parse", "HEAD").stdout.strip()
+	assert squash != head
+	push = replace(context, event="push")
+	assert select(root, push, squash, base, api).selection == "fresh"
+	merged.update(pull, merged=True, merge_commit_sha=squash)
+	plan = select(root, push, squash, base, api)
+	assert plan.selection == "reuse" and plan.run == run["id"]
+	assert plan.duration_ms == 60 * 1000
+	(root / "README.md").write_text("# docs\n", encoding="utf-8")
+	guide = _commit(root)
+	assert select(root, push, guide, squash, api).selection == "fresh"
+	(root / "app/main.py").write_text("answer = 43\n", encoding="utf-8")
+	direct = _commit(root)
+	merged["merge_commit_sha"] = direct
+	assert select(root, push, direct, base, api).selection == "fresh"
+	assert select(root, push, direct, squash, api).selection == "fresh"

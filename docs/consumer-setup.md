@@ -74,7 +74,11 @@ For callers that already handle PRs, keep the caller's `pull_request` trigger re
 `opened`, `synchronize`, `reopened` and `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
 The rollout adds the required activity list or extends an existing activity list only for an
 existing `pull_request` event. For pairs after v5.2.0 the adaptive caller also adds `workflow_dispatch` for full verification
-without replacing existing dispatch inputs. Deployment callers using `push` and `workflow_dispatch` keep their
+without replacing existing dispatch inputs. The adaptive migration preserves supported
+caller group prefixes and separates metadata edits, pushes and dispatches from the PR cancellation
+group. Use the [canonical caller](../templates/quality.yml) for new workflows. Custom group
+expressions, job-level cancellation on the calling job or push path filters on a PR caller
+require explicit repair before rollout. Filtering pushes can leave gaps in history coverage. Deployment callers using `push` and `workflow_dispatch` keep their
 events and filters; rollout never adds a PR trigger. Unsupported caller
 syntax stops rollout for an explicit repair instead of silently omitting retarget checks.
 
@@ -106,7 +110,7 @@ choose the last qualified pair when restoring service. Local cache rollback does
 
 The shared workflow runs separate `Quality checks` and `Full pytest` jobs with independent setup.
 The existing required `Quality Gate` aggregate requires behavioral verification for PRs targeting the default
-branch, either fresh or backed by [verified evidence](testing.md#when-python-can-be-reused). Keep that aggregate required with strict up-to-date protection where available. On hosts
+branch and pushes to that branch, either fresh or backed by [verified evidence](testing.md#when-python-can-be-reused). Keep that aggregate required with strict up-to-date protection where available. On hosts
 without enforcement, review both execution results and current base/head identity before merging.
 See [independent testing](testing.md) for events, evidence and failure behavior. No per-consumer
 pytest workflow or test-path list is needed. Preserve required runner selection.

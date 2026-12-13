@@ -13,7 +13,7 @@ if __package__ in {None, ""}:
 	__package__ = "quality_gate"
 
 from .adaptive import candidate_inputs
-from .ci_plan import Context, public_api, runtime_key, select, verified_plan
+from .ci_plan import Context, event_context, public_api, select, verified_plan
 from .contracts import Verdict, load_manifest
 from .runner import check
 
@@ -39,9 +39,7 @@ def check_candidate(
 
 if __name__ == "__main__":
 	env = os.environ
-	context = Context(
-		env["GITHUB_REPOSITORY"], env["PROVIDER_SHA"], runtime_key(), env["DEFAULT_BRANCH"]
-	)
+	context = event_context()
 	sys.exit(
 		check_candidate(
 			Path.cwd(),

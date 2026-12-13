@@ -33,7 +33,7 @@ def test_content_jobs_use_verified_merge_and_scan_its_reachable_range() -> None:
 	quality = _job("quality-checks")
 	assert quality.index("git diff-index --cached --quiet") < quality.index("bootstrap-check")
 	assert "QUALITY_GATE_HEAD: ${{ github.sha }}" in _job("quality-checks")
-	assert "QUALITY_GATE_BASE: ${{ github.event.pull_request.base.sha }}" in _job("quality-checks")
+	assert "BASE: ${{ github.event.pull_request.base.sha }}" in _job("plan")
 	assert "Verify merge parents" in _job("plan")
 	for job in ("plan", "quality-gate"):
 		assert '--merge-sha "$GITHUB_SHA"' in _job(job)
@@ -263,3 +263,114 @@ def test_consumer_cannot_shadow_provider(tmp_path: Path, command: str) -> None:
 		check=True,
 	)
 	assert result.stdout.strip() == b"provider"
+
+
+@pytest.mark.parametrize("original", ["provider", "template", "legacy", "absent"])
+def test_concurrency_isolates_metadata_and_each_push(original: str) -> None:
+	from quality_gate.consumer_workflow import update_document
+	from quality_gate.workflow_yaml import workflow_document
+
+	path = ".github/workflows/quality.yml" if original == "provider" else "templates/quality.yml"
+	source = (ROOT / path).read_text(encoding="utf-8")
+	if original in {"legacy", "absent"}:
+		group = "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
+		source = re.sub(
+			r"concurrency:.*?true\n", group if original == "legacy" else "", source, flags=re.S
+		)
+		source = update_document(source, "TheTraitor0FJesus/quality-gate", "a" * 40, "5.3.0")
+	route = workflow_document(source)["concurrency"]
+	assert route["cancel-in-progress"] is True
+	assert "github.ref" in route["group"]
+	assert route["group"].endswith(
+		"-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && "
+		"!github.event.changes.base)) && github.run_id || 'candidate' }}"
+	)
+
+
+def test_push_requires_history_and_independent_tests() -> None:
+	assert "github.event.before" in _job("plan")
+	assert '--base "$QUALITY_GATE_BASE" --head "$QUALITY_GATE_HEAD"' in _job("quality-checks")
+	for job in ("pytest", "quality-gate"):
+		assert "github.event_name == 'push'" in _job(job)
+	assert "QUALITY_GATE_BASE: ${{ needs.plan.outputs.base }}" in _job("quality-checks")
+
+
+@pytest.mark.parametrize("change", ["edited", "group", "job", "paths", "paths-ignore"])
+def test_adaptive_caller_rejects_lost_event_guarantees(tmp_path: Path, change: str) -> None:
+	from dataclasses import replace
+
+	from test_integrity import _manifest
+
+	from quality_gate.integrity import workflow_result
+
+	source = (
+		(ROOT / "templates/quality.yml")
+		.read_text(encoding="utf-8")
+		.replace("<40-character-commit-sha>", "a" * 40)
+	)
+	path = tmp_path / ".github/workflows/quality.yml"
+	path.parent.mkdir(parents=True)
+	path.write_text(source, encoding="utf-8")
+	manifest = replace(_manifest(tmp_path), policy_release="v5.3.0")
+	assert workflow_result(tmp_path, manifest).status.value == "passed"
+	if change == "edited":
+		source = source.replace(", edited", "")
+	elif change in {"paths", "paths-ignore"}:
+		from quality_gate.consumer_workflow import update_document
+
+		source = source.replace("  push:", f"  push:\n    {change}: ['docs/**']")
+		with pytest.raises(ValueError, match="push path filters"):
+			update_document(source, "TheTraitor0FJesus/quality-gate", "a" * 40, "5.3.0")
+	elif change == "group":
+		source = source.replace("github.run_id", "github.ref")
+	else:
+		source = source.replace("    uses:", "    concurrency: other\n    uses:")
+	path.write_text(source, encoding="utf-8")
+	assert workflow_result(tmp_path, manifest).status.value == "failed"
+
+
+def test_push_history_requires_known_tips_even_for_divergent_history(tmp_path: Path) -> None:
+	from cli_feature_support72 import _git
+	from test_ci_plan import _commit
+
+	from quality_gate.workflow_yaml import workflow_document
+
+	workflow = workflow_document(
+		(ROOT / ".github/workflows/quality.yml").read_text(encoding="utf-8")
+	)
+	steps = workflow["jobs"]["plan"]["steps"]
+	script = next(step["run"] for step in steps if step.get("id") == "range")
+	assert _git(tmp_path, "init").returncode == 0
+	file = tmp_path / "module.py"
+	file.write_text("answer = 42", encoding="utf-8")
+	base = _commit(tmp_path)
+	file.write_text("answer = 43", encoding="utf-8")
+	other = _commit(tmp_path)
+	assert _git(tmp_path, "checkout", "--detach", base).returncode == 0
+	file.write_text("answer = 44", encoding="utf-8")
+	_commit(tmp_path)
+	file.write_text("answer = 42", encoding="utf-8")
+	head = _commit(tmp_path)
+	output = tmp_path / "output"
+	for before in ("", "0" * 40, other, base):
+		result = subprocess.run(
+			["bash", "-c", script],
+			cwd=tmp_path,
+			check=False,
+			capture_output=True,
+			env={
+				**os.environ,
+				"GITHUB_EVENT_NAME": "push",
+				"GITHUB_SHA": head,
+				"GITHUB_OUTPUT": str(output),
+				"BEFORE": before,
+			},
+			timeout=10,
+		)
+		if before in {base, other}:
+			assert result.returncode == 0
+			assert output.read_text(encoding="utf-8") == f"base={before}\n"
+			output.unlink()
+		else:
+			assert result.returncode != 0 and b"History incomplete" in result.stdout
+			assert not output.exists()
