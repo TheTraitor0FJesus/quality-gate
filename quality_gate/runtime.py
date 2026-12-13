@@ -354,6 +354,7 @@ class RuntimeManager:
 		with transaction.create(target):
 			self._create(
 				target,
+				transaction.fd,
 				root,
 				component,
 				python_executable or Path(identity.toolchain[2]),
@@ -409,6 +410,7 @@ class RuntimeManager:
 	def _create(
 		self,
 		staged: Path,
+		lease_fd: int,
 		root: Path,
 		component: PythonComponent,
 		python: Path,
@@ -425,6 +427,7 @@ class RuntimeManager:
 			result = run_probe(
 				[str(python), "-I", "-m", "venv", "--copies", *venv_options, str(staged)],
 				cwd=root,
+				pass_fds=(lease_fd,),
 			)
 		except OSError as error:
 			raise RuntimeUnavailable("requested Python executable is unavailable") from error
@@ -446,11 +449,11 @@ class RuntimeManager:
 		):
 			raise RuntimeUnavailable("installed Python version does not match the manifest")
 		if policy_root is not None and release_manifest is not None:
-			self._install_policy(staged_python, policy_root, release_manifest)
+			self._install_policy(staged_python, policy_root, release_manifest, lease_fd)
 		if install is not None:
 			install(staged_python, root, component.dependency_inputs)
 		else:
-			self._install_dependencies(staged_python, root, component.dependency_inputs)
+			self._install_dependencies(staged_python, root, component.dependency_inputs, lease_fd)
 		_validate_coverage_pin(staged_python, release_manifest)
 		if release_manifest and release_manifest.tools:
 			_validate_installation(staged_python, release_manifest)
@@ -462,6 +465,7 @@ class RuntimeManager:
 		python: Path,
 		policy_root: Path,
 		release_manifest: ReleaseManifest,
+		lease_fd: int,
 	) -> None:
 		wheels = [policy_root / release_manifest.wheel.path] if release_manifest.wheel else []
 		wheels.extend(
@@ -481,6 +485,7 @@ class RuntimeManager:
 					str(policy_root),
 					*(str(path) for path in wheels),
 				],
+				pass_fds=(lease_fd,),
 			)
 			if result.returncode:
 				raise RuntimeUnavailable("policy or external tool installation failed")
@@ -498,7 +503,9 @@ class RuntimeManager:
 		except OSError as error:
 			raise RuntimeUnavailable(f"external tool installation failed: {tool.name}") from error
 
-	def _install_dependencies(self, python: Path, root: Path, inputs: tuple[str, ...]) -> None:
+	def _install_dependencies(
+		self, python: Path, root: Path, inputs: tuple[str, ...], lease_fd: int
+	) -> None:
 		for relative in inputs:
 			path = root / relative
 			if path.name.startswith("requirements") and path.suffix in {".txt", ".in"}:
@@ -508,7 +515,7 @@ class RuntimeManager:
 				command = [str(python), "-m", "pip", "install", project]
 			else:
 				continue
-			result = run_probe(command, cwd=root)
+			result = run_probe(command, cwd=root, pass_fds=(lease_fd,))
 			if result.returncode:
 				raise RuntimeUnavailable(f"dependency installation failed for {relative}")
 

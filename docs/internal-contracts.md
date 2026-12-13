@@ -105,7 +105,10 @@ Sources: [hook protocol](../quality_gate/hooks.py),
 
 [RuntimeManager](../quality_gate/runtime.py) uses one exclusive lock per checkout runtime namespace
 for setup. Engine consumers hold shared locks through use; Gate releases them after cleanup.
-Install directly at the final path because console scripts embed it. The
+Setup signs the empty directory inside an authenticated workspace before moving it into
+the generation namespace without replacement. Install directly at the final path because
+console scripts embed it. The venv and pip processes inherit the exclusive lock so that
+killing the setup controller cannot admit recovery while an installer is still running. The
 [storage transaction](../quality_gate/runtime_storage.py) authenticates directory identities
 and switches the complete selection after validation. A retained installation can belong to
 both selections during the switch. Interrupted installation and obsolete generations are

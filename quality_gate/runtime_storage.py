@@ -15,7 +15,14 @@ from pathlib import Path
 
 from .distribution import DistributionError
 from .path_safety import is_link_or_reparse
-from .workspace_keys import _same_file_identity, _signed_record, _valid_signed_record
+from .temp_workspace import _clean_stale_workspace_entries, _create_run_directory, _remove_workspace
+from .workspace_keys import (
+	_rename_without_replacement,
+	_same_file_identity,
+	_signed_record,
+	_valid_signed_record,
+)
+from .workspace_reclaim import _run_directory_from_owner_record
 
 _OWNER = "user.quality-gate.runtime"
 _GENERATION = re.compile("env-[0-9a-f]{64}")
@@ -119,9 +126,9 @@ def lease(path: Path, *, exclusive: bool = False, timeout: float = 0) -> Iterato
 		_verify(path, fd)
 
 
-def _identity(path: Path, fd: int) -> dict[str, object]:
+def _identity(path: Path, fd: int, parent_fd: int | None = None) -> dict[str, object]:
 	info = os.fstat(fd)
-	parent = os.stat("..", dir_fd=fd)
+	parent = os.stat("..", dir_fd=fd) if parent_fd is None else os.fstat(parent_fd)
 	return {
 		"runtime": str(path),
 		"device": info.st_dev,
@@ -130,8 +137,8 @@ def _identity(path: Path, fd: int) -> dict[str, object]:
 	}
 
 
-def _write(path: Path, fd: int, epochs: list[str]) -> None:
-	record = _signed_record(_identity(path, fd) | {"epochs": epochs}, create_key=True)
+def _write(path: Path, fd: int, epochs: list[str], *, parent_fd: int | None = None) -> None:
+	record = _signed_record(_identity(path, fd, parent_fd) | {"epochs": epochs}, create_key=True)
 	if not record:
 		raise OSError("runtime ownership key unavailable")
 	os.setxattr(fd, _OWNER, record)
@@ -194,6 +201,11 @@ class RuntimeTransaction:
 		current = set()
 		_verify(self.path, self.fd)
 		epoch = _epoch(self.path, self.fd)
+		if _clean_stale_workspace_entries(self.path) or any(
+			_run_directory_from_owner_record(self.path, entry) is not None
+			for entry in self.path.iterdir()
+		):
+			raise OSError("runtime staging cleanup unavailable")
 		for name in self._names():
 			path = self.path / name
 			with _directory(path) as fd:
@@ -207,10 +219,24 @@ class RuntimeTransaction:
 	@contextmanager
 	def create(self, target: Path) -> Iterator[None]:
 		_verify(self.path, self.fd)
-		os.mkdir(target.name, mode=0o700, dir_fd=self.fd)
+		# Only the empty directory moves. Even before its first xattr it belongs to
+		# a recoverable signed workspace, never to the public generation namespace.
+		stage, lock, active, identity, owner = _create_run_directory(self.path)
+		try:
+			with _directory(stage) as parent:
+				if not _same_file_identity(identity, os.fstat(parent)):
+					raise OSError("runtime staging directory replaced")
+				os.mkdir(target.name, mode=0o700, dir_fd=parent)
+				with _directory(stage / target.name) as pending:
+					_write(target, pending, [], parent_fd=self.fd)
+					_verify(self.path, self.fd)
+					_rename_without_replacement(target.name, target.name, parent, self.fd)
+					_verify(target, pending)
+		finally:
+			_remove_workspace(lock, stage, active, identity, owner)
 		with _directory(target) as fd:
-			_verify(self.path, self.fd)
-			_write(target, fd, [])
+			if _epochs(target, fd):
+				raise OSError("unexpected runtime publication")
 			yield
 			_verify(target, fd)
 			if _epochs(target, fd):

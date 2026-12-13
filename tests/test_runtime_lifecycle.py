@@ -1,4 +1,5 @@
 import os
+import socket
 import subprocess
 import sys
 from dataclasses import replace
@@ -8,7 +9,7 @@ import pytest
 from test_runtime_cli import _manifest, _policy_release
 
 from quality_gate.contracts import load_manifest
-from quality_gate.distribution import PolicyCache
+from quality_gate.distribution import DistributionError, PolicyCache
 from quality_gate.launcher import prepare
 from quality_gate.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
 
@@ -105,8 +106,96 @@ RuntimeManager().ensure(root, manifest, manifest.python[0], install=lambda *_: o
 	assert manager.ensure(tmp_path, manifest, component, lock_timeout_seconds=0).current
 
 
+def test_setup_recovers_interruption_before_ownership(tmp_path: Path) -> None:
+	_manifest(tmp_path)
+	manifest = load_manifest(tmp_path)
+	manager = RuntimeManager()
+	component = manifest.python[0]
+	before = manager.ensure(tmp_path, replace(manifest, policy_release="v1.0.0"), component)
+	script = """
+import os, sys
+from pathlib import Path
+from quality_gate.contracts import load_manifest
+from quality_gate.runtime import RuntimeManager
+def interrupt(event, args):
+    if event == 'os.setxattr' and b'"epochs":[]' in args[2]:
+        os._exit(17)
+root = Path(sys.argv[1])
+manifest = load_manifest(root)
+sys.addaudithook(interrupt)
+RuntimeManager().ensure(root, manifest, manifest.python[0])
+"""
+	for _ in range(2):
+		result = subprocess.run(
+			[sys.executable, "-c", script, str(tmp_path)], check=False, timeout=30
+		)
+		assert result.returncode == INTERRUPTED_INSTALL
+		assert before.intact()
+		assert not manager.inspect(
+			tmp_path, runtime_identity(tmp_path, manifest, component)
+		).current
+	ready = manager.ensure(tmp_path, manifest, component)
+	assert ready.current
+	assert not list(ready.path.parent.rglob("qg-*"))
+
+
+def test_live_installer_blocks_recovery_after_controller_kill(tmp_path: Path) -> None:
+	_manifest(tmp_path)
+	manifest = load_manifest(tmp_path)
+	manager = RuntimeManager()
+	python = tmp_path / "installer"
+	python.write_text(
+		f"""#!{sys.executable}
+import os, socket, sys
+from pathlib import Path
+if 'INSTALL_SOCKET' in os.environ:
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(30)
+        channel.connect(bytes.fromhex(os.environ['INSTALL_SOCKET']))
+        if channel.recv(1) != b'1':
+            sys.exit(1)
+        (Path(sys.argv[-1]) / 'late-write').touch()
+os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+""",
+		encoding="utf-8",
+	)
+	python.chmod(0o700)
+	script = """
+import sys
+from pathlib import Path
+from quality_gate.contracts import load_manifest
+from quality_gate.runtime import RuntimeManager
+root = Path(sys.argv[1])
+manifest = load_manifest(root)
+RuntimeManager().ensure(root, manifest, manifest.python[0], python_executable=root / 'installer')
+"""
+	with socket.socket(socket.AF_UNIX) as listener:
+		listener.bind(b"")
+		listener.listen()
+		listener.settimeout(30)
+		with subprocess.Popen(
+			[sys.executable, "-c", script, str(tmp_path)],
+			env={**os.environ, "INSTALL_SOCKET": listener.getsockname().hex()},
+		) as controller:
+			channel, _ = listener.accept()
+			with channel:
+				controller.kill()
+				controller.wait(timeout=10)
+				with pytest.raises(DistributionError, match="locked"):
+					manager.ensure(
+						tmp_path,
+						manifest,
+						manifest.python[0],
+						python_executable=python,
+						lock_timeout_seconds=0,
+					)
+				channel.sendall(b"1")
+	ready = manager.ensure(tmp_path, manifest, manifest.python[0], python_executable=python)
+	assert ready.current
+	assert not (ready.path / "late-write").exists()
+
+
 def test_gate_holds_runtime_until_cleanup(tmp_path: Path) -> None:
-	from quality_gate.distribution import DistributionError
 	from quality_gate.operation import GateOperation
 
 	_manifest(tmp_path)
@@ -129,7 +218,9 @@ def _no_components(root: Path) -> None:
 	config.write_text(config.read_text().replace(', "python"', ""), encoding="utf-8")
 
 
-@pytest.mark.parametrize("damage", ["signature", "symlink", "replacement", "permissions"])
+@pytest.mark.parametrize(
+	"damage", ["signature", "unsigned", "symlink", "replacement", "permissions"]
+)
 def test_cleanup_refuses_ambiguous_or_inaccessible_state(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
 ) -> None:
@@ -146,6 +237,10 @@ def test_cleanup_refuses_ambiguous_or_inaccessible_state(
 	marker.write_bytes(b"untouched")
 	if damage == "signature":
 		os.setxattr(ready.path, "user.quality-gate.runtime", b"{}")
+	elif damage == "unsigned":
+		ready.path.rename(tmp_path / "saved")
+		sentinel.rename(ready.path)
+		marker = ready.path / "keep"
 	elif damage == "symlink":
 		ready.path.rename(tmp_path / "saved")
 		ready.path.symlink_to(sentinel, target_is_directory=True)
