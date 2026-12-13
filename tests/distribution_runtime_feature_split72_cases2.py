@@ -91,7 +91,7 @@ def test_failed_runtime_dependency_install_leaves_no_partial_runtime_and_can_ret
 	)
 	manager = RuntimeManager(runtime_root / "cache")
 	identity = runtime_identity(runtime_root, manifest, component)
-	staging_parents: list[Path] = []
+	install_paths: list[Path] = []
 
 	def fail_install(python: Path, root: Path, inputs: tuple[str, ...]) -> None:
 		assert python.is_file()
@@ -99,7 +99,7 @@ def test_failed_runtime_dependency_install_leaves_no_partial_runtime_and_can_ret
 		assert (staged / "pyvenv.cfg").is_file()
 		assert root == runtime_root
 		assert inputs == ()
-		staging_parents.append(staged.parent)
+		install_paths.append(staged)
 		raise RuntimeUnavailable("simulated dependency installation failure")
 
 	with pytest.raises(RuntimeUnavailable, match="^simulated dependency installation failure$"):
@@ -115,9 +115,9 @@ def test_failed_runtime_dependency_install_leaves_no_partial_runtime_and_can_ret
 	assert not failed.current
 	assert failed.reason == "runtime is missing"
 	assert not failed.path.exists()
-	assert len(staging_parents) == 1
-	assert staging_parents[0].parent == failed.path.parent
-	assert not staging_parents[0].exists()
+	assert len(install_paths) == 1
+	assert install_paths[0] == failed.path
+	assert not install_paths[0].exists()
 	successful_installs: list[Path] = []
 
 	def successful_install(python: Path, root: Path, inputs: tuple[str, ...]) -> None:

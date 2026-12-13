@@ -25,11 +25,13 @@ from .edit_protocol import (
 	encode,
 )
 from .edit_ruff_support import Selection, _assert_inputs_current, _component, _publish
+from .runtime import runtime_users
 from .verification_evidence import (
 	repository_digest,
 )
 
 
+@runtime_users()
 def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[str, Any]:
 	"""Execute one isolated writer or read-only validation batch; fail closed when incomplete."""
 	invocation = Invocation(request, deadline, workspace)

@@ -24,10 +24,42 @@ when the policy, Python installation and dependency inputs match. Test paths, co
 timeouts do not split a shared environment. Each component still has its own test process and results.
 Setup keeps local projects and ambiguous requirements separate by component.
 
-Run setup once after moving to the new cache format. The previous engine keeps its original entries
-for rollback. Do not install packages into a prepared environment. If files change or disappear,
-inspection reports the environment as unavailable. Stop users of the affected environment and move
-only that entry aside before repeating setup, or sync and prepare a clean cache.
+## Storage and replacement
+
+On Linux, each checkout, including the main checkout and every linked worktree, owns its
+prepared runtimes under the ignored root `temp/quality-gate-runtimes/`. Keep `/temp/` in
+`.gitignore`. Setup needs writable local storage with directory locks and user extended attributes.
+There is no global fallback. Staged checks and independent pytest use the owning checkout's
+environments, not a second installation in the source snapshot.
+
+Run `quality-gate setup` in each worktree after upgrading the engine or changing dependencies.
+Existing worktree-creation automation can keep calling setup. It reuses intact installations,
+validates replacements before switching, and removes generations no longer referenced by any
+declared component, even after removal of the last Python component. If installation fails, the
+previous selection survives but does not satisfy different inputs. Retry setup after interruption.
+If cleanup is blocked, restore access or move ambiguous entries aside after checking ownership.
+Do not install packages into a prepared environment. For damaged files, stop users and move the
+affected environment aside before repeating setup. Verify with `quality-gate doctor` and the
+[inventory](#runtime-inventory-command).
+
+**Direct interpreter users:** finish all processes using an environment before replacement setup
+or worktree removal. Inventory does not reserve the reported path. Removing the worktree removes
+its default runtimes.
+
+The policy cache and native tool caches keep their existing locations. Setting `XDG_CACHE_HOME`
+alone does not move ordinary prepared runtimes. For deliberate isolation, pass the same
+`--cache-dir` to sync, setup, doctor and inventory. This puts prepared runtimes under
+`managed-runtimes/` in that cache, separated by checkout. The caller owns that cache's lifetime.
+Installed-product qualification binds `QUALITY_GATE_ISOLATED_CHECKOUT` to the absolute resolved
+source root alongside its temporary cache home so even commands without a cache option use the
+isolated storage for that checkout.
+
+## Retire the legacy cache
+
+The engine never deletes legacy global runtimes. After all old-engine operations and users of
+their interpreters have finished, you may manually remove only the old `runtimes/` directory
+under `$XDG_CACHE_HOME/quality-gate/` (by default `~/.cache/quality-gate/`). Keep releases,
+native tool caches and other entries. Older engines will need setup again after this removal.
 
 ## Schema 1
 

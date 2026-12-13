@@ -1,7 +1,8 @@
 # Independent testing
 
 The v5 Gate checks code quality. Pytest runs independently, using the same manifest test paths and
-prepared component runtimes. `setup` supplies pytest and, with the v5.1.0 inventory, coverage.py;
+prepared component runtimes. [Finish direct interpreter processes](runtimes.md#storage-and-replacement)
+before replacing runtimes or removing a checkout. `setup` supplies pytest and, with the v5.1.0 inventory, coverage.py;
 `runtimes --json` and test-path dependency analysis keep their existing contracts. Coverage execution and reporting are outside Gate.
 
 | Event | Quality checks | Full pytest |

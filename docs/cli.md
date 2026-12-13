@@ -141,7 +141,8 @@ quality-gate [--root ROOT] setup [--cache-dir PATH]
 ```
 
 Prepares the selected policy and declared runtimes. Run after component or dependency
-changes. Modifies cache/runtime state. See [readiness](concepts.md#readiness-and-verification).
+changes. See [worktree storage, replacement and migration](runtimes.md#storage-and-replacement)
+and [readiness](concepts.md#readiness-and-verification).
 
 ## doctor
 

@@ -191,6 +191,7 @@ def _resume_windows(process: subprocess.Popen[bytes]) -> None:
 def run_process(
 	command: list[str],
 	*,
+	pass_fds: tuple[int, ...] = (),
 	root: Path,
 	environment: dict[str, str],
 	deadline: float,
@@ -211,6 +212,7 @@ def run_process(
 		raise EditError("cancelled")
 	process = subprocess.Popen(
 		command,
+		pass_fds=pass_fds,
 		cwd=root,
 		env=environment,
 		stdin=subprocess.PIPE if payload is not None else subprocess.DEVNULL,

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from . import runner as _runner
 from .contracts import MAX_TELEMETRY_TEXT
 from .runner_python_tools import PythonToolTimeout, run_python_tool
+from .runtime import runtime_users
 
 if TYPE_CHECKING:
 	from .runner_ruff_evidence import LookupStats
@@ -367,6 +368,7 @@ def _run_python_checks(
 	return results
 
 
+@runtime_users()
 def format_paths(root: _runner.Path | None, paths: tuple[str, ...]) -> None:
 	"""Format only the explicit Python paths with the pinned Ruff release."""
 	actual_root = _runner.repository_root(root)

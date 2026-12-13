@@ -103,26 +103,26 @@ def _ensure_posix_private_directory(path: Path, *, restrict_existing: bool) -> o
 	return metadata
 
 
-def _ownership_key(*, create: bool) -> bytes | None:
+def _ownership_key(*, create: bool, readonly: bool = False) -> bytes | None:
 	path = _user_state_directory() / _OWNERSHIP_KEY_NAME
 	if create:
 		_ensure_private_directory(path.parent, restrict_existing=True)
 	try:
-		key = _read_ownership_key(path)
+		key = _read_ownership_key(path, readonly=readonly)
 	except OSError:
 		if not _incomplete_ownership_key(path):
 			raise
 		path = path.with_name(_RECOVERY_KEY_NAME)
-		key = _read_ownership_key(path)
+		key = _read_ownership_key(path, readonly=readonly)
 	if key is None and path.name == _OWNERSHIP_KEY_NAME:
 		recovery = path.with_name(_RECOVERY_KEY_NAME)
-		recovery_key = _read_ownership_key(recovery)
+		recovery_key = _read_ownership_key(recovery, readonly=readonly)
 		if recovery_key is not None:
 			return recovery_key
 	if key is not None or not create:
 		return key
 	_create_ownership_key_file(path)
-	return _read_ownership_key(path)
+	return _read_ownership_key(path, readonly=readonly)
 
 
 def _incomplete_ownership_key(path: Path) -> bool:
@@ -456,17 +456,19 @@ def _recover_interrupted_key_publication(
 		os.close(parent)
 
 
-def _read_ownership_key(path: Path) -> bytes | None:
+def _read_ownership_key(path: Path, *, readonly: bool = False) -> bytes | None:
 	try:
 		metadata = path.lstat()
 	except FileNotFoundError:
 		return None
-	if metadata.st_nlink == _PUBLICATION_TRANSITION_LINK_COUNT:
+	if not readonly and metadata.st_nlink == _PUBLICATION_TRANSITION_LINK_COUNT:
 		recovered = _recover_interrupted_key_publication(path, metadata)
 		if recovered is not None:
 			metadata = recovered
 	if not _plain_lock_file(path, metadata) or metadata.st_size != _OWNERSHIP_KEY_BYTES:
 		raise OSError(f"temporary workspace ownership key is unsafe: {path}")
+	if readonly and stat.S_IMODE(metadata.st_mode) != _OWNERSHIP_KEY_MODE:
+		raise OSError("unsafe ownership key permissions")
 	metadata = _check_ownership_key_permissions(path, metadata)
 	try:
 		with path.open("rb") as stream:
@@ -506,7 +508,7 @@ def _signed_record(payload: dict[str, object], *, create_key: bool) -> bytes | N
 	return _canonical_json({**payload, "signature": signature})
 
 
-def _valid_signed_record(content: bytes) -> dict[str, object] | None:
+def _valid_signed_record(content: bytes, *, readonly: bool = False) -> dict[str, object] | None:
 	try:
 		record = json.loads(content)
 	except (json.JSONDecodeError, UnicodeDecodeError):
@@ -523,10 +525,12 @@ def _valid_signed_record(content: bytes) -> dict[str, object] | None:
 	if content != _canonical_json(record):
 		return None
 	payload = {key: value for key, value in record.items() if key != "signature"}
-	key = _ownership_key(create=False)
+	key = _ownership_key(create=False, readonly=readonly)
 	keys = [key] if key is not None else []
 	try:
-		recovery_key = _read_ownership_key(_user_state_directory() / _RECOVERY_KEY_NAME)
+		recovery_key = _read_ownership_key(
+			_user_state_directory() / _RECOVERY_KEY_NAME, readonly=readonly
+		)
 	except OSError:
 		recovery_key = None
 	if recovery_key is not None and recovery_key not in keys:

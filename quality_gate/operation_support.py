@@ -72,28 +72,29 @@ def cleanup_inventory(
 	return payload
 
 
-def _is_lowercase_hex(value: str, length: int) -> bool:
-	from .operation import _LOWERCASE_HEX
+_SYSTEM_WORKSPACE_ROOT_PREFIX = "quality-gate-workspaces-"
+_SYSTEM_WORKSPACE_ROOT_PART_COUNT = 3
+_SYSTEM_WORKSPACE_OWNER_HASH_LENGTH = 16
+_SYSTEM_WORKSPACE_REPOSITORY_HASH_LENGTH = 20
+_LOWERCASE_HEX = frozenset("0123456789abcdef")
 
+
+def _is_lowercase_hex(value: str, length: int) -> bool:
 	return len(value) == length and all(character in _LOWERCASE_HEX for character in value)
 
 
 def _is_system_workspace_temp(temp_root: Path, fallback_root: Path) -> bool:
-	from . import operation as _operation
-
 	try:
 		parts = temp_root.relative_to(fallback_root).parts
 	except ValueError:
 		return False
-	if len(parts) != _operation._SYSTEM_WORKSPACE_ROOT_PART_COUNT or parts[2] != "temp":
+	if len(parts) != _SYSTEM_WORKSPACE_ROOT_PART_COUNT or parts[2] != "temp":
 		return False
-	owner_hash = parts[0].removeprefix(_operation._SYSTEM_WORKSPACE_ROOT_PREFIX)
+	owner_hash = parts[0].removeprefix(_SYSTEM_WORKSPACE_ROOT_PREFIX)
 	return (
-		parts[0].startswith(_operation._SYSTEM_WORKSPACE_ROOT_PREFIX)
-		and _operation._is_lowercase_hex(owner_hash, _operation._SYSTEM_WORKSPACE_OWNER_HASH_LENGTH)
-		and _operation._is_lowercase_hex(
-			parts[1], _operation._SYSTEM_WORKSPACE_REPOSITORY_HASH_LENGTH
-		)
+		parts[0].startswith(_SYSTEM_WORKSPACE_ROOT_PREFIX)
+		and _is_lowercase_hex(owner_hash, _SYSTEM_WORKSPACE_OWNER_HASH_LENGTH)
+		and _is_lowercase_hex(parts[1], _SYSTEM_WORKSPACE_REPOSITORY_HASH_LENGTH)
 	)
 
 
@@ -144,6 +145,41 @@ def observe_check(
 	return operation.record_result(result)
 
 
+def run_installer(
+	command: list[str], lease_fd: int, *, cwd: Path | None = None
+) -> subprocess.CompletedProcess[bytes]:
+	"""Keep the lease on controller death and stop nested writers on cancellation."""
+	from .edit_process import _stop
+	from .operation import current_operation
+
+	if current_operation() is not None:
+		return _run_bounded_command(
+			command,
+			cwd=cwd,
+			pass_fds=(lease_fd,),
+			environment=None,
+			timeout=None,
+			payload=None,
+			check_execution=False,
+		)
+	# subprocess.run kills only the direct child on KeyboardInterrupt. Nested
+	# installers such as ensurepip close inherited descriptors but share the group.
+	with subprocess.Popen(
+		command,
+		cwd=cwd,
+		pass_fds=(lease_fd,),
+		start_new_session=True,
+		stdout=subprocess.PIPE,
+		stderr=subprocess.PIPE,
+	) as process:
+		try:
+			stdout, stderr = process.communicate()
+		except BaseException:
+			_stop(process, None, own_tree=True)
+			raise
+		return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def run_probe(
 	command: list[str],
 	*,
@@ -185,6 +221,7 @@ def run_check_process(
 def _run_bounded_command(
 	command: list[str],
 	*,
+	pass_fds: tuple[int, ...] = (),
 	cwd: Path | None,
 	environment: dict[str, str] | None,
 	timeout: float | None,
@@ -209,6 +246,7 @@ def _run_bounded_command(
 	try:
 		returncode, stdout, stderr = operation.run_process(
 			command,
+			pass_fds=pass_fds,
 			root=cwd or operation.root,
 			environment=dict(os.environ) if environment is None else environment,
 			timeout_seconds=timeout,

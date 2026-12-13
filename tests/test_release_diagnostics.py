@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
 import pytest
+from test_runtime_cli import _environment, _manifest, _policy_release, _prepare_runtime
 
+from quality_gate.distribution import PolicyCache
 from quality_gate.release_audit import enable_mypy_traceback_diagnostics, runtime_tooling_script
 from quality_gate.release_diagnostics import (
 	MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES,
@@ -17,24 +20,42 @@ from quality_gate.release_diagnostics import (
 )
 
 
-@pytest.mark.parametrize("outcome", ["success", "wrong-version", "command-error", "unavailable"])
+@pytest.mark.parametrize(
+	"outcome", ["success", "wrong-version", "command-error", "unavailable", "changed"]
+)
 def test_runtime_tooling_probe_uses_selected_interpreter_and_rejects_failures(
 	tmp_path: Path, outcome: str
 ) -> None:
-	# Preparation and tool packages are controlled prerequisites; execute the real
-	# release probe and its child Python processes. This is not artifact qualification.
-	package = tmp_path / "quality_gate"
-	package.mkdir()
-	(package / "__init__.py").write_text("", encoding="utf-8")
-	(package / "launcher.py").write_text(
-		"import sys\nfrom types import SimpleNamespace as State\n"
-		"def prepare_bootstrap(*args, **kwargs):\n"
-		"    return State(release_manifest=State(tools=(\n"
-		"        State(name='coverage', version='7.17.5'),\n"
-		"        State(name='pytest', version='9.1.1'))),\n"
-		f"        runtimes=(State(current={outcome != 'unavailable'}, python=sys.executable),))\n",
-		encoding="utf-8",
-	)
+	_manifest(tmp_path)
+	source = tmp_path / "policy"
+	_policy_release(source)
+	cache = tmp_path / "cache"
+	with (source / "release.toml").open("a", encoding="utf-8") as inventory:
+		for name, pin in (("coverage", "7.17.5"), ("pytest", "9.1.1")):
+			artifact = source / name
+			artifact.write_bytes(name.encode())
+			digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+			inventory.write(
+				f'[[release.tools]]\nname = "{name}"\nversion = "{pin}"\n'
+				f'path = "{name}"\nsha256 = "{digest}"\n'
+			)
+	PolicyCache(cache).sync(source)
+	script = runtime_tooling_script()
+	if outcome != "unavailable":
+		runtime = _prepare_runtime(tmp_path, cache)
+	if outcome == "changed":
+		# Change the selected installation exactly as the probe takes its shared lease.
+		script = (
+			f"""
+import sys
+from pathlib import Path
+def change_runtime(event, args):
+    if event == 'fcntl.flock':
+        Path({str(runtime / "unexpected")!r}).touch()
+sys.addaudithook(change_runtime)
+"""
+			+ script
+		)
 	version = "7.17.4" if outcome == "wrong-version" else "7.17.5"
 	(tmp_path / "coverage.py").write_text(
 		f"print('Coverage.py, version {version}')\n"
@@ -43,7 +64,8 @@ def test_runtime_tooling_probe_uses_selected_interpreter_and_rejects_failures(
 	)
 	(tmp_path / "pytest.py").write_text("print('pytest 9.1.1')\n", encoding="utf-8")
 	result = subprocess.run(
-		[sys.executable, "-c", runtime_tooling_script(), str(tmp_path), "v5.1.0", str(tmp_path)],
+		[sys.executable, "-c", script, str(tmp_path), "v2.0.0", str(cache)],
+		env=_environment(),
 		cwd=tmp_path,
 		capture_output=True,
 		text=True,
@@ -52,7 +74,7 @@ def test_runtime_tooling_probe_uses_selected_interpreter_and_rejects_failures(
 	)
 	assert result.returncode == (0 if outcome == "success" else 1), result.stderr
 	if outcome == "success":
-		assert sys.executable in result.stdout
+		assert str(runtime / "bin/python") in result.stdout
 		assert "exit=0 Coverage.py, version 7.17.5" in result.stdout
 		assert "exit=0 pytest 9.1.1" in result.stdout
 	else:
@@ -60,8 +82,12 @@ def test_runtime_tooling_probe_uses_selected_interpreter_and_rejects_failures(
 			"wrong-version": "coverage version differs from release inventory",
 			"command-error": "returned non-zero exit status 2",
 			"unavailable": "prepared component runtime is unavailable",
+			"changed": "prepared component runtime is unavailable",
 		}[outcome]
 		assert message in result.stderr
+		if outcome == "changed":
+			assert (runtime / "unexpected").exists()
+			assert "runtime tooling:" not in result.stdout
 
 
 def test_audit_failure_diagnostic_contains_only_bounded_verdict_metadata(

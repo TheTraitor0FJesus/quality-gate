@@ -31,9 +31,6 @@ from .operation_support import (
 	_CLEANUP_BODY as _CLEANUP_BODY,
 )
 from .operation_support import (
-	_is_lowercase_hex as _is_lowercase_hex,
-)
-from .operation_support import (
 	_is_system_workspace_temp as _is_system_workspace_temp,
 )
 from .operation_support import _StageObservation, cleanup_inventory
@@ -54,11 +51,6 @@ OPERATION_CLEANUP_SECONDS = 120
 MAX_CLEANUP_INVENTORY_BYTES = 64 * 1024
 MAX_NATIVE_CACHE_CLEANUPS = 64
 MAX_PROBE_OUTPUT_BYTES = 1024 * 1024
-_SYSTEM_WORKSPACE_ROOT_PREFIX = "quality-gate-workspaces-"
-_SYSTEM_WORKSPACE_ROOT_PART_COUNT = 3
-_SYSTEM_WORKSPACE_OWNER_HASH_LENGTH = 16
-_SYSTEM_WORKSPACE_REPOSITORY_HASH_LENGTH = 20
-_LOWERCASE_HEX = frozenset("0123456789abcdef")
 _active: ContextVar[GateOperation | None] = ContextVar("quality_gate_operation", default=None)
 _Result = TypeVar("_Result", bound=CheckResult)
 
@@ -410,6 +402,7 @@ class GateOperation:
 		self,
 		command: list[str],
 		*,
+		pass_fds: tuple[int, ...] = (),
 		root: Path,
 		environment: dict[str, str],
 		timeout_seconds: float | None = None,
@@ -423,6 +416,7 @@ class GateOperation:
 		try:
 			return supervise_process(
 				command,
+				pass_fds=pass_fds,
 				root=root,
 				environment=environment,
 				deadline=min(self.deadline, time.monotonic() + remaining),
