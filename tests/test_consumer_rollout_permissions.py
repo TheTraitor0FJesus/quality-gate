@@ -381,3 +381,21 @@ def test_dispatch_requires_a_full_workflow_pair(version: str, manual: bool) -> N
 	)
 	updated = update_workflow_references(source, PROVIDER, PROVIDER_SHA, version)
 	assert ("workflow_dispatch" in workflow_document(updated)["on"]) is manual
+
+
+def test_private_evidence_grant_is_scoped_to_the_calling_job() -> None:
+	source = (
+		"on:\n  pull_request:\n  push:\njobs:\n  quality:\n"
+		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		"  extra:\n    name: Extra\n    runs-on: ubuntu-latest\n"
+	)
+	document = workflow_document(
+		update_workflow_references(source, PROVIDER, PROVIDER_SHA, "6.0.0")
+	)
+	assert document["jobs"]["quality"]["permissions"] == {
+		"contents": "read",
+		"pull-requests": "read",
+		"actions": "read",
+	}
+	assert "actions" not in document["permissions"]
+	assert "permissions" not in document["jobs"]["extra"]

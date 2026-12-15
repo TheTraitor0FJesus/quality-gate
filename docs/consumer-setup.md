@@ -9,7 +9,7 @@ of truth for command behavior.
 1. Copy [the manifest template](../templates/quality-gate.toml) to `quality-gate.toml`. Replace
    `REVIEW_REQUIRED`, declare the repository's applicable domains and required documents, and add
    each Python component with its dependencies, test paths, and explicit test applicability.
-2. Copy [the workflow template](../templates/quality.yml) into `.github/workflows/quality.yml`.
+2. Copy [the workflow template](../templates/quality.yml) into `.github/workflows/quality-gate.yml`.
    Replace its placeholder with the full 40-character commit SHA for the reusable workflow. Keep
    the workflow permissions read-only unless the consumer has a separately justified need.
 3. Prepare and check the consumer from its repository root:
@@ -74,7 +74,12 @@ For callers that already handle PRs, keep the caller's `pull_request` trigger re
 `opened`, `synchronize`, `reopened` and `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
 The rollout adds the required activity list or extends an existing activity list only for an
 existing `pull_request` event. For pairs after v5.2.0 the adaptive caller also adds `workflow_dispatch` for full verification
-without replacing existing dispatch inputs. The adaptive migration preserves supported
+without replacing existing dispatch inputs. Keep the managed caller at
+`.github/workflows/quality-gate.yml`; its pinned provider reference still ends in
+`.github/workflows/quality.yml@<sha>`. Give the calling job `actions: read`, `contents: read`
+and `pull-requests: read`. Migration sets these job grants without expanding unrelated jobs.
+The provider uses the repository-scoped built-in token for [evidence lookup](testing.md#when-python-can-be-reused);
+no PAT or extra secret is needed. The adaptive migration preserves supported
 caller group prefixes and separates metadata edits, pushes and dispatches from the PR cancellation
 group. Use the [canonical caller](../templates/quality.yml) for new workflows. Custom group
 expressions, job-level cancellation on the calling job or push path filters on a PR caller

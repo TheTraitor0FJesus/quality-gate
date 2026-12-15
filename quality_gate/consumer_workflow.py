@@ -75,6 +75,10 @@ def validate_adaptive_events(source: str) -> None:
 		if name.casefold() == "quality.yml"
 	]
 	if callers:
+		for job in callers:
+			grants = permission_mapping(job.get("permissions", document.get("permissions")))
+			if grants.get("actions") != "read":
+				raise ValueError("Quality Gate caller requires actions: read")
 		before = copy.deepcopy(document)
 		_adaptive_events(document, callers)
 		if before != document:
@@ -158,8 +162,14 @@ def _pin_jobs(
 		_update_comment(job, version)
 		if workflow.casefold() == "quality.yml":
 			callers.append(job)
-			if v5 and "permissions" in job:
+			if v5 and (adaptive_policy(version) or "permissions" in job):
 				_grant(job, ("jobs", job_id), allowed)
+				if adaptive_policy(version):
+					permissions = job["permissions"]
+					if permissions.get("actions", "read") != "read":
+						raise ValueError("Quality Gate caller requires actions: read")
+					permissions["actions"] = "read"
+					allowed.add(("jobs", job_id, "permissions", "actions"))
 	return callers
 
 

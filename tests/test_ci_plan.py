@@ -8,13 +8,14 @@ from typing import Any
 import pytest
 from cli_feature_support72 import REPOSITORY, _disposable_repository, _git
 
-from quality_gate.ci_plan import Context, select
+from quality_gate.ci_plan import Context, decide, select
 from quality_gate.contracts import Verdict
 
 PIN = "a" * 40
 REPOSITORY_NAME = "example/project"
 PROVIDER = "TheTraitor0FJesus/quality-gate"
-WORKFLOW = ".github/workflows/quality.yml"
+WORKFLOW = ".github/workflows/quality-gate.yml"
+REUSABLE = ".github/workflows/quality.yml"
 
 
 def _actions_jobs(marker: str) -> list[dict[str, Any]]:
@@ -36,6 +37,8 @@ def _actions_api(
 	run: dict[str, Any], jobs: list[dict[str, Any]], merged: dict[str, Any]
 ) -> Callable[[str], dict[str, Any]]:
 	def api(path: str) -> dict[str, Any]:
+		if path.endswith("/runs/123"):
+			return run
 		if path.endswith("/pulls"):
 			return {"pulls": run["pull_requests"] if merged else []}
 		if path.endswith("/pulls/7"):
@@ -77,6 +80,7 @@ def _baseline(tmp_path: Path, *, migrated: bool) -> tuple[Path, Path, str]:
 		caller = update_document(previous, PROVIDER, PIN, "5.3.0")
 	else:
 		caller = template.replace("<40-character-commit-sha>", PIN)
+	(root / REUSABLE).unlink(missing_ok=True)
 	(root / WORKFLOW).write_text(caller, encoding="utf-8")
 	guide = root / "README.md"
 	guide.write_text("# app\n", encoding="utf-8")
@@ -123,7 +127,7 @@ def test_only_successful_compatible_actions_authorize_reuse(
 		"head_branch": "main",
 		"head_sha": base,
 		"repository": {"full_name": REPOSITORY_NAME},
-		"referenced_workflows": [{"path": f"{PROVIDER}/{WORKFLOW}@{PIN}", "sha": PIN}],
+		"referenced_workflows": [{"path": f"{PROVIDER}/{REUSABLE}@{PIN}", "sha": PIN}],
 	}
 	jobs = _actions_jobs(f"Fresh Python {full.key}")
 	api = _actions_api(run, jobs, {})
@@ -175,16 +179,16 @@ def test_only_successful_compatible_actions_authorize_reuse(
 	assert select(root, other_pin, head, base, api).selection == "fresh"
 	other = Context(REPOSITORY_NAME, PIN, "another interpreter", "main")
 	assert select(root, other, head, base, api).selection == "fresh"
-	from quality_gate.ci_check import check_candidate
+	from quality_gate.ci_check import execute
 
 	monkeypatch.setenv("GITHUB_ACTIONS", "true")
-	verdict = check_candidate(root, context, head, base, api, 123)
+	verdict = execute(root, head, base, decide(root, context, head, base, api, "static"))
 	assert verdict.exit_code == 0, verdict.results
 	assert not (root / "temp/quality-gate-runtimes").exists()
 	_assert_reused_python(verdict)
 	(root / "app/main.py").write_text("answer = 42\n", encoding="utf-8")
 	assert _git(root, "add", "app").returncode == 0
-	changed = check_candidate(root, context, head, base, api, 123)
+	changed = execute(root, head, base, decide(root, context, head, base, api, "static"))
 	assert any(
 		item.check_id == "candidate.snapshot" and "captured index" in item.summary
 		for item in changed.results
@@ -313,13 +317,13 @@ def _verify_edit_route(
 		"PYTHON_OVERRIDE": "",
 	}.items():
 		monkeypatch.setenv(key, value)
-	jobs = workflow_document((REPOSITORY / WORKFLOW).read_text(encoding="utf-8"))["jobs"]
-	assert jobs["plan"]["outputs"]["proof"] == "${{ steps.selection.outputs.proof }}"
+	jobs = workflow_document((REPOSITORY / REUSABLE).read_text(encoding="utf-8"))["jobs"]
+	assert jobs["plan"]["outputs"]["setup"] == "${{ steps.selection.outputs.setup }}"
 	for job in ("quality-checks", "pytest"):
 		step = next(item for item in jobs[job]["steps"] if item["name"].startswith("Verified PR "))
-		assert step["name"] == "Verified PR ${{ needs.plan.outputs.proof }} ${{ github.sha }}"
-		assert "needs.plan.outputs.selection == 'fresh'" in step["if"]
-		assert "steps.policy_release.outputs.compatible == 'true'" in step["if"]
+		assert step["name"] == "Verified PR ${{ steps.decision.outputs.proof }} ${{ github.sha }}"
+		assert "steps.decision.outputs.selection == 'fresh'" in step["if"]
+		assert "steps.decision.outputs.proof != ''" in step["if"]
 	for changed in ("title", "base"):
 		event.write_text(
 			json.dumps(
@@ -336,6 +340,26 @@ def _verify_edit_route(
 			assert values["selection"] == "reuse" and values["run"] == "123"
 		else:
 			assert values["selection"] == "fresh" and values["proof"]
+
+
+def _assert_independent_groups(
+	root: Path,
+	edit: Context,
+	merge: str,
+	base: str,
+	api: Callable[[str], dict[str, Any]],
+	jobs: list[dict[str, Any]],
+	key: str,
+) -> None:
+	jobs[2]["steps"] = [{"name": "Fresh Python " + key, "conclusion": "success"}]
+	assert select(root, edit, merge, base, api).selection == "fresh"
+	assert select(root, edit, merge, base, api, group="static").selection == "reuse"
+	assert select(root, edit, merge, base, api, group="pytest").selection == "fresh"
+	jobs[2]["steps"] = jobs[1]["steps"]
+	jobs[1]["steps"] = []
+	assert select(root, edit, merge, base, api, group="pytest").selection == "reuse"
+	assert select(root, edit, merge, base, api, group="static").selection == "fresh"
+	jobs[1]["steps"] = jobs[2]["steps"]
 
 
 def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
@@ -379,7 +403,7 @@ def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
 		"head_sha": head,
 		"repository": {"full_name": REPOSITORY_NAME},
 		"pull_requests": [pull],
-		"referenced_workflows": [{"path": f"{PROVIDER}/{WORKFLOW}@{PIN}", "sha": PIN}],
+		"referenced_workflows": [{"path": f"{PROVIDER}/{REUSABLE}@{PIN}", "sha": PIN}],
 	}
 	pr = replace(context, event="pull_request", number=7, head=head, target="main")
 	first = select(root, pr, merge, base, lambda _: {"workflow_runs": []})
@@ -394,9 +418,7 @@ def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
 	assert select(root, edit, merge, base, api).selection == "reuse"
 	assert select(root, replace(edit, retargeted=True), merge, base, api).selection == "fresh"
 	assert select(root, edit, merge, base, lambda _: {}).selection == "fresh"
-	jobs[2]["steps"] = [{"name": "Fresh Python " + first.key, "conclusion": "success"}]
-	assert select(root, edit, merge, base, api).selection == "fresh"
-	jobs[2]["steps"] = jobs[1]["steps"]
+	_assert_independent_groups(root, edit, merge, base, api, jobs, first.key)
 	for stale in (
 		replace(edit, number=8),
 		replace(edit, target="next"),
@@ -432,3 +454,28 @@ def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
 	merged["merge_commit_sha"] = direct
 	assert select(root, push, direct, base, api).selection == "fresh"
 	assert select(root, push, direct, squash, api).selection == "fresh"
+
+
+@pytest.mark.parametrize("target", ["SKILL.md", "mixed", "rename", "link"])
+def test_markdown_only_uses_both_regular_sides_of_the_git_diff(tmp_path: Path, target: str) -> None:
+	root, guide, base = _baseline(tmp_path, migrated=False)
+	guide.rename(root / "SKILL.md")
+	if target == "mixed":
+		(root / "app/main.py").write_text("answer = 43", encoding="utf-8")
+	elif target == "rename":
+		(root / "app/.gitkeep").rename(root / "app/main.md")
+	elif target == "link":
+		guide.symlink_to("SKILL.md")
+	head = _commit(root)
+	context = Context(REPOSITORY_NAME, PIN, "linux", "main", "pull_request", 7, head, "main")
+	plan = select(root, context, head, base, lambda _: {})
+	assert plan.selection == ("markdown" if target == "SKILL.md" else "fresh")
+	assert (
+		select(root, replace(context, event="push"), head, base, lambda _: {}).selection == "fresh"
+	)
+	assert (
+		select(
+			root, replace(context, event="workflow_dispatch"), head, base, lambda _: {}
+		).selection
+		== "fresh"
+	)

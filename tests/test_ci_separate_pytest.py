@@ -109,6 +109,7 @@ def test_required_gate_fails_closed_for_missing_or_failed_tests(
 			"APPLICABLE": "true",
 			"TESTS_REQUIRED": required,
 			"SELECTION": "fresh",
+			"TEST_SELECTION": "fresh",
 		},
 	)
 	assert (result.returncode == 0) is passed, result.stderr
@@ -193,13 +194,20 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 
 @pytest.mark.parametrize(
 	("selection", "result", "passed"),
-	[("reuse", "skipped", True), ("reuse", "cancelled", False), ("", "success", False)],
+	[
+		("reuse", "skipped", False),
+		("reuse", "success", True),
+		("markdown", "success", True),
+		("fresh", "failure", False),
+		("reuse", "cancelled", False),
+		("", "success", False),
+	],
 )
 def test_aggregate_requires_a_verified_selection(selection: str, result: str, passed: bool) -> None:
 	job = _job("quality-gate")
-	assert "needs.plan.outputs.selection" in job
-	assert "needs.plan.outputs.selection" in _job("pytest")
-	assert "needs.plan.outputs.selection" in _job("quality-checks")
+	assert "needs.pytest.outputs.selection" in job
+	assert "steps.decision.outputs.selection" in _job("pytest")
+	assert "steps.decision.outputs.selection" in _job("quality-checks")
 	assert "ci_plan.py" in _job("plan")
 	script = textwrap.dedent(job.rsplit("run: |\n", 1)[1])
 	process = subprocess.run(
@@ -212,6 +220,8 @@ def test_aggregate_requires_a_verified_selection(selection: str, result: str, pa
 			"APPLICABLE": "true",
 			"TESTS_REQUIRED": "true",
 			"SELECTION": selection,
+			"TEST_SELECTION": selection,
+			"GITHUB_EVENT_NAME": "push",
 		},
 		capture_output=True,
 		timeout=10,
@@ -232,6 +242,7 @@ def test_aggregate_distinguishes_non_applicable_tests() -> None:
 			"TESTS_REQUIRED": "true",
 			"APPLICABLE": "false",
 			"SELECTION": "fresh",
+			"TEST_SELECTION": "fresh",
 		},
 		capture_output=True,
 		timeout=10,
@@ -374,3 +385,30 @@ def test_push_history_requires_known_tips_even_for_divergent_history(tmp_path: P
 		else:
 			assert result.returncode != 0 and b"History incomplete" in result.stdout
 			assert not output.exists()
+
+
+def test_fresh_fallback_executes_required_pytest_and_propagates_failures() -> None:
+	from quality_gate.workflow_yaml import workflow_document
+
+	jobs = workflow_document((ROOT / ".github/workflows/quality.yml").read_text(encoding="utf-8"))[
+		"jobs"
+	]
+	job = jobs["pytest"]
+	assert (
+		job["if"] == f"(github.event_name == 'push' || ({REQUIRED}) || "
+		"(github.event_name == 'workflow_dispatch' && !inputs.parity))"
+	)
+	assert job["outputs"]["selection"] == "${{ steps.decision.outputs.selection }}"
+	assert not job.get("continue-on-error")
+	steps = job["steps"]
+	decision = next(step for step in steps if step.get("id") == "decision")
+	assert decision["env"]["CHECK_GROUP"] == "pytest" and "ci_plan.py" in decision["run"]
+	run = next(step for step in steps if step["name"] == "Run independent full pytest")
+	assert steps.index(decision) < steps.index(run)
+	assert run["if"] == "steps.decision.outputs.selection == 'fresh'"
+	assert not run.get("continue-on-error")
+	assert "set -euo pipefail" in run["run"]
+	branches = ("bootstrap", "consumer")
+	assert run["run"].count("-m quality_gate.pytest_ci") == len(branches)
+	assert "||" not in run["run"]
+	assert jobs["quality-gate"]["if"].startswith("always()")
