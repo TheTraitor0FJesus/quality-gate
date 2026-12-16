@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlparse
 
+from .file_lock import FileLockUnavailableError, locked_file
 from .operation import remaining_timeout
 from .release_contract import ReleaseInventoryError, validate_release_inventory
 from .temp_workspace import SYSTEM_TEMP_DIRECTORY
@@ -259,10 +260,24 @@ def locked(path: Path, timeout_seconds: float) -> Iterator[None]:
 			pass
 
 
+@contextmanager
+def _mutation_lock(path: Path, timeout_seconds: float) -> Iterator[None]:
+	try:
+		with locked_file(path, timeout_seconds=timeout_seconds):
+			yield
+	except FileLockUnavailableError as error:
+		raise DistributionError("release cache is locked") from error
+
+
 def _write_json(path: Path, value: Mapping[str, object]) -> None:
-	temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-	temporary.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-	os.replace(temporary, path)
+	with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+		temporary = Path(stream.name)
+		try:
+			stream.write((json.dumps(value, sort_keys=True, indent=2) + "\n").encode())
+			stream.close()
+			os.replace(temporary, path)
+		finally:
+			temporary.unlink(missing_ok=True)
 
 
 class PolicyCache:
@@ -275,11 +290,14 @@ class PolicyCache:
 		self.releases = self.root / "releases"
 		self.quarantine = self.root / "quarantine"
 		self.state_path = self.root / "state.json"
-		self.lock_path = self.root / ".sync.lock"
+		self.lock_path = self.root / ".sync.flock"
 
 	def _state(self) -> dict[str, object]:
 		try:
-			return cast(dict[str, object], json.loads(self.state_path.read_text(encoding="utf-8")))
+			data = json.loads(self.state_path.read_text(encoding="utf-8"))
+			if not isinstance(data, dict):
+				raise DistributionError("policy cache state is corrupt; restore state.json")
+			return cast(dict[str, object], data)
 		except FileNotFoundError:
 			return {"active": None, "previous": [], "installed": {}}
 		except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -336,7 +354,7 @@ class PolicyCache:
 		lock_timeout_seconds: float = DEFAULT_LOCK_TIMEOUT_SECONDS,
 	) -> ReleaseManifest:
 		"""Verify and atomically install one immutable release from a directory or zip."""
-		with locked(self.lock_path, lock_timeout_seconds):
+		with _mutation_lock(self.lock_path, lock_timeout_seconds):
 			self.root.mkdir(parents=True, exist_ok=True)
 			with tempfile.TemporaryDirectory(
 				prefix="quality-gate-release-", dir=self.root
@@ -473,7 +491,7 @@ class PolicyCache:
 
 	def rollback(self, version: str | None = None) -> Path:
 		"""Activate a retained release, defaulting to the immediately previous one."""
-		with locked(self.lock_path, DEFAULT_LOCK_TIMEOUT_SECONDS):
+		with _mutation_lock(self.lock_path, DEFAULT_LOCK_TIMEOUT_SECONDS):
 			state = self._state()
 			candidate = version
 			if candidate is None:
@@ -500,7 +518,7 @@ class PolicyCache:
 		cutoff = datetime.now(UTC) - timedelta(days=older_than_days)
 		if not confirm:
 			return self._prune_candidates(cutoff)
-		with locked(self.lock_path, DEFAULT_LOCK_TIMEOUT_SECONDS):
+		with _mutation_lock(self.lock_path, DEFAULT_LOCK_TIMEOUT_SECONDS):
 			candidates = self._prune_candidates(cutoff)
 			for name in candidates:
 				shutil.rmtree(self.releases / name)

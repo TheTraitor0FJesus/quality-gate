@@ -75,6 +75,8 @@ from distribution_runtime_feature_split72_support import (
 	zipfile as zipfile,
 )
 
+from quality_gate.file_lock import locked_file
+
 INSPECTION_BUDGET_SECONDS = 0.5
 MAX_INSPECTION_READS = 6
 
@@ -311,10 +313,11 @@ def test_sync_lock_blocks_a_second_mutation(tmp_path: Path) -> None:
 	_release(source)
 	cache = PolicyCache(tmp_path / "cache")
 	cache.root.mkdir()
-	cache.lock_path.write_text("other process\n", encoding="ascii")
+	with locked_file(cache.lock_path):
+		with pytest.raises(DistributionError, match="locked"):
+			cache.sync(source, lock_timeout_seconds=0)
 
-	with pytest.raises(DistributionError, match="locked"):
-		cache.sync(source, lock_timeout_seconds=0)
+	assert cache.sync(source, lock_timeout_seconds=0).version == "v2.0.0"
 
 
 def test_interrupted_sync_leaves_no_partial_release_and_can_recover(

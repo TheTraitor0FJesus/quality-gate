@@ -6,10 +6,27 @@ release. In v5, pytest runs independently. See [independent testing](docs/testin
 
 ## First check
 
-Start with Git, an installed Quality Gate CLI, the Python versions declared by your
-components and a published platform archive from the
-[release assets](https://github.com/TheTraitor0FJesus/quality-gate/releases).
-This quick start assumes your environment has installed the CLI.
+On Linux x86-64, start with Git and Python 3.11+ with venv and ensurepip. Use a
+[provider release](https://github.com/TheTraitor0FJesus/quality-gate/releases) that lists
+`quality-gate.pyz` (not available in v5.2.0). Download that asset over HTTPS from the exact
+immutable release. Compare its SHA-256 with the digest shown by GitHub for that asset;
+stop if the digest is missing or differs. Do not use a checksum from inside the download.
+
+```text
+sha256sum quality-gate.pyz
+```
+
+Only after verification, run from the download directory:
+
+```text
+python3 -IS quality-gate.pyz
+export PATH="$HOME/.local/bin:$PATH"
+quality-gate install
+```
+
+Keep that PATH setting in your shell profile if needed. Repeat bootstrap to repair or
+replace the launcher. For ordinary updates run only [install](docs/cli.md#install).
+Ensure each component's Python version is available before setup.
 
 1. Copy the [manifest template](templates/quality-gate.toml) to your repository root.
    Replace `REVIEW_REQUIRED`, select domains, and declare component and test paths.
@@ -18,10 +35,6 @@ This quick start assumes your environment has installed the CLI.
 
    ```text
    quality-gate --help
-   quality-gate validate --help
-   quality-gate validate
-   quality-gate sync --help
-   quality-gate sync --source <platform-release-archive> --version <policy-release>
    quality-gate setup --help
    quality-gate setup
    quality-gate doctor --help

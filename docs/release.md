@@ -37,6 +37,13 @@ the host interpreter before loading candidate workflow checks. Component setup i
 dependencies; the provider bootstrap uses the candidate runtime implementation while the
 manifest stays on its published policy.
 
+## Bootstrap artifact
+
+From the exact provider checkout, run `python3 -I scripts/build_bootstrap.py temp/quality-gate.pyz`
+with an existing output directory and a fresh output name. Verify the zipapp in an isolated
+Linux home via [the installation route](../README.md#first-check). This prepares a separate
+asset for a future authorized publication, not a replacement policy ZIP or a release trigger.
+
 ## Product verification
 
 `.github/workflows/release.yml` calls preparation, builds and verifies the exact merged source on

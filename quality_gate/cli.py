@@ -22,10 +22,18 @@ if __package__ in {None, ""}:
 from . import __version__
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(*, launcher: bool = False) -> argparse.ArgumentParser:
 	result = argparse.ArgumentParser(prog="quality-gate")
 	result.add_argument("--root", type=Path, help="Repository root. Defaults to the Git root.")
 	subcommands = result.add_subparsers(dest="command", required=True)
+	if launcher:
+		result.epilog = "Example: quality-gate install; quality-gate setup"
+		install = subcommands.add_parser(
+			"install",
+			help="Install the latest stable engine or an exact release.",
+			epilog="Example: quality-gate install --version v5.2.0",
+		)
+		install.add_argument("--version", help="Exact stable tag vMAJOR.MINOR.PATCH")
 	check_parser = subcommands.add_parser("check", help="Run quality checks.")
 	check_parser.add_argument(
 		"--verbose", action="store_true", help="Show all check statuses and redacted findings."

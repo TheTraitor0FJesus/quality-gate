@@ -25,6 +25,20 @@ Snapshot preparation limits staged blob data to 1 GiB across the candidate and i
 object copies. Exceeding this limit produces an unchecked result. The Gate removes the object
 copies with the snapshot during its cleanup phase.
 
+## Recover installation and setup
+
+Run `quality-gate version` to distinguish the management default from the working
+selection. Repeat [bootstrap](../README.md#first-check) for launcher damage or
+[install](cli.md#install) with the exact tag for a missing or damaged engine.
+Restore access to the named path first for permission errors. Do not delete unknown
+directories, locks or historical releases. If ownership cannot be verified, preserve
+the affected state and restore a trusted backup.
+
+When staged inputs differ, compare `git diff -- quality-gate.toml` and the named
+dependency files with the intended index. Reconcile only the relevant content before
+running `quality-gate setup`. It prepares working bytes, not a second staged environment.
+Retry the original check. Unrelated unstaged edits need not be staged.
+
 ## Local Gate wait settings
 
 Use the [local queue contract](local-gate-queue.md) for admission slots,

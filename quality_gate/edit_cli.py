@@ -10,6 +10,7 @@ import stat
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -196,15 +197,28 @@ def _validate_result(
 
 
 def main(*, secrets: bool = False, types: bool = False, integrity: bool = False) -> int:
+	return transport(secrets=secrets, types=types, integrity=integrity)
+
+
+def transport(
+	*,
+	dispatch: Callable[[dict[str, Any], bytes], int] | None = None,
+	secrets: bool = False,
+	types: bool = False,
+	integrity: bool = False,
+) -> int:
 	"""Read one bounded request and emit exactly one source-free JSON result."""
 	started = time.monotonic()
 	delivery_deadline = started + MAX_DEADLINE_MS / 1000
 	request = None
+	intake_timeout = False
 	background: dict[str, Any] = {}
 	try:
 		payload = _request()
 		request = decode_request(payload, secrets=secrets, types=types, integrity=integrity)
 		delivery_deadline = time.monotonic() + request["deadline_unix_ms"] / 1000 - time.time()
+		if dispatch is not None:
+			return dispatch(request, payload)
 		deadline = (
 			time.monotonic()
 			+ request["deadline_unix_ms"] / 1000
@@ -216,6 +230,7 @@ def main(*, secrets: bool = False, types: bool = False, integrity: bool = False)
 		)
 	except EditError as error:
 		result = _failure(error.reason, secrets=secrets, types=types, integrity=integrity)
+		intake_timeout = error.stage == "intake"
 		background = error.background
 		if not types:
 			result["stage"] = error.stage
@@ -235,7 +250,7 @@ def main(*, secrets: bool = False, types: bool = False, integrity: bool = False)
 		result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
 		output = encode(result)
 	_deliver(output, delivery_deadline)
-	if result.get("stage") == "intake":
+	if intake_timeout:
 		os._exit(EXIT_UNCHECKED)
 	return {"unchecked": 2, "failed": 1}.get(result["status"], 0)
 

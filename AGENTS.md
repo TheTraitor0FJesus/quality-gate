@@ -4,7 +4,8 @@
 
 Before acting, read the matching guidance:
 
-- First use of a Quality Gate command: its `--help`. For Python interpreter selection, use
+- From the repository root, read `quality-gate --help` before choosing a Gate command and its
+  subcommand `--help` before first use. Prefer the CLI over manual installation. For interpreter selection, use
   `quality-gate --root <repository> runtimes --json`.
 - Unfamiliar code: [architecture](docs/architecture.md).
 - Cleanup, deadlines, telemetry, native hooks or caches: [internal contracts](docs/internal-contracts.md).
