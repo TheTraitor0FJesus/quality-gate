@@ -1,6 +1,7 @@
 """Cross-run preparation inputs are data, never verification evidence."""
 
 import hashlib
+import io
 import zipfile
 from pathlib import Path
 
@@ -13,44 +14,45 @@ def test_key_partitions_only_material_inputs() -> None:
 	key = ci_preparation.cache_key
 	assert key("release", b"lock") != key("other", b"lock")
 	assert key("release", b"lock") != key("release", b"changed")
-	assert key("release", b"lock") != key("release", None)
 
 
-@pytest.mark.parametrize("damage", ["missing", "truncated", "wrong", "extra", "backend", "none"])
+@pytest.mark.parametrize(
+	"damage",
+	["missing", "truncated", "wrong", "extra", "backend", "rename", "sdist", "symlink", "none"],
+)
 def test_restore_requires_complete_verified_inputs(tmp_path: Path, damage: str) -> None:
 	payload = tmp_path / "payload.zip"
 	archive = b"immutable policy"
-	wheel = b"backend"
+	buffer = io.BytesIO()
+	with zipfile.ZipFile(buffer, "w") as package:
+		package.writestr("setuptools-1.dist-info/WHEEL", "Wheel-Version: 1.0")
+	wheel = b"source" if damage == "sdist" else buffer.getvalue()
 	lock = f"setuptools==1 --hash=sha256:{hashlib.sha256(wheel).hexdigest()}".encode()
 	with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as bundle:
 		if damage != "missing":
 			bundle.writestr("policy.zip", b"other" if damage == "wrong" else archive)
 		if damage == "extra":
 			bundle.writestr("../escaped", b"unexpected")
-		bundle.writestr("setuptools-1-py3-none-any.whl", b"bad" if damage == "backend" else wheel)
+		version = "2" if damage == "rename" else "1"
+		bundle.writestr(
+			f"setuptools-{version}-py3-none-any.whl", b"bad" if damage == "backend" else wheel
+		)
 	if damage == "truncated":
 		payload.write_bytes(payload.read_bytes()[:-10])
 	target = tmp_path / "inputs"
+	if damage == "symlink":
+		target.symlink_to(tmp_path, target_is_directory=True)
 	hit = ci_preparation.restore(payload, target, hashlib.sha256(archive).hexdigest(), lock)
 	assert hit == (damage == "none")
 	assert not (tmp_path / "escaped").exists()
 	if hit:
 		assert (target / "policy.zip").read_bytes() == archive
 		assert (target / "setuptools-1-py3-none-any.whl").read_bytes() == wheel
+	elif damage == "symlink":
+		assert target.is_symlink()
+		assert not (tmp_path / "policy.zip").exists()
 	else:
 		assert not target.exists()
-
-
-def test_restore_never_replaces_existing_state(tmp_path: Path) -> None:
-	payload = tmp_path / "payload.zip"
-	with zipfile.ZipFile(payload, "w") as bundle:
-		bundle.writestr("policy.zip", b"verified")
-	target = tmp_path / "inputs"
-	target.symlink_to(tmp_path, target_is_directory=True)
-	assert not ci_preparation.restore(
-		payload, target, hashlib.sha256(b"verified").hexdigest(), None
-	)
-	assert not (tmp_path / "policy.zip").exists()
 
 
 def test_publish_verified_inputs_before_candidate_setup() -> None:
@@ -66,3 +68,4 @@ def test_publish_verified_inputs_before_candidate_setup() -> None:
 	before = "\n".join(step.get("run", "") for step in steps[: steps.index(publish)])
 	assert before.index("ci_preparation.py") < before.index("ci_release.py")
 	assert "bootstrap-setup" not in before
+	assert '[[ "$RUNNER_OS" == Linux && "$policy_bootstrap" == true ]]' in before

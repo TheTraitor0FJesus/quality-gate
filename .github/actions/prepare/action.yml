@@ -109,8 +109,12 @@ runs:
         fi
         artifact_api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts"
         cache_tool=.quality-gate-ci/quality_gate/ci_preparation.py
-        key="$(python "$cache_tool")"
-        cache=miss
+        key=""
+        cache=disabled
+        if [[ "$RUNNER_OS" == Linux && "$policy_bootstrap" == true ]]; then
+          key="$(python "$cache_tool")"
+          cache=miss
+        fi
         fetch_cache() {
           local id
           id="$(curl --fail --silent --proto '=https' --max-time 5 --max-filesize 65536 \
@@ -122,7 +126,7 @@ runs:
             --output "$work/cache.zip" || return 1
           python "$cache_tool" "$work/cache.zip" "$work/restored"
         }
-        if [[ "$RUNNER_OS" == Linux ]] && fetch_cache; then
+        if [[ "$cache" == miss ]] && fetch_cache; then
           inputs="$work/restored"
           cache=hit
         else

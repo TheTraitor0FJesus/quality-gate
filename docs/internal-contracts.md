@@ -104,11 +104,11 @@ Sources: [hook protocol](../quality_gate/hooks.py),
 ## CI preparation inputs
 
 The [prepare action](../.github/actions/prepare/action.yml) uses short-lived repository Actions
-artifacts as an untrusted Linux download cache. Only the quality job publishes a miss, before
+artifacts as an untrusted Linux download cache for Provider bootstrap. Consumers download the
+release directly: transferring a second copy from Actions would save no package downloads. Only the quality job publishes a miss, before
 component setup. Concurrent runs can publish equivalent bundles. Neither the writer nor the
 artifact name authenticates any bytes. Each job obtains fresh immutable release metadata and
-[checks the bundle](../quality_gate/ci_preparation.py) against the archive digest and, for the
-Provider, the hash-locked build backend. The archive already contains the Engine, pinned tool
+[checks the bundle](../quality_gate/ci_preparation.py) against the archive digest and the hash-locked build backend. The archive already contains the Engine, pinned tool
 artifacts and dependency wheels. Other project dependencies still use normal resolution:
 a mutable index or local project cannot be authenticated by a cache key.
 

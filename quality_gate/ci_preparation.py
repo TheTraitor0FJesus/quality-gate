@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import platform
@@ -18,10 +19,11 @@ if __package__ in {None, ""}:
 
 from .ci_release import MAX_ARCHIVE_BYTES, _trusted_asset_digest
 
+EXPECTED_FILES = 2
 MAX_BACKEND = 8 * 1024 * 1024
 
 
-def cache_key(identity: str, lock: bytes | None) -> str:
+def cache_key(identity: str, lock: bytes) -> str:
 	"""Partition by the immutable inventory and only the extra packages being cached."""
 	inputs = (
 		identity,
@@ -29,38 +31,40 @@ def cache_key(identity: str, lock: bytes | None) -> str:
 		platform.machine(),
 		sys.implementation.name,
 		sys.version,
-		None if lock is None else hashlib.sha256(lock).hexdigest(),
+		hashlib.sha256(lock).hexdigest(),
 	)
 	return "qg-inputs-v1-" + hashlib.sha256(repr(inputs).encode()).hexdigest()
 
 
 def _backend(bundle: zipfile.ZipFile, lock: bytes) -> dict[str, bytes]:
-	names = [name for name in bundle.namelist() if name != "policy.zip"]
-	if len(names) != 1 or not re.fullmatch(r"setuptools-[0-9.]+-py3-none-any\.whl", names[0]):
+	pin = re.search(rb"(?m)^setuptools==([0-9.]+)(?=\s|$)", lock)
+	if pin is None:
 		return {}
-	name = names[0]
+	name = f"setuptools-{pin[1].decode()}-py3-none-any.whl"
 	if bundle.getinfo(name).file_size > MAX_BACKEND:
 		return {}
 	data = bundle.read(name)
 	hashes = re.findall(rb"--hash=sha256:([a-f0-9]{64})\b", lock)
-	if hashlib.sha256(data).hexdigest().encode() not in hashes:
+	if hashlib.sha256(data).hexdigest().encode() not in hashes or not zipfile.is_zipfile(
+		io.BytesIO(data)
+	):
 		return {}
 	return {name: data}
 
 
-def restore(payload: Path, target: Path, digest: str, lock: bytes | None) -> bool:
+def restore(payload: Path, target: Path, digest: str, lock: bytes) -> bool:
 	"""Accept only complete inputs matching independent pins, never extract arbitrary paths."""
 	try:
 		with zipfile.ZipFile(payload) as bundle:
-			if len(bundle.infolist()) != 1 + int(lock is not None) or any(
+			if len(bundle.infolist()) != EXPECTED_FILES or any(
 				item.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
 				for item in bundle.infolist()
 			):
 				return False
 			if bundle.getinfo("policy.zip").file_size > MAX_ARCHIVE_BYTES:
 				return False
-			files = {} if lock is None else _backend(bundle, lock)
-			if lock is not None and not files:
+			files = _backend(bundle, lock)
+			if not files:
 				return False
 			policy = bundle.read("policy.zip")
 			if hashlib.sha256(policy).hexdigest() != digest:
@@ -82,11 +86,7 @@ def main() -> int:
 	release = os.environ["QUALITY_GATE_RELEASE"]
 	asset = os.environ["QUALITY_GATE_ASSET_NAME"]
 	digest = _trusted_asset_digest(metadata, release, asset, repository)
-	lock = (
-		Path(".release/build-requirements.txt").read_bytes()
-		if os.environ["GITHUB_REPOSITORY"] == repository
-		else None
-	)
+	lock = Path(".release/build-requirements.txt").read_bytes()
 	if len(sys.argv) == 1:
 		sys.stdout.write(cache_key(f"{asset}:{digest}", lock))
 		return 0
