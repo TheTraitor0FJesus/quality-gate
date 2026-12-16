@@ -8,7 +8,7 @@ from pathlib import Path
 if __package__ in {None, ""}:
 	__package__ = "quality_gate"
 
-from .contracts import load_manifest
+from .contracts import Manifest, PythonComponent, load_manifest
 from .runtime import RuntimeIdentity, RuntimeManager, RuntimeUnavailable, runtime_identity
 from .snapshot import candidate_snapshot
 
@@ -26,6 +26,15 @@ def _inputs(required: RuntimeIdentity, actual: RuntimeIdentity) -> str:
 	return ", ".join(dict.fromkeys(fields)) or "component declaration or interpreter"
 
 
+def _identity(
+	root: Path, manifest: Manifest, item: PythonComponent, repository: Path
+) -> RuntimeIdentity | str:
+	try:
+		return runtime_identity(root, manifest, item, repository=str(repository))
+	except RuntimeUnavailable as error:
+		return str(error)
+
+
 def mismatch(repository: Path) -> str:
 	with candidate_snapshot(repository, timeout_seconds=30) as snapshot:
 		staged = load_manifest(snapshot.root)
@@ -40,18 +49,18 @@ def mismatch(repository: Path) -> str:
 			if other is None:
 				differences.append(f"{item.name}: component declaration")
 				continue
-			try:
-				required = runtime_identity(snapshot.root, staged, item, repository=str(repository))
-				if manager.inspect(repository, required).current:
-					continue
-			except RuntimeUnavailable:
-				if item != other:
+			required = _identity(snapshot.root, staged, item, repository)
+			if not isinstance(required, str) and manager.inspect(repository, required).current:
+				continue
+			actual = _identity(repository, working, other, repository)
+			if isinstance(required, str):
+				if required != actual:
+					differences.append(f"{item.name}: staged {required}")
+				elif item != other:
 					differences.append(f"{item.name}: component or Python declaration")
 				continue
-			try:
-				actual = runtime_identity(repository, working, other, repository=str(repository))
-			except RuntimeUnavailable as error:
-				differences.append(f"{item.name}: working-tree {error}")
+			if isinstance(actual, str):
+				differences.append(f"{item.name}: working-tree {actual}")
 				continue
 			if manager.path_for(repository, required) == manager.path_for(repository, actual):
 				continue

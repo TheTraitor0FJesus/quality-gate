@@ -180,6 +180,10 @@ tests_applicable = true
 		mismatch(tmp_path)
 		== "sample: working-tree dependency input is unavailable: requirements.txt"
 	)
+	subprocess.run(["git", "add", "-u"], cwd=tmp_path, check=True)
+	assert not mismatch(tmp_path)
+	requirements.write_text("# restored only in worktree\n", encoding="utf-8")
+	assert mismatch(tmp_path) == "sample: staged dependency input is unavailable: requirements.txt"
 	manifest.write_text(manifest.read_text().replace("v5.2.0", "v5.1.0"), encoding="utf-8")
 	assert mismatch(tmp_path) == "quality.policy_release (v5.2.0 vs v5.1.0)"
 
