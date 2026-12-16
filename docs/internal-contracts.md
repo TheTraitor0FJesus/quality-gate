@@ -101,6 +101,23 @@ machine. Server-side checks and review remain necessary. See
 Sources: [hook protocol](../quality_gate/hooks.py),
 [hook setup](../quality_gate/hook_setup.py) and [queue contract](local-gate-queue.md).
 
+## CI preparation inputs
+
+The [prepare action](../.github/actions/prepare/action.yml) uses short-lived repository Actions
+artifacts as an untrusted Linux download cache. Only the quality job publishes a miss, before
+component setup. Concurrent runs can publish equivalent bundles. Neither the writer nor the
+artifact name authenticates any bytes. Each job obtains fresh immutable release metadata and
+[checks the bundle](../quality_gate/ci_preparation.py) against the archive digest and, for the
+Provider, the hash-locked build backend. The archive already contains the Engine, pinned tool
+artifacts and dependency wheels. Other project dependencies still use normal resolution:
+a mutable index or local project cannot be authenticated by a cache key.
+
+Never unpack the outer artifact into the workspace or restore pip state, environments or results.
+Use a fresh private destination for each attempt. A failed lookup or incomplete restore falls
+back to independent downloads. Both paths require the same [release verification](../quality_gate/ci_release.py),
+offline policy installation and job-local setup selected by the plan. A cache hit reports avoided
+origin downloads, not a passed check. See [preparation tests](../tests/test_ci_preparation.py).
+
 ## Prepared runtime integrity
 
 [RuntimeManager](../quality_gate/runtime.py) uses one exclusive lock per checkout runtime namespace
