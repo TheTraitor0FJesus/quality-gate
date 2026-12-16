@@ -18,6 +18,7 @@ from .edit_protocol import FIRST_PRINTABLE_CHARACTER, MAX_TOOL_BYTES, EditError
 from .operation import current_operation, run_probe
 
 _SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_HISTORY_OPTIONS = "--root -m --no-ext-diff --no-textconv"
 _GITLEAKS = "gitleaks"
 MAX_REFERENCE_LENGTH = 256
 
@@ -263,7 +264,7 @@ def secret_push_commit_result(
 		prepared,
 		check_id="secrets.history",
 		mode="git",
-		log_opts=f"--root -m --no-ext-diff --no-textconv --no-walk=unsorted {commit}",
+		log_opts=f"{_HISTORY_OPTIONS} --no-walk=unsorted {commit}",
 		include_commit=True,
 		timeout=timeout,
 	)
@@ -383,7 +384,7 @@ def secret_history_result(
 		manifest,
 		prepared,
 		mode="git",
-		log_opts=f"{base_commit}..{head_commit}",
+		log_opts=f"{_HISTORY_OPTIONS} {base_commit}..{head_commit}",
 		check_id="secrets.history",
 		include_commit=True,
 	)
@@ -400,7 +401,7 @@ def secret_audit_result(
 		manifest,
 		prepared,
 		mode="git",
-		log_opts="--all",
+		log_opts=f"{_HISTORY_OPTIONS} --all",
 		check_id="secrets.audit",
 		include_commit=True,
 	)

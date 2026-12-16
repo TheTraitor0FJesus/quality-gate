@@ -11,10 +11,14 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || 'candidate' }}
   cancel-in-progress: true
 
 jobs:
   quality-gate:
     name: Quality Gate
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     uses: TheTraitor0FJesus/quality-gate/.github/workflows/quality.yml@<40-character-commit-sha>

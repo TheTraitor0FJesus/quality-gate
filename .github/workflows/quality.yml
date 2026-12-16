@@ -34,7 +34,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ inputs['runner-os'] || 'ubuntu-latest' }}
+  group: quality-${{ github.workflow }}-${{ github.ref }}-${{ inputs['runner-os'] || 'ubuntu-latest' }}-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && !github.event.changes.base)) && github.run_id || 'candidate' }}
   cancel-in-progress: true
 
 jobs:
@@ -44,11 +44,9 @@ jobs:
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
+      base: ${{ steps.range.outputs.base }}
       applicable: ${{ steps.selection.outputs.applicable }}
-      selection: ${{ steps.selection.outputs.selection }}
-      key: ${{ steps.selection.outputs.key }}
-      runtime: ${{ steps.selection.outputs.runtime }}
-      run: ${{ steps.selection.outputs.run }}
+      setup: ${{ steps.selection.outputs.setup }}
     steps:
       - name: Check out the exact candidate commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,18 +69,12 @@ jobs:
 
       - name: Verify merge parents
         if: github.event_name == 'pull_request'
-        shell: python
+        shell: bash
         env:
           EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_MERGE: ${{ github.sha }}
-        run: |
-          import os
-          import subprocess
-          expected = [os.environ[key] for key in ('EXPECTED_MERGE', 'EXPECTED_BASE', 'EXPECTED_HEAD')]
-          actual = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], text=True).split()
-          if actual != expected:
-              raise SystemExit('The checkout is not the requested base/head merge candidate.')
+        run: python -I .quality-gate-ci/quality_gate/ci_parents.py
 
       - name: Recheck current PR identity
         if: always() && github.event_name == 'pull_request'
@@ -98,6 +90,26 @@ jobs:
           set -euo pipefail
           python .quality-gate-ci/quality_gate/ci_candidate.py --repository "$GH_REPO" --number "$PR_NUMBER" --base-ref "$EXPECTED_BASE_REF" --base-sha "$EXPECTED_BASE" --head-sha "$EXPECTED_HEAD" --merge-sha "$GITHUB_SHA"
 
+      - name: Verify the requested history range
+        id: range
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "::notice title=Quality Gate::Default-branch pushes are detection-only on private GitHub Free repositories; local pre-push policy and pull requests remain required."
+            if [[ ! "$BEFORE" =~ ^[0-9a-f]{40}$ || "$(git rev-parse --is-shallow-repository)" != false ]] ||
+               ! git cat-file -e "$BEFORE^{commit}"; then
+              echo "::error::History incomplete: missing push base or shallow checkout; full history audit required."
+              exit 1
+            fi
+            BASE="$BEFORE"
+          fi
+          echo "History: ${BASE:-none}..$GITHUB_SHA"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+
       - name: Select the fixed planning interpreter
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.0.0
         with:
@@ -106,7 +118,8 @@ jobs:
       - name: Plan applicable checks for this exact candidate
         id: selection
         env:
-          PLAN_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          CHECK_GROUP: prepare
+          PLAN_BASE: ${{ steps.range.outputs.base }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PROVIDER_SHA: ${{ job.workflow_sha }}
           PYTHON_OVERRIDE: ${{ inputs['python-version'] }}
@@ -114,6 +127,12 @@ jobs:
 
   quality-checks:
     needs: plan
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      selection: ${{ steps.decision.outputs.selection }}
     name: Quality checks
     if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
@@ -143,8 +162,18 @@ jobs:
         uses: ./.quality-gate-ci/.github/actions/prepare
         with:
           python-version: ${{ inputs['python-version'] }}
-          selection: ${{ needs.plan.outputs.selection }}
-          runtime: ${{ needs.plan.outputs.runtime }}
+          selection: ${{ needs.plan.outputs.setup }}
+
+      - name: Confirm evidence
+        id: decision
+        env:
+          CHECK_GROUP: static
+          PLAN_BASE: ${{ needs.plan.outputs.base }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PROVIDER_SHA: ${{ job.workflow_sha }}
+          PYTHON_OVERRIDE: ${{ inputs['python-version'] }}
+          GH_TOKEN: ${{ github.token }}
+        run: python -I .quality-gate-ci/quality_gate/ci_plan.py
 
       - name: Require the planned candidate after setup
         shell: bash
@@ -153,21 +182,20 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git diff-index --cached --quiet "$GITHUB_SHA" --
 
-      - name: Run the complete Quality Gate for a pull request range
-        if: github.event_name == 'pull_request'
+      - name: Run the complete Quality Gate for the verified range
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         shell: bash
         env:
-          BASELINE_RUN: ${{ needs.plan.outputs.run }}
-          PROVIDER_SHA: ${{ job.workflow_sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          SELECTION: ${{ needs.plan.outputs.selection }}
-          QUALITY_GATE_BASE: ${{ github.event.pull_request.base.sha }}
+          BASELINE_RUN: ${{ steps.decision.outputs.run }}
+          BASELINE_DURATION: ${{ steps.decision.outputs.duration }}
+          SELECTION: ${{ steps.decision.outputs.selection }}
+          QUALITY_GATE_BASE: ${{ needs.plan.outputs.base }}
           QUALITY_GATE_HEAD: ${{ github.sha }}
           QUALITY_GATE_POLICY_RELEASE: ${{ steps.policy_release.outputs.release }}
           QUALITY_GATE_POLICY_BOOTSTRAP: ${{ steps.policy_release.outputs.bootstrap }}
         run: |
           set -euo pipefail
-          if [[ "$SELECTION" == "reuse" ]]; then
+          if [[ "$SELECTION" == "reuse" || "$SELECTION" == "markdown" ]]; then
             python -I .quality-gate-ci/quality_gate/ci_check.py
           elif [[ "$QUALITY_GATE_POLICY_BOOTSTRAP" == "true" ]]; then
             python scripts/release_adapter.py bootstrap-check --policy-release "$QUALITY_GATE_POLICY_RELEASE" --base "$QUALITY_GATE_BASE" --head "$QUALITY_GATE_HEAD"
@@ -175,26 +203,31 @@ jobs:
             quality-gate check --base "$QUALITY_GATE_BASE" --head "$QUALITY_GATE_HEAD"
           fi
 
-      - name: Repeat the gate and report direct default-branch pushes
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.parity)
+      - name: Run full manual verification
+        if: github.event_name == 'workflow_dispatch' && !inputs.parity
         shell: bash
         env:
           QUALITY_GATE_POLICY_RELEASE: ${{ steps.policy_release.outputs.release }}
           QUALITY_GATE_POLICY_BOOTSTRAP: ${{ steps.policy_release.outputs.bootstrap }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            echo "::notice title=Quality Gate::Default-branch pushes are detection-only on private GitHub Free repositories; local pre-push policy and pull requests remain required."
-          fi
           if [[ "$QUALITY_GATE_POLICY_BOOTSTRAP" == "true" ]]; then
             python scripts/release_adapter.py bootstrap-check --policy-release "$QUALITY_GATE_POLICY_RELEASE" --head "$GITHUB_SHA"
           else
             quality-gate check --head "$GITHUB_SHA"
           fi
 
-      - name: Fresh Python ${{ needs.plan.outputs.key }}
-        if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.key != '' && steps.policy_release.outputs.compatible == 'true'
-        run: echo "Completed fresh verification with the planned offline runtime."
+      - name: Markdown ${{ steps.decision.outputs.proof }} ${{ github.sha }}
+        if: steps.decision.outputs.selection == 'markdown' && steps.decision.outputs.proof != ''
+        run: echo "Markdown-only PR; static analysis and pytest are not required."
+
+      - name: Verified PR ${{ steps.decision.outputs.proof }} ${{ github.sha }}
+        if: steps.decision.outputs.selection == 'fresh' && steps.decision.outputs.proof != ''
+        run: echo "Verified the proposed merge with the planned runtime."
+
+      - name: Fresh Python ${{ steps.decision.outputs.key }}
+        if: steps.decision.outputs.selection == 'fresh' && steps.decision.outputs.key != ''
+        run: echo "Verified fresh Python inputs."
 
       - name: Run the release-backed parity fixture
         if: inputs.parity
@@ -210,10 +243,16 @@ jobs:
 
   pytest:
     needs: plan
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      selection: ${{ steps.decision.outputs.selection }}
     name: Full pytest
     env:
       QUALITY_GATE_TEST_PARALLEL: ${{ github.repository == 'TheTraitor0FJesus/quality-gate' && '1' || '0' }}
-    if: needs.plan.outputs.selection == 'fresh' && ((github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity))
+    if: (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity))
     runs-on: ${{ inputs['runner-os'] || 'ubuntu-latest' }}
     timeout-minutes: 50
     steps:
@@ -241,25 +280,30 @@ jobs:
         uses: ./.quality-gate-ci/.github/actions/prepare
         with:
           python-version: ${{ inputs['python-version'] }}
-          selection: ${{ needs.plan.outputs.selection }}
-          runtime: ${{ needs.plan.outputs.runtime }}
+          selection: ${{ needs.plan.outputs.setup }}
+
+      - name: Confirm evidence
+        id: decision
+        env:
+          CHECK_GROUP: pytest
+          PLAN_BASE: ${{ needs.plan.outputs.base }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PROVIDER_SHA: ${{ job.workflow_sha }}
+          PYTHON_OVERRIDE: ${{ inputs['python-version'] }}
+          GH_TOKEN: ${{ github.token }}
+        run: python -I .quality-gate-ci/quality_gate/ci_plan.py
 
       - name: Verify merge parents
         if: github.event_name == 'pull_request'
-        shell: python
+        shell: bash
         env:
           EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           EXPECTED_MERGE: ${{ github.sha }}
-        run: |
-          import os
-          import subprocess
-          expected = [os.environ[key] for key in ('EXPECTED_MERGE', 'EXPECTED_BASE', 'EXPECTED_HEAD')]
-          actual = subprocess.check_output(['git', 'rev-list', '--parents', '-n', '1', 'HEAD'], text=True).split()
-          if actual != expected:
-              raise SystemExit('The checkout is not the requested base/head merge candidate.')
+        run: python -I .quality-gate-ci/quality_gate/ci_parents.py
 
       - name: Run independent full pytest
+        if: steps.decision.outputs.selection == 'fresh'
         shell: bash
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -287,12 +331,20 @@ jobs:
           set -euo pipefail
           python .quality-gate-ci/quality_gate/ci_candidate.py --repository "$GH_REPO" --number "$PR_NUMBER" --base-ref "$EXPECTED_BASE_REF" --base-sha "$EXPECTED_BASE" --head-sha "$EXPECTED_HEAD" --merge-sha "$GITHUB_SHA"
 
-      - name: Fresh Python ${{ needs.plan.outputs.key }}
-        if: needs.plan.outputs.selection == 'fresh' && needs.plan.outputs.key != '' && steps.policy_release.outputs.compatible == 'true'
-        run: echo "Completed fresh verification with the planned offline runtime."
+      - name: Markdown ${{ steps.decision.outputs.proof }} ${{ github.sha }}
+        if: steps.decision.outputs.selection == 'markdown' && steps.decision.outputs.proof != ''
+        run: echo "Markdown-only PR; static analysis and pytest are not required."
+
+      - name: Verified PR ${{ steps.decision.outputs.proof }} ${{ github.sha }}
+        if: steps.decision.outputs.selection == 'fresh' && steps.decision.outputs.proof != ''
+        run: echo "Verified the proposed merge with the planned runtime."
+
+      - name: Fresh Python ${{ steps.decision.outputs.key }}
+        if: steps.decision.outputs.selection == 'fresh' && steps.decision.outputs.key != ''
+        run: echo "Verified fresh Python inputs."
 
       - name: Publish pytest evidence
-        if: always()
+        if: always() && steps.decision.outputs.selection == 'fresh'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
         with:
           name: full-pytest-${{ github.run_id }}-${{ github.run_attempt }}
@@ -334,12 +386,13 @@ jobs:
       - name: Require complete quality and applicable test results
         shell: python
         env:
-          SELECTION: ${{ needs.plan.outputs.selection }}
+          SELECTION: ${{ needs.quality-checks.outputs.selection }}
+          TEST_SELECTION: ${{ needs.pytest.outputs.selection }}
           APPLICABLE: ${{ needs.plan.outputs.applicable }}
           PLAN_RESULT: ${{ needs.plan.result }}
           QUALITY_RESULT: ${{ needs.quality-checks.result }}
           TEST_RESULT: ${{ needs.pytest.result }}
-          TESTS_REQUIRED: ${{ (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity) }}
+          TESTS_REQUIRED: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == github.event.repository.default_branch) || (github.event_name == 'workflow_dispatch' && !inputs.parity) }}
         run: |
           import os
           if os.environ['PLAN_RESULT'] != 'success':
@@ -347,15 +400,25 @@ jobs:
           if os.environ['QUALITY_RESULT'] != 'success':
               raise SystemExit('Quality checks did not complete successfully.')
           selection = os.environ['SELECTION']
-          if selection not in ('fresh', 'reuse'):
+          valid = ('fresh', 'reuse', 'markdown')
+          if selection not in valid:
               raise SystemExit('Missing verified selection.')
           applicable = os.environ['APPLICABLE']
           if applicable not in ('true', 'false'):
               raise SystemExit('Missing pytest applicability.')
           required = os.environ['TESTS_REQUIRED'] == 'true'
-          expected = 'success' if required and selection == 'fresh' else 'skipped'
+          tests = os.environ['TEST_SELECTION']
+          if required and tests not in valid:
+              raise SystemExit('Missing verified pytest decision.')
+          if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and (
+              selection != 'fresh' or (required and tests != 'fresh')
+          ):
+              raise SystemExit('Manual verification must execute fresh.')
+          expected = 'success' if required else 'skipped'
           if os.environ['TEST_RESULT'] != expected:
               raise SystemExit('Unexpected pytest result for the verified plan.')
+          print('Static analysis: ' + ('not required by Markdown-only rule' if selection == 'markdown' else selection))
           print('Full pytest: ' + ('not applicable to event' if not required else
                                    'not applicable to components' if applicable == 'false' else
-                                   'reused verified baseline' if selection == 'reuse' else 'executed'))
+                                   'not required by Markdown-only rule' if tests == 'markdown' else
+                                   'reused verified baseline' if tests == 'reuse' else 'executed'))

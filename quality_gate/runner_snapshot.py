@@ -92,7 +92,7 @@ def _environment(
 	mode: str,
 	policy_release: str | None,
 ) -> _runner.PreparedEnvironment:
-	if _proof(mode):
+	if _proof(mode) and not manifest.documentation and policy_release is None:
 		return prepare_policy(root, manifest)
 	if policy_release is not None:
 		return _runner.prepare_bootstrap(
@@ -371,6 +371,11 @@ def _check_snapshot(
 	)
 	baseline = staged_baseline(operation, inputs, prepared) if inputs and operation else None
 	reused = baseline.lookup(operation) if baseline and operation else []
+	if plan and plan.selection == "markdown" and components:
+		from .runner_python_checks import markdown_results
+
+		markdown_results(results, actual_root, components, prepared)
+		return _runner.Verdict(tuple(results))
 	if plan and operation:
 		reused = reuse_results(operation, prepared, plan.duration_ms, f"Actions:{plan.run}")
 	if reused:

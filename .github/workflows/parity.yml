@@ -15,6 +15,10 @@ concurrency:
 
 jobs:
   parity:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     name: Parity (${{ matrix.runner-os }})
     strategy:
       fail-fast: false

@@ -442,3 +442,33 @@ def format_paths(root: _runner.Path | None, paths: tuple[str, ...]) -> None:
 			)
 
 	_runner.emit("format: complete - stage the changes, then run check")
+
+
+def markdown_results(
+	results: _runner._OperationResults,
+	actual_root: _runner.Path,
+	components: list[_runner.PythonComponent],
+	prepared: _runner.PreparedEnvironment,
+) -> None:
+	from .staged_baseline import python_checks
+
+	for index, component in enumerate(components, 1):
+		if not component.path_exists:
+			results.append(
+				_runner.CheckResult(
+					f"python.component_{index}.path",
+					_runner.Status.UNCHECKED,
+					"Python component path is unavailable",
+					recovery_action="restore the component",
+				)
+			)
+		_runner._append_missing_test_path_checks(results, actual_root, component, index)
+	for name in python_checks(prepared):
+		results.append(
+			_runner.CheckResult(
+				name,
+				_runner.Status.NOT_APPLICABLE,
+				"Markdown-only rule: code checks not required",
+				recovery_action="use full dispatch for fresh execution",
+			)
+		)

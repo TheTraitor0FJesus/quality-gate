@@ -12,7 +12,7 @@ before replacing runtimes or removing a checkout. `setup` supplies pytest and, w
 | PR to a non-default branch | Proposed merge and PR history | No automatic full run |
 | PR to the default branch | Proposed merge and PR history | Same merge, fresh or verified baseline |
 | Manual Quality Gate dispatch | Full candidate quality | All applicable tests, fresh |
-| Ordinary default-branch push or merge | Existing detection check | No automatic full run |
+| Ordinary default-branch push or merge | Candidate and newly reachable history | All applicable tests, fresh or verified baseline |
 | Product verification before publication | Installed candidate audit | Exact source and candidate policy on Windows and Linux |
 
 The pinned planner verifies the current PR base, head, merge SHA and ordered parents before
@@ -22,30 +22,62 @@ the head even when their changes disappear from the final tree. A missing or sta
 a new run. The required aggregate rechecks the PR and accepts a skipped test job only when the
 event or the verified plan calls for it. A failed, cancelled or missing mandatory job blocks success.
 
+Both the [provider](../.github/workflows/quality.yml) and [managed caller](../templates/quality.yml)
+isolate metadata edits from active checks. Superseding code and retarget events still compete for
+the PR slot. An unfinished run cannot establish success. Each push and manual dispatch gets its
+own slot: cancelling an earlier push could leave a gap between verified history ranges.
+Push detection scans the entire previous-tip-to-candidate range, even when both trees match.
+For a force push, the same range includes all commits newly reachable from the new tip.
+Shallow history or an unavailable previous tip blocks the result as incomplete;
+restore complete history and perform a full audit. This detection does not enforce branch protection.
+
 ### When Python can be reused
 
-[Python input selection](../quality_gate/adaptive.py) keeps every Git path and mode. It omits
-only the contents of conventional, non-executable documentation outside declared Python inputs
-and eligible declared web assets. A rename, addition, deletion, mode change, mixed Python change,
-fixture, unknown input or configuration change invalidates the comparison. Repository, documentation,
-web and secret checks retain their own applicability. A fresh Python route runs all applicable
-components and declared selections, not just changed tests.
+The [planner](../quality_gate/ci_plan.py) decides separately for the complete applicable
+static group (Ruff, format, mypy and deptry) and full pytest. It never selects individual
+tests. Repository integrity, documentation (including configured adapters), applicable web
+checks and secrets still run. Range scans and the full audit inspect merge patches against
+each parent, including resolutions removed before the tip.
 
-Local commits use [authenticated evidence](verification-evidence.md), never Actions results.
-The [CI planner](../quality_gate/ci_plan.py) instead checks successful Actions runs and individual
-job conclusions for the same base, pinned provider and offline Python context. An eligible full
-run on the default branch via **Actions → Quality Gate → Run workflow**, or a verified earlier
-PR run with the managed caller, can establish the baseline. Only dependency-free Python 3.12
-consumers with matching hosted Linux image and interpreter identity are eligible. Every component
-must have owned analysis targets. When tests apply, the planner also requires a bounded, closed
-set of simple Python modules without imports, dynamic calls, test configuration or hooks.
-For example, a test reading README.md requires fresh pytest even for a README-only change.
-Custom dependencies,
-documentation adapters, uncertain provenance and unavailable Actions metadata select fresh checks.
-Private repositories without access to past job conclusions run fresh under the existing read grants.
-No downloaded test report or local evidence authorizes a CI skip. If the proof changes after selection,
-retry with fresh verification. Manual dispatch ignores earlier results; it does not replace full-history
-audit or installed-product qualification.
+**Markdown-only rule.** Compare the verified proposed merge against its base. A nonempty
+diff of regular `.md` files only, including skill instructions, makes both code groups
+**not required**. Both sides of a rename must qualify. Ambiguous diffs, nonregular
+transitions and mixed changes use ordinary selection. This intentionally skips even tests
+that read Markdown. A default-branch merge or squash qualifies only with matching successful
+PR exception markers from both jobs and the merge proof below. The provider runs
+its own workflow directly, so instead of a consumer pin it requires the PR source tree
+itself to match the pushed tree and checks the direct provider workflow and job names. An exception is never a
+fresh code result. A direct push cannot claim it.
+
+**Exact inputs.** A metadata edit requires the same proposed merge SHA, PR number,
+default target, base, head and complete tree. For a merge or squash the previous tip must
+be the first parent; GitHub must identify one merged PR with that merge commit, target
+and head, and the checked tree must match. A head-only run cannot qualify. Each reused
+group needs its own fresh marker, the same provider revision, Linux runner image and
+Python 3.12 interpreter. For dependency inputs the planner also inspects the current
+installation and compares policy, tools and installed package bytes independently of
+venv location. Requirements alone cannot authorize reuse. Static analysis does not
+depend on test syntax. Pytest also needs evidence that Git history, events, environment
+and other external state cannot change behavior. Unknown imports, hooks or plugins
+therefore still cause fresh pytest, independently of static analysis.
+
+**Changed inputs.** [Input selection](../quality_gate/adaptive.py) keeps every Git path
+and mode. Only conventional, non-executable documentation outside declared Python inputs
+and eligible declared web assets can differ in content. Renames, additions, deletions,
+mode changes, fixtures, unknown inputs and configuration changes invalidate this comparison.
+This route requires dependency-free components with owned targets and, where tests apply,
+a bounded closed set of modules without imports, dynamic calls, test configuration or hooks.
+Local commits continue to use [authenticated evidence](verification-evidence.md), never
+Actions results or the CI Markdown rule.
+
+**Authority and recovery.** The [managed caller](consumer-setup.md#adopt-the-v5-testing-split)
+uses the built-in token to read successful Actions runs and provider job conclusions.
+An eligible default-branch dispatch, push or verified PR can establish a baseline.
+After setup each group rechecks the selected run and first attempt directly. Newer runs
+cannot replace it. Missing or incompatible evidence runs that group fresh; failure or
+an incomplete result blocks the required aggregate. No downloaded test report authorizes
+a skip. Reported prior durations are not measured savings. Manual dispatch always runs fresh;
+it does not replace full-history audit or installed-product release qualification.
 
 ### Provider and independent execution
 
@@ -54,7 +86,7 @@ For the Quality Gate provider, quality CI uses the candidate engine through
 hooks use the installed engine. When engine behavior changes, a passing installed-engine hook
 does not establish that the candidate bootstrap checks pass, even with the same policy release.
 The lightweight `Quality Gate` aggregate retains the existing required-check name and requires both
-quality and behavioral verification for default-target PRs. Strict up-to-date protection prevents reuse after a base change.
+quality and behavioral verification for default-target PRs and default-branch pushes. Strict up-to-date protection prevents reuse after a base change.
 The workflow also checks merge parents and rechecks current PR identity before reporting success.
 A retargeted PR requires a fresh check. Callers with explicit activity lists must include `edited`.
 

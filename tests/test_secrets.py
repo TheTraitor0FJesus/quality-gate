@@ -281,7 +281,10 @@ def test_audit_finding_uses_commit_location_and_hash(
 
 	def run_scanner(command: list[str], *args: object, **kwargs: object) -> tuple[int, bytes]:
 		assert command[1] == "git"
-		assert command[command.index("--log-opts") + 1] == "--all"
+		assert (
+			command[command.index("--log-opts") + 1]
+			== "--root -m --no-ext-diff --no-textconv --all"
+		)
 		return _run_fake_scanner(report)
 
 	monkeypatch.setattr("quality_gate.secrets._run_scanner", run_scanner)
@@ -316,3 +319,38 @@ def test_audit_requires_complete_history(tmp_path: Path, monkeypatch: pytest.Mon
 	assert result.check_id == "secrets.audit"
 	assert result.status is Status.UNCHECKED
 	assert result.summary == "complete Git history is unavailable"
+
+
+def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(tmp_path: Path) -> None:
+	from cli_feature_support72 import REPOSITORY, _git
+
+	from quality_gate.launcher import prepare_policy
+
+	def git(*args: str) -> str:
+		result = _git(tmp_path, "-c", "user.name=Test", "-c", "user.email=t@example.org", *args)
+		assert result.returncode == 0, result.stderr
+		return result.stdout.strip()
+
+	prepared = prepare_policy(REPOSITORY, load_manifest(REPOSITORY))
+	manifest = _manifest(tmp_path)
+	git("init")
+	git("commit", "--allow-empty", "-m", "root")
+	base = git("rev-parse", "HEAD")
+	git("checkout", "-b", "side")
+	git("commit", "--allow-empty", "-m", "side")
+	git("checkout", "--detach", base)
+	git("commit", "--allow-empty", "-m", "main")
+	git("merge", "--no-commit", "side")
+	secret = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"[:36]
+	(tmp_path / "key.txt").write_text(f"access={secret}\n", encoding="utf-8")
+	git("add", "key.txt")
+	git("commit", "-m", "resolve")
+	merge = git("rev-parse", "HEAD")
+	git("rm", "key.txt")
+	git("commit", "-m", "remove")
+	for result in (
+		secret_history_result(tmp_path, manifest, prepared, base=base),
+		secret_audit_result(tmp_path, manifest, prepared),
+	):
+		assert result.status is Status.FAILED, result
+		assert merge in str(result.findings) and secret not in str(result.findings)

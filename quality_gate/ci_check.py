@@ -4,34 +4,28 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 if __package__ in {None, ""}:
 	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 	__package__ = "quality_gate"
 
 from .adaptive import candidate_inputs
-from .ci_plan import Context, public_api, runtime_key, select, verified_plan
+from .ci_plan import Plan, verified_plan
 from .contracts import Verdict, load_manifest
-from .runner import check
+from .runner import bootstrap_check, check
 
 
-def check_candidate(
-	root: Path,
-	context: Context,
-	sha: str,
-	base: str,
-	api: Callable[[str], dict[str, Any]],
-	expected_run: int,
-) -> Verdict:
-	plan = select(root, context, sha, base, api)
+def execute(root: Path, sha: str, base: str, plan: Plan, policy: str | None = None) -> Verdict:
 	inputs = candidate_inputs(root, load_manifest(root), commit=sha)
-	if not inputs or plan.selection != "reuse" or plan.run != expected_run:
-		raise ValueError("Actions baseline changed; fresh verification required")
+	if plan.selection == "fresh":
+		return check(root, base=base, head=sha)
+	if not inputs or plan.selection not in {"markdown", "reuse"}:
+		raise ValueError("Missing verified CI plan")
 	token = verified_plan.set((inputs, plan))
 	try:
+		if policy:
+			return bootstrap_check(root, base=base, head=sha, policy_release=policy)
 		return check(root, base=base, head=sha)
 	finally:
 		verified_plan.reset(token)
@@ -39,16 +33,17 @@ def check_candidate(
 
 if __name__ == "__main__":
 	env = os.environ
-	context = Context(
-		env["GITHUB_REPOSITORY"], env["PROVIDER_SHA"], runtime_key(), env["DEFAULT_BRANCH"]
+	plan = Plan(
+		env["SELECTION"],
+		"confirmed group decision",
+		run=int(env["BASELINE_RUN"]),
+		duration_ms=int(env["BASELINE_DURATION"]),
+	)
+	policy = (
+		env["QUALITY_GATE_POLICY_RELEASE"]
+		if env["QUALITY_GATE_POLICY_BOOTSTRAP"] == "true"
+		else None
 	)
 	sys.exit(
-		check_candidate(
-			Path.cwd(),
-			context,
-			env["GITHUB_SHA"],
-			env["QUALITY_GATE_BASE"],
-			public_api,
-			int(env["BASELINE_RUN"]),
-		).exit_code
+		execute(Path.cwd(), env["GITHUB_SHA"], env["QUALITY_GATE_BASE"], plan, policy).exit_code
 	)

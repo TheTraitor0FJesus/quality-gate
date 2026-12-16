@@ -527,3 +527,28 @@ def test_missing_configured_pin_is_an_error_before_writes(
 	assert consumer_rollout.main() == 1
 
 	assert not client.mutations
+
+
+def test_adaptive_rollout_rejects_misnamed_pr_caller_only() -> None:
+	_, consumers = load_consumers(Path(".github/quality-gate-consumers.json"))
+	target = next(consumer for consumer in consumers if consumer.name == "skills")
+	call = f"jobs:\n  gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	pr = "on:\n  pull_request:\n  push:\n" + call
+	files = {
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.2.0"\n',
+		".github/workflows/ci.yml": pr,
+		".github/workflows/deploy.yml": "on:\n  push:\n  workflow_dispatch:\n" + call,
+		target.additional_workflow_files[0]: pr,
+	}
+
+	def updates() -> dict[str, str]:
+		client = FakeGitHub(files)
+		tree = client.trees[client.commits[client.refs["main"]]]
+		return consumer_rollout._consumer_updates(
+			client, tree, target, PROVIDER, "6.0.0", PROVIDER_SHA
+		)
+
+	with pytest.raises(RolloutError, match=r"ci\.yml: .*quality-gate\.yml"):
+		updates()
+	files[".github/workflows/quality-gate.yml"] = files.pop(".github/workflows/ci.yml")
+	assert set(updates()) == set(files)

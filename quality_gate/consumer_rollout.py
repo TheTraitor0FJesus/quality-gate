@@ -142,7 +142,10 @@ def _consumer_workflow_updates(
 	for path in sorted(paths):
 		try:
 			content = _mapping_file(client, tree, path)
-			found, updated = migrate_document(content, provider, provider_sha, version)
+			caller_path = path if path.startswith(".github/workflows/") else None
+			found, updated = migrate_document(
+				content, provider, provider_sha, version, path=caller_path
+			)
 			if path in target.additional_workflow_files and not found:
 				raise RolloutError("configured workflow reference is missing")
 		except PublicationError:

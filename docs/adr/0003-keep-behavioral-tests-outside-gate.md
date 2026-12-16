@@ -16,13 +16,22 @@ The v5 design separates execution and retains both obligations at their required
 
 A successful local Gate result establishes only the applicable quality checks.
 Development tests are selected independently. Default-target PRs require complete behavioral
-verification of the proposed merge. Repeating every test on an ordinary documentation edit
+verification of the proposed merge unless code checks are explicitly not required.
+For a verified Markdown-only PR and its proven identical merge, the owner accepts that
+tests reading Markdown will not run: their cost outweighs that coverage on this route.
+This is an exception, not evidence that tests passed. Repeating every test on other edits
 adds latency without checking new Python behavior when both the inputs and prior execution
 can be verified. Accept compatible successful provider evidence only in that case; otherwise
 run all applicable selections. A path filter alone cannot establish equivalence. Manual full
 verification and publication still require fresh execution, including exhaustive Linux
 product qualification for release. The existing required CI aggregate combines quality and applicable
 test results, so separating jobs does not make a missing test result successful.
+
+Default-branch pushes need the same independent behavioral assurance because direct pushes
+can bypass PR checks. Always repeating tests would waste a verified merge; trusting the mere
+presence of a PR would miss changed resolutions. Reuse only proven equivalent inputs or the verified exception and scan
+new history independently: a reverted secret leaves no trace in the final tree. Retain the edit
+trigger for retargets without letting title changes cancel required verification.
 
 This decision expresses a latency goal, not a measured Gate runtime guarantee.
 Do not reintroduce full pytest into local Gate as an incidental verification change.
