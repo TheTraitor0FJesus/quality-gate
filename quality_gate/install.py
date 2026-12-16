@@ -123,10 +123,12 @@ def _check(python: Path, root: Path, environment: dict[str, str], tag: str) -> i
 	return result.returncode
 
 
-def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
+def _invoke(
+	cache: PolicyCache, tag: str, staged_root: Path | None, *, inventory: bool = False
+) -> int:
 	try:
 		with lease(namespace(cache, tag), timeout=30):
-			python = inspect_engine(cache, tag)
+			python = inspect_engine(cache, tag, inventory=inventory)
 			environment = os.environ.copy()
 			environment.pop("PYTHONPATH", None)
 			environment.pop("PYTHONHOME", None)
@@ -150,17 +152,20 @@ def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
 
 
 def _edit(command: str, request: dict[str, Any], payload: bytes) -> int:
+	from .edit_check import _working_manifest
+	from .edit_inputs import Configuration
 	from .edit_protocol import EditError
 
 	try:
 		root = Path(request["root"])
-		if not root.is_absolute():
+		if not root.is_absolute() or not root.is_dir() or root.is_symlink():
 			raise EditError("unsafe_path")
 		cache = PolicyCache(request.get("cache_dir"))
-		tag = (
-			_pin(root, staged=False)
-			if (root / "quality-gate.toml").exists()
-			else exact(request.get("baseline", {}).get("policy_release"))
+		manifest = _working_manifest(Configuration(root))
+		tag = exact(
+			manifest.policy_release
+			if manifest
+			else request.get("baseline", {}).get("policy_release")
 		)
 		with lease(namespace(cache, tag)):
 			python = inspect_engine(cache, tag)
@@ -211,6 +216,23 @@ def _version(cache: PolicyCache, root: Path) -> int:
 	return 0
 
 
+def _inventory(arguments: argparse.Namespace) -> int:
+	from .runtime_cli import _error_result
+
+	root = arguments.root
+	code = "root_not_found" if root is not None else "inspection_failed"
+	try:
+		root = _root(root)
+		code = "inspection_failed"
+		cache = PolicyCache(arguments.cache_dir)
+		return _invoke(cache, _pin(root, staged=False), None, inventory=True)
+	except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+		message = f"{error}; restore the working-tree manifest and run quality-gate setup"
+		sys.stdout.write(json.dumps(_error_result(root, code, message)) + "\n")
+		sys.stderr.write(message + "\n")
+		return 2
+
+
 def dispatch() -> int:
 	arguments = parser(launcher=True).parse_args()
 	command = arguments.command
@@ -223,21 +245,13 @@ def dispatch() -> int:
 			types=command == "edit-types",
 			integrity=command == "edit-integrity",
 		)
+	if command == "runtimes":
+		return _inventory(arguments)
 	cache = PolicyCache(getattr(arguments, "cache_dir", None))
 	if command in {"install", "sync"}:
 		return _install(arguments, cache)
 	root = _root(arguments.root)
 	staged = command in {"check", "audit"}
-	if command == "runtimes":
-		from .runtime_cli import _error_result
-
-		try:
-			return _invoke(cache, _pin(root, staged=False), None)
-		except (OSError, ValueError, RuntimeError) as error:
-			message = f"{error}; restore the working-tree manifest and run quality-gate setup"
-			sys.stdout.write(json.dumps(_error_result(root, "inspection_failed", message)) + "\n")
-			sys.stderr.write(message + "\n")
-			return 2
 	if command == "version":
 		return _version(cache, root)
 	if command in {"release", "migrate"}:

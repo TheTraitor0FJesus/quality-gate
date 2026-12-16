@@ -8,7 +8,7 @@ from pathlib import Path
 if __package__ in {None, ""}:
 	__package__ = "quality_gate"
 
-from .contracts import Manifest, PythonComponent, load_manifest
+from .contracts import Manifest, PythonComponent, ValidationError, load_manifest
 from .runtime import RuntimeIdentity, RuntimeManager, RuntimeUnavailable, runtime_identity
 from .snapshot import candidate_snapshot
 
@@ -38,35 +38,42 @@ def _identity(
 def mismatch(repository: Path) -> str:
 	with candidate_snapshot(repository, timeout_seconds=30) as snapshot:
 		staged = load_manifest(snapshot.root)
-		working = load_manifest(repository)
+		try:
+			working = load_manifest(repository)
+		except ValidationError:
+			return "working-tree quality-gate.toml missing or invalid"
 		if staged.policy_release != working.policy_release:
 			return f"quality.policy_release ({staged.policy_release} vs {working.policy_release})"
-		manager = RuntimeManager()
-		components = {item.name: item for item in working.python}
-		differences = []
-		for item in staged.python:
-			other = components.get(item.name)
-			if other is None:
-				differences.append(f"{item.name}: component declaration")
-				continue
-			required = _identity(snapshot.root, staged, item, repository)
-			if not isinstance(required, str) and manager.inspect(repository, required).current:
-				continue
-			actual = _identity(repository, working, other, repository)
-			if isinstance(required, str):
-				if required != actual:
-					differences.append(f"{item.name}: staged {required}")
-				elif item != other:
-					differences.append(f"{item.name}: component or Python declaration")
-				continue
-			if isinstance(actual, str):
-				differences.append(f"{item.name}: working-tree {actual}")
-				continue
-			if manager.path_for(repository, required) == manager.path_for(repository, actual):
-				continue
-			details = _inputs(required, actual)
-			differences.append(f"{item.name}: {details}")
-		return "; ".join(differences)
+		return _components(snapshot.root, repository, staged, working)
+
+
+def _components(candidate: Path, repository: Path, staged: Manifest, working: Manifest) -> str:
+	manager = RuntimeManager()
+	components = {item.name: item for item in working.python}
+	differences = []
+	for item in staged.python:
+		other = components.get(item.name)
+		if other is None:
+			differences.append(f"{item.name}: component declaration")
+			continue
+		required = _identity(candidate, staged, item, repository)
+		if not isinstance(required, str) and manager.inspect(repository, required).current:
+			continue
+		actual = _identity(repository, working, other, repository)
+		if isinstance(required, str):
+			if required != actual:
+				differences.append(f"{item.name}: staged {required}")
+			elif item != other:
+				differences.append(f"{item.name}: component or Python declaration")
+			continue
+		if isinstance(actual, str):
+			differences.append(f"{item.name}: working-tree {actual}")
+			continue
+		if manager.path_for(repository, required) == manager.path_for(repository, actual):
+			continue
+		details = _inputs(required, actual)
+		differences.append(f"{item.name}: {details}")
+	return "; ".join(differences)
 
 
 if __name__ == "__main__":

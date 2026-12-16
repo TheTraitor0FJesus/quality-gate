@@ -69,6 +69,17 @@ def test_bootstrap_installs_isolated_launcher(tmp_path: Path) -> None:
 		check=True,
 	)
 	assert b"prune preview:" in preview.stdout
+	loop = home / "loop"
+	loop.symlink_to(loop)
+	failure = subprocess.run(
+		[str(launcher), "--root", str(loop), "runtimes", "--json"],
+		cwd=home,
+		env=environment,
+		capture_output=True,
+		check=False,
+	)
+	assert failure.returncode == UNCHECKED
+	assert json.loads(failure.stdout)["error"]["reason_code"] == "root_not_found"
 	launcher.unlink()
 	launcher.symlink_to(home / "quality_gate.py")
 	denied = subprocess.run(
@@ -96,8 +107,18 @@ def test_exact_release_requires_retained_publication(monkeypatch: pytest.MonkeyP
 		install.dispatch()
 
 
-@pytest.mark.parametrize("command", ["runtimes", "edit-check"])
-def test_missing_engine_keeps_machine_output(
+@pytest.mark.parametrize(
+	("command", "reason"),
+	[
+		("runtimes", "inspection_failed"),
+		("edit-check", "release"),
+		("edit-check", "unsafe_path"),
+		("edit-check", "manifest"),
+		("edit-check", "limits"),
+	],
+)
+def test_launcher_failure_keeps_machine_output(
+	reason: str,
 	tmp_path: Path,
 	command: str,
 	monkeypatch: pytest.MonkeyPatch,
@@ -108,9 +129,19 @@ def test_missing_engine_keeps_machine_output(
 	from quality_gate import install
 
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "empty"))
-	(tmp_path / "quality-gate.toml").write_text(
-		'[quality]\npolicy_release = "v5.2.0"\n', encoding="utf-8"
-	)
+	path = tmp_path / "quality-gate.toml"
+	if reason == "unsafe_path":
+		path.symlink_to(tmp_path / "absent")
+	elif reason == "limits":
+		path.write_bytes(b" " * 300000)
+	elif reason == "manifest":
+		path.write_bytes(b"[")
+	else:
+		path.write_text(
+			'[quality]\nschema=2\npolicy_release="v5.2.0"\n[repository]\n'
+			'name="sample"\ndomains=["repository"]\nrequired_documents=["README.md"]\n',
+			encoding="utf-8",
+		)
 	args = ["quality-gate", "--root", str(tmp_path), command]
 	if command == "runtimes":
 		args.append("--json")
@@ -136,10 +167,10 @@ def test_missing_engine_keeps_machine_output(
 	output = json.loads(capsys.readouterr().out)
 	assert output["schema"] == 1
 	if command == "runtimes":
-		assert output["error"]["reason_code"] == "inspection_failed"
+		assert output["error"]["reason_code"] == reason
 	else:
 		assert output["status"] == "unchecked"
-		assert output["reason"] == "release"
+		assert output["reason"] == reason
 	assert not (tmp_path / "empty").exists()
 
 
@@ -184,6 +215,13 @@ tests_applicable = true
 	assert not mismatch(tmp_path)
 	requirements.write_text("# restored only in worktree\n", encoding="utf-8")
 	assert mismatch(tmp_path) == "sample: staged dependency input is unavailable: requirements.txt"
+	manifest.unlink()
+	assert mismatch(tmp_path) == "working-tree quality-gate.toml missing or invalid"
+	manifest.write_text("invalid", encoding="utf-8")
+	assert mismatch(tmp_path) == "working-tree quality-gate.toml missing or invalid"
+	manifest.write_bytes(
+		subprocess.check_output(["git", "show", ":quality-gate.toml"], cwd=tmp_path)
+	)
 	manifest.write_text(manifest.read_text().replace("v5.2.0", "v5.1.0"), encoding="utf-8")
 	assert mismatch(tmp_path) == "quality.policy_release (v5.2.0 vs v5.1.0)"
 
@@ -294,6 +332,7 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 		monkeypatch.setattr(sys, "argv", ["quality-gate", *args])
 		assert install.dispatch() == 0
 
+	cache.sync(archive)
 	launch("install")
 	(tmp_path / "quality-gate.toml").write_text(
 		'[quality]\npolicy_release="v5.2.0"\n', encoding="utf-8"

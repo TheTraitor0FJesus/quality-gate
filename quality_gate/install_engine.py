@@ -8,7 +8,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from .distribution import DistributionError, PolicyCache, verify_release
+from .distribution import DistributionError, PolicyCache, ReleaseManifest, verify_release
 from .install_release import Publication, exact, local_tag, resolve
 from .operation_support import run_installer
 from .release_write import held_directory, read_at, replace
@@ -62,14 +62,22 @@ def default(cache: PolicyCache) -> str:
 	return exact(_read(cache.root / "engines/default.json").get("tag"))
 
 
-def _policy(path: Path, tag: str) -> str:
+def _policy(path: Path, tag: str, expected: ReleaseManifest | None = None) -> str:
 	_safe_path(path)
-	if verify_release(path).version != tag:
-		raise ValueError(f"wrong policy in {path}")
+	manifest = verify_release(path)
+	if manifest.version != tag:
+		raise DistributionError(f"wrong policy in {path}")
+	if expected is not None and manifest != expected:
+		raise ValueError("installed release differs from published archive")
+	for tool in manifest.tools:
+		if not tool.path.endswith(".whl") and not os.access(path / tool.path, os.X_OK):
+			raise ValueError(f"release tool is not executable: {tool.name}")
 	return _contents(path)
 
 
-def inspect_engine(cache: PolicyCache, tag: str, digest: str | None = None) -> Path:
+def inspect_engine(
+	cache: PolicyCache, tag: str, digest: str | None = None, *, inventory: bool = False
+) -> Path:
 	root = namespace(cache, tag)
 	ready = [path for path in root.glob("env-*") if published(path)]
 	if len(ready) != 1:
@@ -81,9 +89,15 @@ def inspect_engine(cache: PolicyCache, tag: str, digest: str | None = None) -> P
 		or data.get("tag") != tag
 		or (digest is not None and data.get("archive") != digest)
 		or data.get("contents") != _contents(engine)
-		or data.get("policy") != _policy(cache.releases / tag, tag)
 	):
-		raise ValueError(f"corrupt installed engine or policy for {tag}")
+		raise ValueError(f"corrupt installed engine for {tag}")
+	try:
+		if data.get("policy") != _policy(cache.releases / tag, tag):
+			raise ValueError(f"corrupt installed policy for {tag}")
+	except DistributionError:
+		# The verified engine reports unavailable policy alongside independent components.
+		if not inventory:
+			raise
 	return engine / "bin/python"
 
 
@@ -142,10 +156,8 @@ def _publish(
 			_safe_path(cache.quarantine)
 			_safe_path(cache.releases / tag)
 			_safe_path(cache.state_path)
-			cache.sync(wheel.parent, version=tag)
-			policy = _policy(cache.releases / tag, tag)
-			if policy != _policy(wheel.parent, tag):
-				raise ValueError("installed release differs from published archive")
+			published_manifest = cache.sync(wheel.parent, version=tag)
+			policy = _policy(cache.releases / tag, tag, published_manifest)
 			_write(
 				target / "runtime.json",
 				{
