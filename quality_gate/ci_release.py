@@ -142,10 +142,16 @@ def _manifest_inventory(
 
 
 def _extract_verified_archive(
-	archive_path: Path, target: Path, expected_release: str, platform: str | None
+	archive_path: Path,
+	target: Path,
+	expected_release: str,
+	platform: str | None,
+	expected_source: str | None = None,
 ) -> tuple[dict[str, Any], str]:
 	try:
 		with zipfile.ZipFile(archive_path) as archive:
+			if expected_source is not None and archive.comment != expected_source.encode("ascii"):
+				raise CiReleaseError("archive source differs from the publication receipt")
 			archive_paths = _validate_members(archive, target)
 			release = _object(
 				tomllib.loads(archive.read("release.toml").decode())["release"],
@@ -230,6 +236,7 @@ def verify_release_asset(
 	expected_release: str,
 	expected_name: str,
 	repository: str = "TheTraitor0FJesus/quality-gate",
+	expected_source: str | None = None,
 ) -> Path:
 	"""Verify and extract one immutable release asset, then return its wheel path."""
 
@@ -252,7 +259,7 @@ def verify_release_asset(
 		else None
 	)
 	release, wheel_path = _extract_verified_archive(
-		archive_path, target, expected_release, platform
+		archive_path, target, expected_release, platform, expected_source
 	)
 	_prepare_tools(release, target)
 	return target / wheel_path

@@ -1,0 +1,275 @@
+"""Linux bootstrap and stable command dispatcher."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pkgutil
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+from .cli import parser
+from .distribution import PolicyCache
+from .edit_protocol import EXIT_UNCHECKED
+from .file_lock import locked_file
+from .install_engine import default, ensure, inspect_engine, namespace
+from .install_release import exact
+from .release_write import held_directory, read_at, replace
+from .runtime_storage import lease
+
+HEADER = b"#!/usr/bin/env -S python3 -IS\n# Quality Gate launcher\n"
+
+
+def _bootstrap(archive: Path) -> int:
+	arguments = argparse.ArgumentParser(
+		description="Install the user-local Quality Gate launcher.",
+		epilog="Example: python3 -IS quality-gate.pyz",
+	)
+	arguments.parse_args()
+	if not shutil.which("git"):
+		raise ValueError("install Git and repeat bootstrap")
+	target = Path.home() / ".local/bin/quality-gate"
+	with locked_file(target.with_name(".quality-gate.lock"), timeout_seconds=30):
+		for executable in (target, target.with_name("quality-gate-edit")):
+			try:
+				with held_directory(executable.parent) as parent:
+					expected = read_at(executable, parent, 8 * 1024 * 1024)
+			except FileNotFoundError:
+				expected = None
+			if expected and not expected[0].startswith(HEADER):
+				raise ValueError(f"move unrelated file before bootstrap: {executable}")
+			replace(executable, HEADER + archive.read_bytes(), 0o755, expected)
+	sys.stdout.write(f"Launcher ready: {target}\n")
+	if shutil.which("quality-gate") != str(target):
+		sys.stdout.write('Add to your shell profile: export PATH="$HOME/.local/bin:$PATH"\n')
+	sys.stdout.write("Run quality-gate install\n")
+	return 0
+
+
+def _root(requested: Path | None) -> Path:
+	if requested is not None:
+		return requested.resolve()
+	result = subprocess.run(
+		["git", "rev-parse", "--show-toplevel"],
+		check=False,
+		capture_output=True,
+		text=True,
+		timeout=15,
+	)
+	return Path(result.stdout.strip()) if not result.returncode else Path.cwd()
+
+
+def _pin(root: Path, *, staged: bool) -> str:
+	if staged:
+		result = subprocess.run(
+			["git", "show", ":quality-gate.toml"],
+			check=False,
+			cwd=root,
+			capture_output=True,
+			timeout=15,
+		)
+		if result.returncode:
+			raise ValueError("cannot read staged quality-gate.toml; check Git index")
+		data = result.stdout
+	else:
+		data = (root / "quality-gate.toml").read_bytes()
+	try:
+		return exact(tomllib.loads(data.decode())["quality"]["policy_release"])
+	except (KeyError, TypeError) as error:
+		raise ValueError("missing quality.policy_release in quality-gate.toml") from error
+
+
+def _reconcile(inputs: str) -> str:
+	return (
+		f"staged and working-tree preparation inputs differ: {inputs}. "
+		"Reconcile the indicated content before quality-gate setup, then retry the staged check."
+	)
+
+
+def _check(python: Path, root: Path, environment: dict[str, str], tag: str) -> int:
+	result = subprocess.run(
+		[str(python), "-IB", "-m", "quality_gate.cli", *sys.argv[1:]],
+		check=False,
+		env=environment,
+		stdout=subprocess.PIPE,
+	)
+	if _pin(root, staged=True) != tag:
+		raise ValueError("staged policy changed during verification; retry with a stable index")
+	if result.returncode == EXIT_UNCHECKED and b"runtime" in result.stdout:
+		probe = pkgutil.get_data("quality_gate", "install_diagnostics.py")
+		if probe:
+			diagnosis = subprocess.run(
+				[str(python), "-IB", "-c", probe.decode(), str(root)],
+				check=False,
+				env=environment,
+				capture_output=True,
+				timeout=60,
+			)
+			if not diagnosis.returncode and diagnosis.stdout:
+				message = _reconcile(diagnosis.stdout.decode())
+				sys.stderr.write(message + "\n")
+				result.stdout = b"\n".join(
+					line
+					for line in result.stdout.split(b"\n")
+					if not (b"recovery:" in line and b"setup" in line)
+				)
+	sys.stdout.buffer.write(result.stdout)
+	return result.returncode
+
+
+def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
+	try:
+		with lease(namespace(cache, tag), timeout=30):
+			python = inspect_engine(cache, tag)
+			environment = os.environ.copy()
+			environment.pop("PYTHONPATH", None)
+			environment.pop("PYTHONHOME", None)
+			if staged_root:
+				return _check(python, staged_root, environment, tag)
+			return subprocess.call(
+				[str(python), "-IB", "-m", "quality_gate.cli", *sys.argv[1:]],
+				env=environment,
+			)
+	except (OSError, ValueError, RuntimeError) as error:
+		if staged_root:
+			try:
+				working = _pin(staged_root, staged=False)
+			except (OSError, ValueError):
+				working = "missing or invalid"
+			if tag != working:
+				raise ValueError(
+					_reconcile(f"quality.policy_release ({tag} vs {working})")
+				) from error
+		raise ValueError(f"{error}; run quality-gate install --version {tag}") from error
+
+
+def _edit(command: str) -> int:
+	from .edit_cli import _apply_phase_metadata, _failure, _request
+	from .edit_protocol import EditError, background_identity, decode_request, encode
+
+	flags = {
+		"secrets": command == "edit-secrets",
+		"types": command == "edit-types",
+		"integrity": command == "edit-integrity",
+	}
+	request = None
+	try:
+		payload = _request()
+		request = decode_request(payload, **flags)
+		root = Path(request["root"])
+		if not root.is_absolute():
+			raise EditError("unsafe_path")
+		cache = PolicyCache(request.get("cache_dir"))
+		tag = (
+			_pin(root, staged=False)
+			if (root / "quality-gate.toml").exists()
+			else exact(request.get("baseline", {}).get("policy_release"))
+		)
+		with lease(namespace(cache, tag)):
+			python = inspect_engine(cache, tag)
+			return subprocess.run(
+				[str(python), "-IB", "-m", "quality_gate.cli", command],
+				check=False,
+				input=payload,
+			).returncode
+	except EditError as error:
+		reason = error.reason
+	except (OSError, RuntimeError, ValueError):
+		reason = "release"
+	result = _failure(reason, **flags)
+	if flags["types"]:
+		result.update(background_identity(request))
+	_apply_phase_metadata(result, request)
+	result["elapsed_ms"] = 0
+	sys.stdout.write(encode(result).decode())
+	return 2
+
+
+def _install(arguments: argparse.Namespace, cache: PolicyCache) -> int:
+	if arguments.command == "install":
+		tag = ensure(cache, arguments.version, activate=True)
+		sys.stdout.write(f"install: ready - {tag}\n")
+		return 0
+	if arguments.source or arguments.url:
+		if (
+			arguments.prune
+			or arguments.confirm
+			or arguments.rollback is not None
+			or (arguments.source and arguments.url)
+		):
+			raise ValueError("use only one sync mode")
+		if arguments.url:
+			from .install_release import PROVIDER
+
+			version = exact(arguments.version)
+			base = f"https://github.com/{PROVIDER}/releases/download/{version}"
+			url = f"{base}/quality-gate-{version}-Linux.zip"
+			if arguments.url != url:
+				raise ValueError("use the immutable GitHub Linux asset URL and --version")
+		tag = ensure(cache, arguments.version, source=arguments.source, refresh=True)
+		sys.stdout.write(f"policy release synced: {tag}\n")
+		return 0
+	raise ValueError("specify an installation source")
+
+
+def _version(cache: PolicyCache, root: Path) -> int:
+	try:
+		management = default(cache)
+	except FileNotFoundError:
+		management = "none"
+	selected = _pin(root, staged=False) if (root / "quality-gate.toml").exists() else "none"
+	sys.stdout.write(f"management: {management}; working-tree selection: {selected}\n")
+	return 0
+
+
+def dispatch() -> int:
+	arguments = parser(launcher=True).parse_args()
+	command = arguments.command
+	if command in {"edit-check", "edit-types", "edit-integrity", "edit-secrets"}:
+		return _edit(command)
+	cache = PolicyCache(getattr(arguments, "cache_dir", None))
+	if command == "install" or (command == "sync" and (arguments.source or arguments.url)):
+		return _install(arguments, cache)
+	root = _root(arguments.root)
+	staged = command in {"check", "audit"}
+	if command == "runtimes":
+		from .runtime_cli import _error_result
+
+		try:
+			return _invoke(cache, _pin(root, staged=False), None)
+		except (OSError, ValueError, RuntimeError) as error:
+			message = f"{error}; restore the working-tree manifest and run quality-gate setup"
+			sys.stdout.write(json.dumps(_error_result(root, "inspection_failed", message)) + "\n")
+			sys.stderr.write(message + "\n")
+			return 2
+	if command == "version":
+		return _version(cache, root)
+	if command in {"release", "sync", "migrate"}:
+		try:
+			tag = default(cache)
+		except FileNotFoundError as error:
+			raise ValueError("no management engine; run quality-gate install") from error
+	elif command == "edit-setup":
+		tag = exact(arguments.policy_release)
+	else:
+		tag = _pin(root, staged=staged)
+	if command == "setup":
+		ensure(cache, tag)
+	return _invoke(cache, tag, root if staged else None)
+
+
+def main() -> int:
+	try:
+		archive = Path(sys.argv[0])
+		with archive.open("rb") as stream:
+			installed = stream.read(len(HEADER)) == HEADER
+		if installed and archive.name == "quality-gate-edit":
+			sys.argv.insert(1, "edit-check")
+		return dispatch() if installed else _bootstrap(archive)
+	except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+		sys.stderr.write(f"quality-gate: {error}\n")
+		return 2

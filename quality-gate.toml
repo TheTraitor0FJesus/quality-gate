@@ -18,8 +18,6 @@ name = "quality-gate"
 domains = ["repository", "python"]
 required_documents = [
     "AGENTS.md",
-    ".agents/skills/post-release-quality-gate/SKILL.md",
-    ".agents/skills/post-release-quality-gate/agents/openai.yaml",
     ".release/release-tools.toml",
     ".release/release-requirements.txt",
     ".release/version.toml",

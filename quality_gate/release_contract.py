@@ -256,6 +256,20 @@ def validate_release_inventory(
 	package_version = UNIFIED_RELEASE_PACKAGE_VERSIONS.get(version)
 	if package_version is None:
 		return
+	validate_compatible_inventory(
+		package_version, files, tools, platform=platform, actual_paths=actual_paths
+	)
+
+
+def validate_compatible_inventory(
+	package_version: str,
+	files: Sequence[tuple[str, str]],
+	tools: Sequence[tuple[str, str, str]],
+	*,
+	platform: str | None,
+	actual_paths: Sequence[str] | None,
+) -> None:
+	"""Require the same pinned inventory even for newer launcher-compatible releases."""
 	_validate_files(files, package_version)
 	_validate_tools(tools, platform, package_version)
 	if actual_paths is not None:

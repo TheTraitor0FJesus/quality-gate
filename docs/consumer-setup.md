@@ -12,17 +12,14 @@ of truth for command behavior.
 2. Copy [the workflow template](../templates/quality.yml) into `.github/workflows/quality-gate.yml`.
    Replace its placeholder with the full 40-character commit SHA for the reusable workflow. Keep
    the workflow permissions read-only unless the consumer has a separately justified need.
-3. Prepare and check the consumer from its repository root:
+3. After [bootstrap](../README.md#first-check), prepare the consumer from its repository root:
 
    ```text
-   quality-gate --root <consumer> validate
-   quality-gate sync --source <release-archive> --version <policy-release>
    quality-gate --root <consumer> setup
    quality-gate --root <consumer> doctor
    ```
 
-   `sync --url` is also available when downloading a release is intended. Network use belongs to
-   this explicit sync step. Use a published immutable policy release; the selected policy release
+   [Setup](cli.md#setup) can download missing prerequisites. Use an immutable release; the selected policy release
    and Quality Gate workflow SHA must form a compatible pair.
 4. Complete onboarding with a successful [audit](cli.md#audit) after staging the intended
    candidate and making complete Git history available:
@@ -217,7 +214,7 @@ require it.
 
 ## Local tools and CI pins
 
-`quality-gate version` reports the installed engine package version. The consumer manifest selects
+[Version](cli.md#version) distinguishes management and repository selection. The consumer manifest selects
 the policy release, and each workflow call selects the CI implementation by its full commit SHA.
 Updating a machine's local CLI installation or policy cache does not update either repository pin.
 Keep local tool maintenance separate from consumer rollout changes.

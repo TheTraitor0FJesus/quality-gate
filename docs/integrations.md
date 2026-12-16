@@ -4,6 +4,14 @@ This page describes versioned automation. Repository settings, App installations
 live acceptance must be inspected separately; checked-in files do not prove them.
 See [release activation](concepts.md#evidence-and-release-activation).
 
+## Linux host adapters
+
+Host deployment is separate from [bootstrap](../README.md#first-check). Invoke the installed
+provider launcher directly for managed repositories: `quality-gate --root ROOT check` with
+the actual Git index environment, or [runtimes --json](runtimes.md) for read-only inspection.
+Preserve timeouts, streams and status. Never search for wheels, import checkout code, install
+dependencies or download releases from hooks. A missing launcher blocks managed verification.
+
 ## Dependabot updates
 
 [Dependabot configuration](../.github/dependabot.yml) selects dependency ecosystems

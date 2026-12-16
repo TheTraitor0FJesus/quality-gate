@@ -1,6 +1,6 @@
 # CLI reference
 
-The console interface is implemented by [cli.py](../quality_gate/cli.py).
+The [Linux launcher](../quality_gate/install.py) shares the command parser with [cli.py](../quality_gate/cli.py).
 See [concepts](concepts.md) for engine selection, candidates and results.
 
 ## Invocation
@@ -14,7 +14,25 @@ prints usage without running checks. Each command accepts its own help option.
 Successful checks exit 0, blocking findings exit 1, and unavailable verification
 or invalid arguments exit 2. Edit protocols specify their status mappings below.
 
+## install
+
+```text
+quality-gate install [--version vMAJOR.MINOR.PATCH]
+```
+
+After [bootstrap](../README.md#first-check), run anywhere to install the latest stable
+immutable provider release or an exact supported version (for example `v5.2.0`).
+The launcher requires a compatible Linux x86-64 inventory and publication receipt
+(v5.1.0 or later). It verifies the tag source, publisher declarations and GitHub asset
+digests before installing from the Linux archive. The engine resolves its dependencies
+offline in its own environment. Status goes to stderr; exit 0 and `install: ready` identify
+the management engine. Failure exits 2. Older engines remain available. No repository,
+hook, workflow pin or global Python package is changed.
+
 ## release prepare
+
+The launcher uses the management engine, not the repository policy, for this command.
+Select a release containing the preparation command; v5.2.0 predates it.
 
 ```text
 quality-gate [--root ROOT] release prepare patch|minor|major
@@ -127,7 +145,11 @@ quality-gate sync --rollback [VERSION] [--cache-dir PATH]
 quality-gate sync --prune [--confirm] [--cache-dir PATH]
 ```
 
-Installs a verified release directory or ZIP, or explicitly downloads a release.
+The Linux launcher verifies local ZIPs against the provider digest and directories against
+the verified published inventory. Supply the matching tag for a historical source.
+The URL form requires the exact GitHub Linux asset URL and tag. Source ingestion may
+require network access; it does not trust a local manifest as publication evidence.
+The engine API and CI retain their explicit cache ingestion routes.
 The version option requires an exact version. Rollback changes cache selection,
 without changing repository pins. Prune previews old-release cleanup; confirmation
 applies it. Source, URL, rollback and prune modes cannot be combined. See
@@ -140,7 +162,9 @@ applies it. Source, URL, rollback and prune modes cannot be combined. See
 quality-gate [--root ROOT] setup [--cache-dir PATH]
 ```
 
-Prepares the selected policy and declared runtimes. Run after component or dependency
+The launcher reads the working-tree manifest, obtains any missing exact engine and policy,
+and prepares this worktree's declared runtimes. Component dependencies can require network
+access. A ready result is not a successful check. Run after component or dependency
 changes. See [worktree storage, replacement and migration](runtimes.md#storage-and-replacement)
 and [readiness](concepts.md#readiness-and-verification).
 
@@ -168,7 +192,8 @@ Emits a read-only schema 1 inventory. See [result schema](runtimes.md) and
 quality-gate version
 ```
 
-Prints the installed engine package version, independently of the selected policy.
+The launcher reports the management default and working-tree selection separately;
+neither establishes readiness. Direct engine invocation prints the engine package version.
 See [selection](concepts.md#engine-and-policy-selection).
 
 ## Working-tree interfaces
