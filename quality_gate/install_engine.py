@@ -64,7 +64,10 @@ def default(cache: PolicyCache) -> str:
 
 def _policy(path: Path, tag: str, expected: ReleaseManifest | None = None) -> str:
 	_safe_path(path)
-	manifest = verify_release(path)
+	try:
+		manifest = verify_release(path)
+	except OSError as error:
+		raise DistributionError(f"cannot read policy {tag}: {error}") from error
 	if manifest.version != tag:
 		raise DistributionError(f"wrong policy in {path}")
 	if expected is not None and manifest != expected:
