@@ -6,7 +6,6 @@ import hashlib
 import os
 import sys
 import sysconfig
-import tempfile
 from pathlib import Path
 
 from .distribution import DistributionError, PolicyCache, verify_release
@@ -134,8 +133,8 @@ def _publish(
 	source: Path | None,
 ) -> None:
 	tag = publication.tag
-	with tempfile.TemporaryDirectory(dir=transaction.path) as temporary:
-		wheel = publication.extract(Path(temporary), source)
+	with transaction.workspace() as (temporary, _):
+		wheel = publication.extract(temporary, source)
 		target = transaction.path / ("env-" + os.urandom(32).hex())
 		with transaction.create(target):
 			_build(target, wheel, tag, transaction.fd)
@@ -184,9 +183,11 @@ def ensure(
 			sys.stderr.write(f"{error}; preparing {version}\n")
 			_publish(cache, publication or resolve(version), transaction, source)
 		else:
-			if source and publication:
-				with tempfile.TemporaryDirectory(dir=root) as temporary:
-					publication.extract(Path(temporary), source)
+			if refresh and publication:
+				if source:
+					with transaction.workspace() as (temporary, _):
+						publication.extract(temporary, source)
+				cache.rollback(version)
 		if activate:
 			_write(cache.root / "engines/default.json", {"tag": version})
 	return version

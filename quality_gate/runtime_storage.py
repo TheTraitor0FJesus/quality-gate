@@ -217,23 +217,28 @@ class RuntimeTransaction:
 		return current
 
 	@contextmanager
-	def create(self, target: Path) -> Iterator[None]:
+	def workspace(self) -> Iterator[tuple[Path, int]]:
 		_verify(self.path, self.fd)
-		# Only the empty directory moves. Even before its first xattr it belongs to
-		# a recoverable signed workspace, never to the public generation namespace.
 		stage, lock, active, identity, owner = _create_run_directory(self.path)
 		try:
 			with _directory(stage) as parent:
 				if not _same_file_identity(identity, os.fstat(parent)):
 					raise OSError("runtime staging directory replaced")
-				os.mkdir(target.name, mode=0o700, dir_fd=parent)
-				with _directory(stage / target.name) as pending:
-					_write(target, pending, [], parent_fd=self.fd)
-					_verify(self.path, self.fd)
-					_rename_without_replacement(target.name, target.name, parent, self.fd)
-					_verify(target, pending)
+				yield stage, parent
 		finally:
 			_remove_workspace(lock, stage, active, identity, owner)
+
+	@contextmanager
+	def create(self, target: Path) -> Iterator[None]:
+		# Only the empty directory moves. Even before its first xattr it belongs to
+		# a recoverable signed workspace, never to the public generation namespace.
+		with self.workspace() as (stage, parent):
+			os.mkdir(target.name, mode=0o700, dir_fd=parent)
+			with _directory(stage / target.name) as pending:
+				_write(target, pending, [], parent_fd=self.fd)
+				_verify(self.path, self.fd)
+				_rename_without_replacement(target.name, target.name, parent, self.fd)
+				_verify(target, pending)
 		with _directory(target) as fd:
 			if _epochs(target, fd):
 				raise OSError("unexpected runtime publication")

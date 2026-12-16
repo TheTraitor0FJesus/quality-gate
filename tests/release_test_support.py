@@ -156,6 +156,12 @@ def make_artifact(
 		with zipfile.ZipFile(wheel, "w", compression=zipfile.ZIP_DEFLATED) as archive:
 			archive.writestr("quality_gate/__init__.py", f'__version__ = "{version}"\n')
 			archive.writestr(
+				"quality_gate/cli.py",
+				"import sys\nfrom . import __version__\n"
+				"def main():\n    print(__version__, sys.prefix)\n"
+				"if __name__ == '__main__': main()\n",
+			)
+			archive.writestr(
 				"quality_gate/_probe.py",
 				"import os\n"
 				"from pathlib import Path\n"

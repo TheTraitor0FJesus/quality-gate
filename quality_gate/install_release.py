@@ -92,12 +92,18 @@ def _source(tag: str, receipt: dict[str, object]) -> tuple[str, dict[str, object
 	if version.get("version") != tag[1:] or config != candidate.get("config"):
 		raise ValueError("published version or publisher differs from source")
 	producers = records(config["producers"], "producers")
+	positive(verification.get("run_id"), "run ID")
 	proofs = records(verification.get("producers"), "producer proofs")
 	if [p.get("producer") for p in proofs] != [p["name"] for p in producers]:
 		raise ValueError("incomplete producer verification")
 	for proof in proofs:
-		for key in ("job_id", "artifact_id", "attempt", "artifact_attempt", "latest_attempt"):
-			positive(proof.get(key), key)
+		positive(proof.get("job_id"), "job_id")
+		positive(proof.get("artifact_id"), "artifact_id")
+		attempt = positive(proof.get("attempt"), "attempt")
+		if attempt != positive(
+			proof.get("artifact_attempt"), "artifact_attempt"
+		) or attempt > positive(proof.get("latest_attempt"), "latest_attempt"):
+			raise ValueError("inconsistent producer attempts")
 		if not re.fullmatch("[0-9a-f]{64}", str(proof.get("digest"))):
 			raise ValueError("invalid producer digest")
 	return sha, config

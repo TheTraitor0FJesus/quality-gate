@@ -10,9 +10,11 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from functools import partial
 from pathlib import Path
+from typing import Any
 
-from .cli import parser
+from .cli import _sync, parser
 from .distribution import PolicyCache
 from .edit_protocol import EXIT_UNCHECKED
 from .file_lock import locked_file
@@ -147,19 +149,10 @@ def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
 		raise ValueError(f"{error}; run quality-gate install --version {tag}") from error
 
 
-def _edit(command: str) -> int:
-	from .edit_cli import _apply_phase_metadata, _failure, _request
-	from .edit_protocol import EditError, background_identity, decode_request, encode
+def _edit(command: str, request: dict[str, Any], payload: bytes) -> int:
+	from .edit_protocol import EditError
 
-	flags = {
-		"secrets": command == "edit-secrets",
-		"types": command == "edit-types",
-		"integrity": command == "edit-integrity",
-	}
-	request = None
 	try:
-		payload = _request()
-		request = decode_request(payload, **flags)
 		root = Path(request["root"])
 		if not root.is_absolute():
 			raise EditError("unsafe_path")
@@ -176,17 +169,8 @@ def _edit(command: str) -> int:
 				check=False,
 				input=payload,
 			).returncode
-	except EditError as error:
-		reason = error.reason
-	except (OSError, RuntimeError, ValueError):
-		reason = "release"
-	result = _failure(reason, **flags)
-	if flags["types"]:
-		result.update(background_identity(request))
-	_apply_phase_metadata(result, request)
-	result["elapsed_ms"] = 0
-	sys.stdout.write(encode(result).decode())
-	return 2
+	except (OSError, RuntimeError, ValueError) as error:
+		raise EditError("release") from error
 
 
 def _install(arguments: argparse.Namespace, cache: PolicyCache) -> int:
@@ -213,7 +197,8 @@ def _install(arguments: argparse.Namespace, cache: PolicyCache) -> int:
 		tag = ensure(cache, arguments.version, source=arguments.source, refresh=True)
 		sys.stdout.write(f"policy release synced: {tag}\n")
 		return 0
-	raise ValueError("specify an installation source")
+	_sync(arguments)
+	return 0
 
 
 def _version(cache: PolicyCache, root: Path) -> int:
@@ -230,9 +215,16 @@ def dispatch() -> int:
 	arguments = parser(launcher=True).parse_args()
 	command = arguments.command
 	if command in {"edit-check", "edit-types", "edit-integrity", "edit-secrets"}:
-		return _edit(command)
+		from .edit_cli import transport
+
+		return transport(
+			dispatch=partial(_edit, command),
+			secrets=command == "edit-secrets",
+			types=command == "edit-types",
+			integrity=command == "edit-integrity",
+		)
 	cache = PolicyCache(getattr(arguments, "cache_dir", None))
-	if command == "install" or (command == "sync" and (arguments.source or arguments.url)):
+	if command in {"install", "sync"}:
 		return _install(arguments, cache)
 	root = _root(arguments.root)
 	staged = command in {"check", "audit"}
@@ -248,7 +240,7 @@ def dispatch() -> int:
 			return 2
 	if command == "version":
 		return _version(cache, root)
-	if command in {"release", "sync", "migrate"}:
+	if command in {"release", "migrate"}:
 		try:
 			tag = default(cache)
 		except FileNotFoundError as error:
