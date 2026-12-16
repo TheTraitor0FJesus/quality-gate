@@ -351,6 +351,16 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 	launch("format", "example.py")
 	assert capfd.readouterr().out.strip() == f"5.2.0 {prefix}"
 
+	with (tmp_path / "quality-gate.toml").open("a", encoding="utf-8") as stream:
+		stream.write('[[python]]\nname="sample"\n')
+	(cache.releases / "v5.2.0/gitleaks").chmod(0o644)
+	monkeypatch.setattr(sys, "argv", ["quality-gate", "runtimes", "--json"])
+	assert install.dispatch() == UNCHECKED
+	result = json.loads(capfd.readouterr().out)
+	assert result["components"][0]["name"] == "sample"
+	assert result["policy"]["available"] is False
+	assert result["policy"]["reason_code"] == "release_unavailable"
+
 
 @pytest.mark.parametrize(
 	"damage", ["run", "attempt", "future", "digest", "source", "producer", "platform", "archive"]

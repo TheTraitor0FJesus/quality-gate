@@ -75,9 +75,10 @@ def _policy(path: Path, tag: str, expected: ReleaseManifest | None = None) -> st
 	return _contents(path)
 
 
-def inspect_engine(
-	cache: PolicyCache, tag: str, digest: str | None = None, *, inventory: bool = False
-) -> Path:
+def inspect_installation(
+	cache: PolicyCache, tag: str, digest: str | None = None
+) -> tuple[Path, str | None]:
+	"""Require a verified engine, but retain policy failures for partial inventory."""
 	root = namespace(cache, tag)
 	ready = [path for path in root.glob("env-*") if published(path)]
 	if len(ready) != 1:
@@ -94,11 +95,16 @@ def inspect_engine(
 	try:
 		if data.get("policy") != _policy(cache.releases / tag, tag):
 			raise ValueError(f"corrupt installed policy for {tag}")
-	except DistributionError:
-		# The verified engine reports unavailable policy alongside independent components.
-		if not inventory:
-			raise
-	return engine / "bin/python"
+	except (DistributionError, ValueError) as error:
+		return engine / "bin/python", str(error)
+	return engine / "bin/python", None
+
+
+def inspect_engine(cache: PolicyCache, tag: str, digest: str | None = None) -> Path:
+	python, failure = inspect_installation(cache, tag, digest)
+	if failure is not None:
+		raise ValueError(failure)
+	return python
 
 
 def _build(target: Path, wheel: Path, tag: str, fd: int) -> None:

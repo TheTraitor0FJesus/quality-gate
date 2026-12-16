@@ -158,7 +158,16 @@ def make_artifact(
 			archive.writestr(
 				"quality_gate/cli.py",
 				"import sys\nfrom . import __version__\n"
-				"def main():\n    print(__version__, sys.prefix)\n"
+				"def main():\n"
+				"    if sys.argv[1:] == ['runtimes', '--json']:\n"
+				"        import json, tomllib, pathlib\n"
+				"        root = pathlib.Path.cwd()\n"
+				"        manifest = tomllib.loads((root / 'quality-gate.toml').read_text())\n"
+				"        print(json.dumps(dict(schema=1, engine_version=__version__,\n"
+				"            root=str(root), policy=dict(available=True,\n"
+				"            release=manifest['quality']['policy_release']),\n"
+				"            components=manifest['python'], error=None)))\n"
+				"    else: print(__version__, sys.prefix)\n"
 				"if __name__ == '__main__': main()\n",
 			)
 			archive.writestr(

@@ -18,7 +18,7 @@ from .cli import _sync, parser
 from .distribution import PolicyCache
 from .edit_protocol import EXIT_UNCHECKED
 from .file_lock import locked_file
-from .install_engine import default, ensure, inspect_engine, namespace
+from .install_engine import default, ensure, inspect_engine, inspect_installation, namespace
 from .install_release import exact
 from .release_write import held_directory, read_at, replace
 from .runtime_storage import lease
@@ -123,15 +123,18 @@ def _check(python: Path, root: Path, environment: dict[str, str], tag: str) -> i
 	return result.returncode
 
 
-def _invoke(
-	cache: PolicyCache, tag: str, staged_root: Path | None, *, inventory: bool = False
-) -> int:
+def _environment() -> dict[str, str]:
+	environment = os.environ.copy()
+	environment.pop("PYTHONPATH", None)
+	environment.pop("PYTHONHOME", None)
+	return environment
+
+
+def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
 	try:
 		with lease(namespace(cache, tag), timeout=30):
-			python = inspect_engine(cache, tag, inventory=inventory)
-			environment = os.environ.copy()
-			environment.pop("PYTHONPATH", None)
-			environment.pop("PYTHONHOME", None)
+			python = inspect_engine(cache, tag)
+			environment = _environment()
 			if staged_root:
 				return _check(python, staged_root, environment, tag)
 			return subprocess.call(
@@ -225,7 +228,24 @@ def _inventory(arguments: argparse.Namespace) -> int:
 		root = _root(root)
 		code = "inspection_failed"
 		cache = PolicyCache(arguments.cache_dir)
-		return _invoke(cache, _pin(root, staged=False), None, inventory=True)
+		tag = _pin(root, staged=False)
+		with lease(namespace(cache, tag), timeout=30):
+			python, failure = inspect_installation(cache, tag)
+			command = [str(python), "-IB", "-m", "quality_gate.cli", *sys.argv[1:]]
+			if failure is None:
+				return subprocess.call(command, env=_environment())
+			# Historical engines cannot see the launcher's signed policy fingerprint.
+			result = subprocess.run(
+				command, stdout=subprocess.PIPE, check=False, env=_environment()
+			)
+			output = json.loads(result.stdout)
+			if output["policy"] is not None and output["policy"]["available"]:
+				output["policy"].update(
+					available=False, reason_code="release_unavailable", reason=failure
+				)
+			sys.stdout.write(json.dumps(output) + "\n")
+			sys.stderr.write(f"{failure}; run quality-gate setup\n")
+			return EXIT_UNCHECKED
 	except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
 		message = f"{error}; restore the working-tree manifest and run quality-gate setup"
 		sys.stdout.write(json.dumps(_error_result(root, code, message)) + "\n")
