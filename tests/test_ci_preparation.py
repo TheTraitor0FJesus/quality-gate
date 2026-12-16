@@ -28,15 +28,17 @@ def test_restore_requires_complete_verified_inputs(tmp_path: Path, damage: str) 
 		package.writestr("setuptools-1.dist-info/WHEEL", "Wheel-Version: 1.0")
 	wheel = b"source" if damage == "sdist" else buffer.getvalue()
 	lock = f"setuptools==1 --hash=sha256:{hashlib.sha256(wheel).hexdigest()}".encode()
+	if damage == "backend":
+		with zipfile.ZipFile(buffer, "a") as package:
+			package.comment = b"unexpected"
+		wheel = buffer.getvalue()
 	with zipfile.ZipFile(payload, "w", zipfile.ZIP_DEFLATED) as bundle:
 		if damage != "missing":
 			bundle.writestr("policy.zip", b"other" if damage == "wrong" else archive)
 		if damage == "extra":
 			bundle.writestr("../escaped", b"unexpected")
 		version = "2" if damage == "rename" else "1"
-		bundle.writestr(
-			f"setuptools-{version}-py3-none-any.whl", b"bad" if damage == "backend" else wheel
-		)
+		bundle.writestr(f"setuptools-{version}-py3-none-any.whl", wheel)
 	if damage == "truncated":
 		payload.write_bytes(payload.read_bytes()[:-10])
 	target = tmp_path / "inputs"
