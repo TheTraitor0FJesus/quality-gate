@@ -71,15 +71,16 @@ def test_bootstrap_installs_isolated_launcher(tmp_path: Path) -> None:
 	assert b"prune preview:" in preview.stdout
 	loop = home / "loop"
 	loop.symlink_to(loop)
-	failure = subprocess.run(
-		[str(launcher), "--root", str(loop), "runtimes", "--json"],
-		cwd=home,
-		env=environment,
-		capture_output=True,
-		check=False,
-	)
-	assert failure.returncode == UNCHECKED
-	assert json.loads(failure.stdout)["error"]["reason_code"] == "root_not_found"
+	for root in (loop, home / "missing"):
+		failure = subprocess.run(
+			[str(launcher), "--root", str(root), "runtimes", "--json"],
+			cwd=home,
+			env=environment,
+			capture_output=True,
+			check=False,
+		)
+		assert failure.returncode == UNCHECKED
+		assert json.loads(failure.stdout)["error"]["reason_code"] == "root_not_found"
 	launcher.unlink()
 	launcher.symlink_to(home / "quality_gate.py")
 	denied = subprocess.run(

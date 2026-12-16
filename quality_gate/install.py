@@ -225,7 +225,11 @@ def _inventory(arguments: argparse.Namespace) -> int:
 	root = arguments.root
 	code = "root_not_found" if root is not None else "inspection_failed"
 	try:
+		if root is not None:
+			root = root.expanduser().absolute()
 		root = _root(root)
+		if not root.is_dir():
+			raise ValueError("repository root is not an accessible directory")
 		code = "inspection_failed"
 		cache = PolicyCache(arguments.cache_dir)
 		tag = _pin(root, staged=False)
@@ -247,7 +251,11 @@ def _inventory(arguments: argparse.Namespace) -> int:
 			sys.stderr.write(f"{failure}; run quality-gate setup\n")
 			return EXIT_UNCHECKED
 	except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-		message = f"{error}; restore the working-tree manifest and run quality-gate setup"
+		message = (
+			f"{error}; pass an existing repository directory with --root"
+			if code == "root_not_found"
+			else f"{error}; restore the working-tree manifest and run quality-gate setup"
+		)
 		sys.stdout.write(json.dumps(_error_result(root, code, message)) + "\n")
 		sys.stderr.write(message + "\n")
 		return 2
