@@ -319,7 +319,7 @@ def test_adaptive_caller_rejects_lost_event_guarantees(tmp_path: Path, change: s
 		.read_text(encoding="utf-8")
 		.replace("<40-character-commit-sha>", "a" * 40)
 	)
-	path = tmp_path / ".github/workflows/quality.yml"
+	path = tmp_path / ".github/workflows/quality-gate.yml"
 	path.parent.mkdir(parents=True)
 	path.write_text(source, encoding="utf-8")
 	manifest = replace(_manifest(tmp_path), policy_release="v5.3.0")
@@ -412,3 +412,36 @@ def test_fresh_fallback_executes_required_pytest_and_propagates_failures() -> No
 	assert run["run"].count("-m quality_gate.pytest_ci") == len(branches)
 	assert "||" not in run["run"]
 	assert jobs["quality-gate"]["if"].startswith("always()")
+
+
+def test_adaptive_caller_filename_excludes_deployment_workflows(tmp_path: Path) -> None:
+	from dataclasses import replace
+
+	from test_integrity import _manifest
+
+	from quality_gate.integrity import workflow_result
+
+	source = (
+		(ROOT / "templates/quality.yml")
+		.read_text(encoding="utf-8")
+		.replace("<40-character-commit-sha>", "a" * 40)
+	)
+	path = tmp_path / ".github/workflows/quality.yml"
+	path.parent.mkdir(parents=True)
+	path.write_text(source, encoding="utf-8")
+	manifest = replace(_manifest(tmp_path), policy_release="v6.0.0")
+	result = workflow_result(tmp_path, manifest)
+	assert result.status.value == "failed"
+	assert any(".github/workflows/quality-gate.yml" in item.message for item in result.findings)
+	path.rename(path.with_name("quality-gate.yml"))
+	deployment = source.replace(
+		"  pull_request:\n    types: [opened, synchronize, reopened, edited]\n", ""
+	)
+	path.with_name("deploy.yml").write_text(
+		deployment.replace("quality-gate:", "deploy-check:").replace(
+			"name: Quality Gate", "name: Deploy"
+		),
+		encoding="utf-8",
+	)
+	result = workflow_result(tmp_path, manifest)
+	assert result.status.value == "passed", result.findings

@@ -10,7 +10,7 @@ from typing import Any
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from .integrity_workflow_parser import parse_workflow_source
-from .release_contract import QUALITY_ONLY_ENGINE_MAJOR
+from .release_contract import ADAPTIVE_CALLER_PATH, QUALITY_ONLY_ENGINE_MAJOR
 from .workflow_yaml import dump_workflow, permission_mapping, workflow_document
 
 _EVENT_GROUP = (
@@ -23,15 +23,19 @@ def update_document(source: str, provider: str, sha: str, version: str) -> str:
 	return migrate_document(source, provider, sha, version)[1]
 
 
-def migrate_document(source: str, provider: str, sha: str, version: str) -> tuple[int, str]:
+def migrate_document(
+	source: str, provider: str, sha: str, version: str, *, path: str | None = None
+) -> tuple[int, str]:
 	"""Discover and migrate all caller references from the same parsed document."""
-	count, result = _update_document(source, provider, sha, version)
-	if _update_document(result, provider, sha, version) != (count, result):
+	count, result = _update_document(source, provider, sha, version, path)
+	if _update_document(result, provider, sha, version, path) != (count, result):
 		raise ValueError("workflow migration is not idempotent")
 	return count, result
 
 
-def _update_document(source: str, provider: str, sha: str, version: str) -> tuple[int, str]:
+def _update_document(
+	source: str, provider: str, sha: str, version: str, path: str | None
+) -> tuple[int, str]:
 	document = workflow_document(source)
 	references = _references(document, provider)
 	if not references:
@@ -43,7 +47,7 @@ def _update_document(source: str, provider: str, sha: str, version: str) -> tupl
 	if callers and v5:
 		_grant(document, (), allowed)
 		if adaptive_policy(version):
-			_adaptive_events(document, callers)
+			_adaptive_events(document, callers, path)
 			allowed.update({("concurrency", "group"), ("concurrency", "cancel-in-progress")})
 		else:
 			_retarget(document, manual=False)
@@ -67,7 +71,7 @@ def adaptive_policy(version: str) -> bool:
 	return tuple(map(int, version.removeprefix("v").split("."))) > (5, 2, 0)
 
 
-def validate_adaptive_events(source: str) -> None:
+def validate_adaptive_events(source: str, path: str) -> None:
 	document = workflow_document(source)
 	callers = [
 		job
@@ -80,17 +84,19 @@ def validate_adaptive_events(source: str) -> None:
 			if grants.get("actions") != "read":
 				raise ValueError("Quality Gate caller requires actions: read")
 		before = copy.deepcopy(document)
-		_adaptive_events(document, callers)
+		_adaptive_events(document, callers, path)
 		if before != document:
 			raise ValueError("adaptive Quality Gate caller needs event migration")
 
 
 def _adaptive_events(
-	document: MutableMapping[str, Any], callers: list[MutableMapping[str, Any]]
+	document: MutableMapping[str, Any], callers: list[MutableMapping[str, Any]], path: str | None
 ) -> None:
 	events = _pr_events(document)
 	if events is None:
 		return
+	if path is not None and path != ADAPTIVE_CALLER_PATH:
+		raise ValueError(f"adaptive Quality Gate PR caller must use {ADAPTIVE_CALLER_PATH}")
 	push = events.get("push")
 	if isinstance(push, MutableMapping) and {"paths", "paths-ignore"}.intersection(push):
 		raise ValueError("push path filters can leave gaps in Quality Gate history")

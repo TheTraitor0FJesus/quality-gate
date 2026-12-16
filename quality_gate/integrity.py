@@ -154,10 +154,13 @@ def workflow_result(
 
 	if adaptive_policy(manifest.policy_release):
 		for workflow in workflows:
-			if "pull_request" not in workflow.events or "quality.yml@" not in workflow.source:
+			if (
+				"pull_request" not in workflow.events
+				or "quality.yml@" not in workflow.source.casefold()
+			):
 				continue
 			try:
-				validate_adaptive_events(workflow.source)
+				validate_adaptive_events(workflow.source, workflow.path)
 			except ValueError as error:
 				findings.append(
 					_workflow_finding(workflow.path, str(error), "migrate the managed caller")

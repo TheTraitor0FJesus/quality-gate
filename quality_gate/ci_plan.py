@@ -26,9 +26,9 @@ from .ci_inputs import compatible_scope, installed_key, markdown_only
 from .contracts import Manifest, load_manifest
 from .operation_support import run_probe
 from .progress import report
+from .release_contract import ADAPTIVE_CALLER_PATH as _WORKFLOW
 
 _PROVIDER = "TheTraitor0FJesus/quality-gate"
-_WORKFLOW = ".github/workflows/quality-gate.yml"
 _REUSABLE = ".github/workflows/quality.yml"
 _JOBS = ("Verify candidate", "Quality checks", "Full pytest", "Quality Gate")
 _API = Callable[[str], dict[str, Any]]
@@ -186,7 +186,7 @@ def _caller(data: bytes, pin: str) -> str:
 	from .workflow_yaml import workflow_document
 
 	source = data.decode()
-	validate_adaptive_events(source)
+	validate_adaptive_events(source, _WORKFLOW)
 	document = workflow_document(source)
 	jobs = document["jobs"]
 	expected = f"{_PROVIDER}/{_REUSABLE}@{pin}"
