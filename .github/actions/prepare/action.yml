@@ -53,21 +53,14 @@ runs:
       with:
         python-version: ${{ inputs['python-version'] || steps.manifest_python.outputs.versions || '3.12' }}
 
-    - name: Prepare the provider's wheel-test build backend
-      if: github.repository == 'TheTraitor0FJesus/quality-gate'
-      shell: bash
-      run: |
-        python -m pip install --require-hashes --only-binary=:all: -r .release/build-requirements.txt
-
     - name: Sync the manifest's immutable Quality Gate release
       id: policy_release
       shell: bash
       env:
-        SELECTION: ${{ inputs.selection }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        QUALITY_GATE_RELEASE="$(python -c 'import tomllib; print(tomllib.load(open("quality-gate.toml", "rb"))["quality"]["policy_release"])')"
+        QUALITY_GATE_RELEASE="$(python -I -c 'import tomllib; print(tomllib.load(open("quality-gate.toml", "rb"))["quality"]["policy_release"])')"
         export QUALITY_GATE_RELEASE
         if [[ ! "$QUALITY_GATE_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
           echo "invalid policy release: $QUALITY_GATE_RELEASE" >&2
@@ -80,10 +73,10 @@ runs:
           policy_bootstrap=true
         fi
         export QUALITY_GATE_ASSET_NAME="quality-gate-${QUALITY_GATE_RELEASE}-${RUNNER_OS}.zip"
-        export QUALITY_GATE_RELEASE_DIR="$RUNNER_TEMP/quality-gate-release"
-        export QUALITY_GATE_ARCHIVE="$RUNNER_TEMP/quality-gate-release.zip"
-        export QUALITY_GATE_RELEASE_METADATA="$RUNNER_TEMP/quality-gate-release.json"
-        mkdir -p "$QUALITY_GATE_RELEASE_DIR"
+        work="$(mktemp -d "$RUNNER_TEMP/qg.XXXXXXXX")"
+        export QUALITY_GATE_RELEASE_DIR="$work/release"
+        export QUALITY_GATE_RELEASE_METADATA="$work/metadata.json"
+        mkdir "$QUALITY_GATE_RELEASE_DIR"
         api_status="$(curl --silent --show-error --location --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 --max-filesize 1048576 \
           --header "Accept: application/vnd.github+json" \
           --header "Authorization: Bearer ${GITHUB_TOKEN}" \
@@ -92,7 +85,7 @@ runs:
           --output "$QUALITY_GATE_RELEASE_METADATA" \
           --write-out '%{http_code}')"
         if [[ "$api_status" == "404" && "$GITHUB_REPOSITORY" == "TheTraitor0FJesus/quality-gate" ]]; then
-          QUALITY_GATE_RELEASE="$(python -c 'import tomllib; print(tomllib.load(open(".release/release-tools.toml", "rb"))["bootstrap"]["policy_release"])')"
+          QUALITY_GATE_RELEASE="$(python -I -c 'import tomllib; print(tomllib.load(open(".release/release-tools.toml", "rb"))["bootstrap"]["policy_release"])')"
           if [[ ! "$QUALITY_GATE_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "invalid bootstrap policy release: $QUALITY_GATE_RELEASE" >&2
             exit 2
@@ -114,9 +107,39 @@ runs:
           echo "Quality Gate release metadata request returned HTTP $api_status" >&2
           exit 2
         fi
-        curl --fail --location --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 --max-filesize 104857600 \
-          "${QUALITY_GATE_RELEASE_URL}/${QUALITY_GATE_ASSET_NAME}" \
-          --output "$QUALITY_GATE_ARCHIVE"
+        artifact_api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts"
+        cache_tool=.quality-gate-ci/quality_gate/ci_preparation.py
+        key=""
+        cache=disabled
+        if [[ "$RUNNER_OS" == Linux && "$policy_bootstrap" == true ]]; then
+          key="$(python "$cache_tool")"
+          cache=miss
+        fi
+        fetch_cache() {
+          local id
+          id="$(curl --fail --silent --proto '=https' --max-time 5 --max-filesize 65536 \
+            --header "Authorization: Bearer ${GITHUB_TOKEN}" "$artifact_api?name=$key&per_page=1" |
+            jq -er --arg key "$key" '.artifacts[0] | select(.name == $key and .expired == false and .size_in_bytes <= 115343360) | .id')" || return 1
+          [[ "$id" =~ ^[0-9]+$ ]] || return 1
+          curl --fail --silent --location --proto '=https' --max-time 30 --max-filesize 115343360 \
+            --header "Authorization: Bearer ${GITHUB_TOKEN}" "$artifact_api/$id/zip" \
+            --output "$work/cache.zip" || return 1
+          python "$cache_tool" "$work/cache.zip" "$work/restored"
+        }
+        if [[ "$cache" == miss ]] && fetch_cache; then
+          inputs="$work/restored"
+          cache=hit
+        else
+          inputs="$work/download"
+          mkdir "$inputs"
+          curl --fail --location --proto '=https' --tlsv1.2 --connect-timeout 10 --max-time 60 --max-filesize 104857600 \
+            "${QUALITY_GATE_RELEASE_URL}/${QUALITY_GATE_ASSET_NAME}" \
+            --output "$inputs/policy.zip"
+          if [[ "$policy_bootstrap" == true ]]; then
+            python -I -m pip download --only-binary=:all: --require-hashes -r .release/build-requirements.txt -d "$inputs"
+          fi
+        fi
+        export QUALITY_GATE_ARCHIVE="$inputs/policy.zip"
         QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci_release.py \
           --metadata "$QUALITY_GATE_RELEASE_METADATA" \
           --archive "$QUALITY_GATE_ARCHIVE" \
@@ -124,13 +147,45 @@ runs:
           --release "$QUALITY_GATE_RELEASE" \
           --asset-name "$QUALITY_GATE_ASSET_NAME")"
         test -f "$QUALITY_GATE_WHEEL"
+        echo "Preparation cache $cache: verified inputs in ${SECONDS}s"
+        echo "cache=$cache" >> "$GITHUB_OUTPUT"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+        echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+        echo "directory=$QUALITY_GATE_RELEASE_DIR" >> "$GITHUB_OUTPUT"
+        echo "wheel=$QUALITY_GATE_WHEEL" >> "$GITHUB_OUTPUT"
+        echo "release=$QUALITY_GATE_RELEASE" >> "$GITHUB_OUTPUT"
+        echo "bootstrap=$policy_bootstrap" >> "$GITHUB_OUTPUT"
+
+    - name: Publish verified preparation inputs
+      if: runner.os == 'Linux' && github.job == 'quality-checks' && steps.policy_release.outputs.cache == 'miss'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
+      with:
+        name: ${{ steps.policy_release.outputs.key }}
+        path: ${{ steps.policy_release.outputs.inputs }}
+        compression-level: 0
+        retention-days: 7
+
+    - name: Install verified tools and prepare job-local runtimes
+      shell: bash
+      env:
+        SELECTION: ${{ inputs.selection }}
+        QUALITY_GATE_RELEASE: ${{ steps.policy_release.outputs.release }}
+        QUALITY_GATE_RELEASE_DIR: ${{ steps.policy_release.outputs.directory }}
+        QUALITY_GATE_WHEEL: ${{ steps.policy_release.outputs.wheel }}
+        INPUTS_DIR: ${{ steps.policy_release.outputs.inputs }}
+        policy_bootstrap: ${{ steps.policy_release.outputs.bootstrap }}
+      run: |
+        set -euo pipefail
+        trap 'echo "Job-local installation and setup: ${SECONDS}s"' EXIT
+        if [[ "$policy_bootstrap" == true ]]; then
+          python -m pip install --no-index --find-links "$INPUTS_DIR" --require-hashes --only-binary=:all: -r .release/build-requirements.txt
+        fi
         python -m pip install --no-index --find-links "$QUALITY_GATE_RELEASE_DIR" "$QUALITY_GATE_WHEEL"
         if [[ "$GITHUB_REPOSITORY" != "TheTraitor0FJesus/quality-gate" ]]; then
           python -c 'import quality_gate, sys; sys.exit(0 if int(quality_gate.__version__.split(".")[0]) >= 5 else "This workflow requires a v5 policy/workflow pair; update both consumer pins together.")'
         fi
         quality-gate sync --source "$QUALITY_GATE_RELEASE_DIR" --version "$QUALITY_GATE_RELEASE"
-        echo "release=$QUALITY_GATE_RELEASE" >> "$GITHUB_OUTPUT"
-        echo "bootstrap=$policy_bootstrap" >> "$GITHUB_OUTPUT"
         if [[ "$SELECTION" == policy && "$policy_bootstrap" != true ]]; then
           echo "Using verified policy tools without component setup."
           exit 0
