@@ -370,11 +370,9 @@ def test_tampered_recovery_plan_does_not_apply_arbitrary_content(
 	assert (consumer / ".release/version.toml").read_bytes() == before
 
 
-@pytest.mark.parametrize(
-	"increment,version", [("patch", "6.0.1"), ("minor", "6.1.0"), ("major", "7.0.0")]
-)
+@pytest.mark.parametrize("increment", ["patch", "minor", "major"])
 def test_installed_provider_preparation_registers_the_candidate_and_retains_historical_policies(
-	tmp_path: Path, installed_cli: tuple[Path, dict[str, str]], increment: str, version: str
+	tmp_path: Path, installed_cli: tuple[Path, dict[str, str]], increment: str
 ) -> None:
 	import ast
 	import tomllib
@@ -401,8 +399,17 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 		target.parent.mkdir(parents=True, exist_ok=True)
 		shutil.copyfile(provider / relative, target)
 	initialized_repository(consumer)
+	with (consumer / ".release/version.toml").open("rb") as authority:
+		current = tomllib.load(authority)["version"]
+	major, minor, patch = map(int, current.split("."))
+	version = {
+		"patch": f"{major}.{minor}.{patch + 1}",
+		"minor": f"{major}.{minor + 1}.0",
+		"major": f"{major + 1}.0.0",
+	}[increment]
 	policy = (consumer / "quality-gate.toml").read_bytes()
-	assert f"6.0.0 -> {version}" in _installed_prepare(consumer, increment, installed_cli).stdout
+	result = _installed_prepare(consumer, increment, installed_cli)
+	assert f"{current} -> {version}" in result.stdout
 	assert (consumer / "quality-gate.toml").read_bytes() == policy
 	assert (
 		tomllib.loads((consumer / "templates/quality-gate.toml").read_text(encoding="utf-8"))[
@@ -428,7 +435,7 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 	assert values["UNIFIED_RELEASE_PACKAGE_VERSIONS"]["v" + version] == version
 	for relative, name, required in [
 		("quality_gate/core/edit_protocol.py", "SUPPORTED_POLICIES", "v" + version),
-		("tests/edit_check_support78.py", "RELEASED_EDIT_POLICIES", "v6.0.0"),
+		("tests/edit_check_support78.py", "RELEASED_EDIT_POLICIES", "v" + current),
 	]:
 		tree = ast.parse((consumer / relative).read_bytes())
 		node = next(
