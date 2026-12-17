@@ -20,7 +20,7 @@ from quality_gate.release_rollout import (
 )
 
 
-def test_published_provider_activates_both_pins_and_valid_assertions_in_no_release_pr() -> None:
+def test_published_provider_activates_the_policy_and_valid_assertions_in_no_release_pr() -> None:
 	client = _provider_client()
 	default_sha = client.refs["main"]
 
@@ -28,14 +28,12 @@ def test_published_provider_activates_both_pins_and_valid_assertions_in_no_relea
 
 	assert result == "created pull request #1"
 	files = _branch_files(client)
-	for path in ("quality-gate.toml", "tests/fixtures/release-parity/quality-gate.toml"):
-		assert 'policy_release = "v4.2.1"' in files[path]
+	assert 'policy_release = "v4.2.1"' in files["quality-gate.toml"]
 	for path in ("tests/test_ci_workflow_contract.py", "tests/test_integrity.py"):
 		ast.parse(files[path])
 		assert '== "v4.2.1"' in files[path]
 	assert WAIVER_MARKER not in files["quality-gate.toml"]
 	assert 'target = ".github/workflows/release.yml"' not in files["quality-gate.toml"]
-	assert 'target = ".github/workflows/parity.yml"' in files["quality-gate.toml"]
 	assert files[".release/version.toml"] == 'version = "4.3.0"\n'
 	assert "No release" in parse_decision(cast(str, client.pull_requests[0]["body"]))
 	assert client.refs["main"] == default_sha

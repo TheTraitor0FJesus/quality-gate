@@ -9,14 +9,12 @@ import hmac
 import json
 import os
 import stat
-import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Any, cast
 
-from .path_safety import is_link_or_reparse, is_reparse_point
-from .workspace_windows import _ensure_windows_private_directory
+from .path_safety import is_symlink
 
 _OWNERSHIP_KEY_NAME = "temp-workspace.key"
 
@@ -67,21 +65,14 @@ def _canonical_json(value: dict[str, object]) -> bytes:
 
 
 def _user_state_directory() -> Path:
-	if os.name == "nt":
-		base = os.environ.get("LOCALAPPDATA")
-		if not base:
-			base = str(Path.home() / "AppData" / "Local")
-	else:
-		base = os.environ.get("XDG_STATE_HOME")
-		if not base or not Path(base).is_absolute():
-			base = str(Path.home() / ".local" / "state")
+	base = os.environ.get("XDG_STATE_HOME")
+	if not base or not Path(base).is_absolute():
+		base = str(Path.home() / ".local" / "state")
 	return Path(base) / "quality-gate" / "temp-workspace"
 
 
 def _ensure_private_directory(path: Path, *, restrict_existing: bool = False) -> os.stat_result:
 	path.parent.mkdir(parents=True, exist_ok=True)
-	if os.name == "nt":
-		return _ensure_windows_private_directory(path)
 	return _ensure_posix_private_directory(path, restrict_existing=restrict_existing)
 
 
@@ -91,7 +82,7 @@ def _ensure_posix_private_directory(path: Path, *, restrict_existing: bool) -> o
 	except FileExistsError:
 		pass
 	metadata = path.lstat()
-	if is_link_or_reparse(metadata) or not stat.S_ISDIR(metadata.st_mode):
+	if is_symlink(metadata) or not stat.S_ISDIR(metadata.st_mode):
 		raise OSError(f"private temporary directory is unsafe: {path}")
 	if metadata.st_uid != _current_user_id():
 		raise OSError(f"private temporary directory has a foreign owner: {path}")
@@ -133,8 +124,8 @@ def _incomplete_ownership_key(path: Path) -> bool:
 	return (
 		_plain_lock_file(path, metadata)
 		and metadata.st_size < _OWNERSHIP_KEY_BYTES
-		and (os.name == "nt" or metadata.st_uid == _current_user_id())
-		and (os.name == "nt" or stat.S_IMODE(metadata.st_mode) == _OWNERSHIP_KEY_MODE)
+		and metadata.st_uid == _current_user_id()
+		and stat.S_IMODE(metadata.st_mode) == _OWNERSHIP_KEY_MODE
 	)
 
 
@@ -260,28 +251,25 @@ def _publish_new_file(path: Path, content: bytes) -> None:
 			stream.write(content)
 			stream.flush()
 			os.fsync(stream.fileno())
-		if os.name == "nt":
-			os.rename(temporary, path)
-		else:
-			flags = os.O_RDONLY | _optional_os_flag("O_DIRECTORY") | _optional_os_flag("O_NOFOLLOW")
-			parent = os.open(path.parent, flags)
+		flags = os.O_RDONLY | _optional_os_flag("O_DIRECTORY") | _optional_os_flag("O_NOFOLLOW")
+		parent = os.open(path.parent, flags)
+		try:
+			if not _same_file_identity(os.fstat(parent), path.parent.lstat()):
+				raise OSError(f"temporary publication directory changed: {path.parent}")
+			use_hard_link = False
 			try:
-				if not _same_file_identity(os.fstat(parent), path.parent.lstat()):
-					raise OSError(f"temporary publication directory changed: {path.parent}")
-				use_hard_link = False
-				try:
-					_rename_without_replacement(temporary.name, path.name, parent, parent)
-				except AttributeError:
-					use_hard_link = True
-				except OSError as error:
-					if error.errno not in (None, errno.ENOSYS, errno.EINVAL):
-						raise
-					use_hard_link = True
-				if use_hard_link:
-					_publish_hard_link(parent, temporary.name, path.name, identity, len(content))
-				os.fsync(parent)
-			finally:
-				os.close(parent)
+				_rename_without_replacement(temporary.name, path.name, parent, parent)
+			except AttributeError:
+				use_hard_link = True
+			except OSError as error:
+				if error.errno not in (None, errno.ENOSYS, errno.EINVAL):
+					raise
+				use_hard_link = True
+			if use_hard_link:
+				_publish_hard_link(parent, temporary.name, path.name, identity, len(content))
+			os.fsync(parent)
+		finally:
+			os.close(parent)
 	finally:
 		try:
 			current = temporary.lstat()
@@ -411,8 +399,7 @@ def _recover_interrupted_key_publication(
 ) -> os.stat_result | None:
 	"""Remove only a matching staging link left by a stopped key publisher."""
 	if (
-		os.name == "nt"
-		or path.name not in {_OWNERSHIP_KEY_NAME, _RECOVERY_KEY_NAME}
+		path.name not in {_OWNERSHIP_KEY_NAME, _RECOVERY_KEY_NAME}
 		or metadata.st_nlink != _PUBLICATION_TRANSITION_LINK_COUNT
 		or not stat.S_ISREG(metadata.st_mode)
 		or metadata.st_uid != _current_user_id()
@@ -489,14 +476,13 @@ def _read_ownership_key(path: Path, *, readonly: bool = False) -> bytes | None:
 
 
 def _check_ownership_key_permissions(path: Path, metadata: os.stat_result) -> os.stat_result:
-	if os.name != "nt":
-		if metadata.st_uid != _current_user_id():
-			raise OSError(f"temporary workspace ownership key has a foreign owner: {path}")
+	if metadata.st_uid != _current_user_id():
+		raise OSError(f"temporary workspace ownership key has a foreign owner: {path}")
+	if stat.S_IMODE(metadata.st_mode) != _OWNERSHIP_KEY_MODE:
+		os.chmod(path, _OWNERSHIP_KEY_MODE)
+		metadata = path.lstat()
 		if stat.S_IMODE(metadata.st_mode) != _OWNERSHIP_KEY_MODE:
-			os.chmod(path, _OWNERSHIP_KEY_MODE)
-			metadata = path.lstat()
-			if stat.S_IMODE(metadata.st_mode) != _OWNERSHIP_KEY_MODE:
-				raise OSError(f"temporary workspace ownership key permissions are unsafe: {path}")
+			raise OSError(f"temporary workspace ownership key permissions are unsafe: {path}")
 	return metadata
 
 
@@ -557,12 +543,7 @@ def _plain_lock_file(path: Path, metadata: os.stat_result) -> bool:
 				break
 		else:
 			return False
-	return (
-		stat.S_ISREG(metadata.st_mode)
-		and not path.is_symlink()
-		and not is_reparse_point(metadata)
-		and metadata.st_nlink == 1
-	)
+	return stat.S_ISREG(metadata.st_mode) and not path.is_symlink() and metadata.st_nlink == 1
 
 
 def _rename_without_replacement(
@@ -572,28 +553,15 @@ def _rename_without_replacement(
 	destination_descriptor: int,
 ) -> None:
 	result: int
-	if sys.platform.startswith("linux"):
-		libc = cast(Any, ctypes.CDLL(None, use_errno=True))
-		renameat2 = cast(Any, libc.renameat2)
-		result = renameat2(
-			source_descriptor,
-			os.fsencode(source_name),
-			destination_descriptor,
-			os.fsencode(destination_name),
-			1,
-		)
-	elif sys.platform == "darwin":
-		libc = cast(Any, ctypes.CDLL(None, use_errno=True))
-		renameatx = cast(Any, libc.renameatx_np)
-		result = renameatx(
-			source_descriptor,
-			os.fsencode(source_name),
-			destination_descriptor,
-			os.fsencode(destination_name),
-			0x00000004,
-		)
-	else:
-		raise OSError("safe recovery of a replaced temporary entry is unavailable on this platform")
+	libc = cast(Any, ctypes.CDLL(None, use_errno=True))
+	renameat2 = cast(Any, libc.renameat2)
+	result = renameat2(
+		source_descriptor,
+		os.fsencode(source_name),
+		destination_descriptor,
+		os.fsencode(destination_name),
+		1,
+	)
 	if result != 0:
 		error = ctypes.get_errno()
 		raise OSError(error, os.strerror(error), destination_name)

@@ -19,7 +19,7 @@ WORKFLOW = (
 	"# User title\nname: Quality\non:\n  pull_request:\n  push:\n"
 	"permissions:\n  contents: read\n"
 	f"jobs:\n  quality:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-	"    with:\n      runner-os: windows-latest\n"
+	"    with:\n      runner-os: ubuntu-latest\n"
 )
 
 
@@ -239,7 +239,7 @@ def test_rollout_merges_conflicting_generated_template_and_user_edits(
 		client,
 		client.refs[branch],
 		{
-			TEMPLATE: _branch_contents(client)[TEMPLATE].replace("windows-latest", "windows-2025"),
+			TEMPLATE: _branch_contents(client)[TEMPLATE].replace("ubuntu-latest", "ubuntu-24.04"),
 			"user.txt": "Preserve PR work\n",
 		},
 		"5.0.1",
@@ -250,7 +250,7 @@ def test_rollout_merges_conflicting_generated_template_and_user_edits(
 	files = _branch_contents(client)
 	assert len(client.pull_requests) == 1
 	assert "name: Main quality" in files[TEMPLATE]
-	assert "windows-2025" in files[TEMPLATE]
+	assert "ubuntu-24.04" in files[TEMPLATE]
 	assert "@" + NEXT_PROVIDER_SHA in files[TEMPLATE]
 	assert files["README.md"] == "New main documentation\n"
 	assert files["user.txt"] == "Preserve PR work\n"

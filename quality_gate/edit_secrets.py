@@ -249,11 +249,10 @@ def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[s
 		environment={
 			key: value
 			for key, value in os.environ.items()
-			if key.upper() in {"SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "LANG", "LC_ALL"}
+			if key.upper() in {"PATH", "LANG", "LC_ALL"}
 		}
 		| {
 			"HOME": str(workspace),
-			"USERPROFILE": str(workspace),
 			"TEMP": str(workspace),
 			"TMP": str(workspace),
 		},

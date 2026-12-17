@@ -37,9 +37,7 @@ def test_version_probe_never_runs_installed_startup_hooks(tmp_path: Path, edit_c
 
 	def install(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
 		site = python.parent.parent / (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+			f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 		)
 		(site / "edit_probe_side_effect.pth").write_text(
 			f"import pathlib; pathlib.Path({str(marker)!r}).write_bytes(b'executed')\n",
@@ -52,7 +50,6 @@ def test_version_probe_never_runs_installed_startup_hooks(tmp_path: Path, edit_c
 	assert not marker.exists(), "Version probing must not execute installed project startup hooks"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX Python executable symlink layout")
 def test_baseline_interpreter_symlink_is_supported(tmp_path: Path, edit_cache: Path) -> None:
 	(tmp_path / "example.py").write_bytes(b"value=  1\n")
 	python = tmp_path / "python-link"
@@ -69,7 +66,7 @@ def test_interpreter_change_during_probe_invalidates_result(
 	tmp_path: Path, edit_cache: Path
 ) -> None:
 	(tmp_path / "example.py").write_bytes(b"value=  1\n")
-	python = tmp_path / ("runtime.cmd" if os.name == "nt" else "runtime")
+	python = tmp_path / "runtime"
 	response = json.dumps(
 		{"version": f"{sys.version_info.major}.{sys.version_info.minor}", "executable": str(python)}
 	)
@@ -226,7 +223,6 @@ def test_missing_and_corrupt_prerequisites_are_unchecked(
 	assert "synthetic-sensitive-value" not in json.dumps(result)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX executable permission bits")
 def test_nonexecutable_tool_invalidates_a_cached_verdict(tmp_path: Path, edit_cache: Path) -> None:
 	cache = tmp_path / "cache"
 	shutil.copytree(edit_cache / "releases", cache / "releases")

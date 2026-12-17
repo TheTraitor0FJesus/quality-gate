@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,7 +17,7 @@ from .integrity_workflows import (
 	_workflow_findings,
 	_workflow_paths,
 )
-from .operation import current_operation, observe_check, run_probe
+from .operation import current_operation, observe_check
 
 _CONFLICT_MARKER = re.compile(r"^\s*(?:<{7}|={7}|>{7})(?:\s|$)")
 MAX_CONFLICT_FILE_BYTES = 8 * 1024 * 1024
@@ -77,8 +75,6 @@ class _ConflictScanError(Exception):
 def git_integrity_results(
 	root: Path,
 	manifest: Manifest,
-	repository: Path | None = None,
-	index_file: Path | None = None,
 ) -> tuple[CheckResult, ...]:
 	operation = current_operation()
 	if operation is None:
@@ -101,11 +97,6 @@ def git_integrity_results(
 			"repository.git.large_blobs",
 			"staged Git blob sizes",
 			lambda: _git_large_blob_result(manifest, scan),
-		),
-		observe_check(
-			"repository.git.case_collisions",
-			"staged Git index paths",
-			lambda: _git_case_result(manifest, scan, repository, index_file),
 		),
 		observe_check(
 			"repository.git.unsafe_symlinks",
@@ -509,74 +500,6 @@ def _git_large_blob_result(manifest: Manifest, scan: _TreeScan) -> CheckResult:
 			)
 	return _failed_or_waived(
 		"repository.git.large_blobs", "candidate contains oversized Git blobs", findings, manifest
-	)
-
-
-def _git_case_result(
-	manifest: Manifest,
-	scan: _TreeScan,
-	repository: Path | None = None,
-	index_file: Path | None = None,
-) -> CheckResult:
-	if scan.unreadable:
-		return _unchecked(
-			"repository.git.case_collisions",
-			"Git candidate cannot be read",
-			tuple(scan.unreadable),
-		)
-	paths: dict[str, list[str]] = {}
-	if repository is None or not (repository / ".git").exists():
-		candidate_paths = [entry.path for entry in scan.entries]
-	else:
-		try:
-			environment = os.environ.copy()
-			if index_file is not None:
-				environment["GIT_INDEX_FILE"] = str(index_file)
-			result = run_probe(
-				["git", "-C", str(repository), "ls-files", "--cached", "-z"],
-				cwd=repository,
-				environment=environment,
-				timeout=manifest.repository.command_timeout_seconds,
-			)
-		except (OSError, subprocess.TimeoutExpired):
-			return _unchecked(
-				"repository.git.case_collisions",
-				"staged paths cannot be read",
-				(
-					Finding(
-						message="Git could not enumerate staged paths",
-						action="restore Git access",
-					),
-				),
-			)
-		if result.returncode:
-			return _unchecked(
-				"repository.git.case_collisions",
-				"staged paths cannot be read",
-				(
-					Finding(
-						message="Git could not enumerate staged paths",
-						action="restore Git access",
-					),
-				),
-			)
-		candidate_paths = [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
-	for path in candidate_paths:
-		paths.setdefault(path.casefold(), []).append(path.replace("\\", "/"))
-	findings = [
-		Finding(
-			", ".join(sorted(names)),
-			message="paths collide on a case-insensitive filesystem",
-			action="rename one path",
-		)
-		for names in paths.values()
-		if len(names) > 1
-	]
-	return _failed_or_waived(
-		"repository.git.case_collisions",
-		"candidate contains case-colliding paths",
-		findings,
-		manifest,
 	)
 
 

@@ -41,13 +41,10 @@ workspace, nested tool-temporary, and native-cache staging roots share one separ
 The final report is rendered only after cleanup settles, and the operation's elapsed duration
 includes that cleanup.
 
-Windows cleanup removes each owned name through its identity-checked handle using POSIX disposition
-when supported. This permits directory removal while a delete-sharing reader still holds a file
-handle. Unsupported systems retain legacy disposition; access errors remain blocking. Immutable
-WinAPI bindings and structure classes are initialized once, while ownership records, file identities
-and attributes are checked afresh. The cleanup allowance covers the entire operation and is never
-renewed per root. Enclosing hook deadlines include this allowance. The installed test CLI owns its
-separate execution and process-cleanup budget.
+On supported Linux filesystems, cleanup uses identity-checked operations and remains within the
+single bounded cleanup allowance; access errors remain blocking. The allowance covers the entire
+operation and is never renewed per root. Enclosing hook deadlines include this allowance. The
+installed test CLI owns its separate execution and process-cleanup budget.
 
 Reports preserve check IDs, outcome/status lines and exit precedence. Appended operation and
 check telemetry records monotonic elapsed time, actual scope, stage and execution disposition
@@ -180,8 +177,8 @@ callers retain their existing local waits and synchronous maintenance.
 
 A private fallback still executes the tool. For repeated storage failures, let active
 runs finish before rebuilding only the policy cache's `native-tools/` state.
-The default cache is under LOCALAPPDATA on Windows, or XDG_CACHE_HOME on Unix with
-`~/.cache` as fallback. See [evidence](verification-evidence.md) for result reuse,
+The default cache is under XDG_CACHE_HOME, with `~/.cache` as fallback. See
+[evidence](verification-evidence.md) for result reuse,
 which is distinct from a native tool's internal cache.
 
 Sources: [cache owner](../quality_gate/native_cache.py) and

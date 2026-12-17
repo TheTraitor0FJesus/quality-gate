@@ -80,13 +80,13 @@ def test_v5_rollout_keeps_retargeted_prs_reachable_without_duplicate_events(trig
 	workflow = (
 		"on:\n  pull_request:\n" + trigger + "    branches: [main]\n  push:\n    branches: [main]\n"
 		f"jobs:\n  quality-gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-		"    with:\n      runner-os: windows-latest\n"
+		"    with:\n      runner-os: self-hosted\n"
 	)
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.0")
 	assert "types: [opened, synchronize, reopened, edited]" in updated
 	assert updated.count("edited") == 1
 	assert "branches: [main]" in updated
-	assert "runner-os: windows-latest" in updated
+	assert "runner-os: self-hosted" in updated
 	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.0") == updated
 
 
@@ -105,14 +105,14 @@ def test_rollout_grants_pr_metadata_read_to_legacy_callers(job_permissions: str)
 		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
 		f"jobs:\n  quality-gate:\n{job_permissions}"
 		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-		"    with:\n      runner-os: windows-latest\n"
+		"    with:\n      runner-os: self-hosted\n"
 	)
 	updated = update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.0.1")
 	assert "permissions:\n  contents: read\n  pull-requests: read\n" in updated
 	if job_permissions:
 		assert ("    permissions:\n      contents: read\n      pull-requests: read\n") in updated
 	assert "write" not in updated
-	assert "runner-os: windows-latest" in updated
+	assert "runner-os: self-hosted" in updated
 	assert f"@{PROVIDER_SHA} # v5.0.1" in updated
 	assert update_workflow_references(updated, PROVIDER, PROVIDER_SHA, "5.0.1") == updated
 
@@ -124,7 +124,7 @@ def test_rollout_migrates_skills_caller_and_additional_template_together() -> No
 		"on:\n  pull_request:\n  push:\npermissions:\n  contents: read\n"
 		"jobs:\n  quality-gate:\n    "
 		f"uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-		"    with:\n      runner-os: windows-latest\n"
+		"    with:\n      runner-os: self-hosted\n"
 	)
 	client = FakeGitHub(
 		{
@@ -141,7 +141,7 @@ def test_rollout_migrates_skills_caller_and_additional_template_together() -> No
 	for path in (".github/workflows/quality-gate.yml", target.additional_workflow_files[0]):
 		assert "pull-requests: read" in updated[path]
 		assert "types: [opened, synchronize, reopened, edited]" in updated[path]
-		assert "runner-os: windows-latest" in updated[path]
+		assert "runner-os: self-hosted" in updated[path]
 		assert f"@{PROVIDER_SHA} # v5.0.1" in updated[path]
 
 
@@ -527,28 +527,3 @@ def test_missing_configured_pin_is_an_error_before_writes(
 	assert consumer_rollout.main() == 1
 
 	assert not client.mutations
-
-
-def test_adaptive_rollout_rejects_misnamed_pr_caller_only() -> None:
-	_, consumers = load_consumers(Path(".github/quality-gate-consumers.json"))
-	target = next(consumer for consumer in consumers if consumer.name == "skills")
-	call = f"jobs:\n  gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
-	pr = "on:\n  pull_request:\n  push:\n" + call
-	files = {
-		"quality-gate.toml": '[quality]\npolicy_release = "v5.2.0"\n',
-		".github/workflows/ci.yml": pr,
-		".github/workflows/deploy.yml": "on:\n  push:\n  workflow_dispatch:\n" + call,
-		target.additional_workflow_files[0]: pr,
-	}
-
-	def updates() -> dict[str, str]:
-		client = FakeGitHub(files)
-		tree = client.trees[client.commits[client.refs["main"]]]
-		return consumer_rollout._consumer_updates(
-			client, tree, target, PROVIDER, "6.0.0", PROVIDER_SHA
-		)
-
-	with pytest.raises(RolloutError, match=r"ci\.yml: .*quality-gate\.yml"):
-		updates()
-	files[".github/workflows/quality-gate.yml"] = files.pop(".github/workflows/ci.yml")
-	assert set(updates()) == set(files)

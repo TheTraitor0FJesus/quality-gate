@@ -1,57 +1,21 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-import pytest
-import test_edit_types as edit_types_support
 from test_edit_types import (
 	STANDARD_MANAGED_RUNTIME_PTH,
-	_candidate_typing_cache_parent,
 	digest,
 	invoke,
 	request,
 )
 from typing_test_support import full_component_diagnostics
 
-from quality_gate.path_safety import is_link_or_reparse
-
 pytest_plugins = ("test_edit_types",)
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows candidate temp parent selection only")
-def test_candidate_typing_cache_parent_falls_back_from_reparse_temp_parent(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	policy_cache = tmp_path / "policy-cache"
-	policy_cache.mkdir()
-	typing_policy = policy_cache / "releases/v4.6.0"
-	temp_parent = tmp_path / "short"
-	temp_directory = temp_parent / "temp"
-	temp_directory.mkdir(parents=True)
-	assert len(os.fspath(temp_parent)) < len(os.fspath(policy_cache))
-	monkeypatch.setattr(tempfile, "gettempdir", lambda: os.fspath(temp_directory))
-	reparse_identity = temp_parent.lstat()
-	original_is_link_or_reparse = is_link_or_reparse
-
-	def mark_temp_parent_as_reparse(metadata: os.stat_result) -> bool:
-		if (metadata.st_dev, metadata.st_ino) == (
-			reparse_identity.st_dev,
-			reparse_identity.st_ino,
-		):
-			return True
-		return original_is_link_or_reparse(metadata)
-
-	monkeypatch.setattr(edit_types_support, "is_link_or_reparse", mark_temp_parent_as_reparse)
-
-	assert _candidate_typing_cache_parent(typing_policy) == policy_cache
 
 
 def test_empty_typing_input_is_explicitly_inapplicable(tmp_path: Path, typing_policy: Path) -> None:
@@ -184,11 +148,7 @@ def test_typing_does_not_require_unrelated_released_pytest_dependencies(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 	)
 	for path in site.glob("pluggy*"):
 		if path.is_dir():
@@ -207,11 +167,7 @@ def test_standard_managed_runtime_pth_reaches_component_inventory_and_mypy(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 	)
 	for name, content in STANDARD_MANAGED_RUNTIME_PTH.items():
 		(site / name).write_bytes(content)

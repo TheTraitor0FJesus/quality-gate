@@ -28,6 +28,7 @@ from quality_gate.publication import PublicationError
 from quality_gate.publication_flow import Context, Publisher
 
 pytest_plugins = ("test_publication_flow",)
+CANDIDATE_DIGEST = "54ad74996b6b97f33524a3bdc70f04ba18c0d19214b30ddc811288fe714317d7"
 
 
 def test_prepare_accepts_native_projections_from_exact_source_without_execution(
@@ -137,8 +138,8 @@ def test_prepare_cli_persists_canonical_envelope_and_upload_handoff(
 		'"config":{"producers":[{"checks":["Verify package"],'
 		'"deliverables":["package-linux-{version}.zip"],"job":"Build linux",'
 		'"name":"linux"},{"checks":["Verify package"],'
-		'"deliverables":["package-windows-{version}.zip"],"job":"Build windows",'
-		'"name":"windows"}],"schema":1,"workflow":".github/workflows/release.yml"},'
+		'"deliverables":["package-linux-container-{version}.zip"],"job":"Build linux-container",'
+		'"name":"linux-container"}],"schema":1,"workflow":".github/workflows/release.yml"},'
 		'"integration_commits":1,"merged_at":"2026-09-14T10:00:00Z",'
 		'"notes":"Общий механизм публикации. Существующие пакеты сохраняются.\\n",'
 		'"notes_sha256":"3fc008ab1716887e40a37fa9267a60926e15f52f70fd28e43ea6ef0e5cc4ca6f",'
@@ -148,8 +149,7 @@ def test_prepare_cli_persists_canonical_envelope_and_upload_handoff(
 		'"repository":"o/r","schema":2,"source_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",'
 		'"version":"2.1.0"}\n'
 	).encode()
-	expected_digest = "0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad"
-	assert hashlib.sha256(expected_candidate).hexdigest() == expected_digest
+	assert hashlib.sha256(expected_candidate).hexdigest() == CANDIDATE_DIGEST
 	assert (candidate_directory / "candidate.json").read_bytes() == expected_candidate
 	assert [path.name for path in candidate_directory.iterdir()] == ["candidate.json"]
 	assert _workflow_outputs(output_path) == _expected_prepare_outputs(
@@ -157,7 +157,7 @@ def test_prepare_cli_persists_canonical_envelope_and_upload_handoff(
 		version="2.1.0",
 		source_sha=SOURCE,
 		candidate_run_id="100",
-		candidate_digest=expected_digest,
+		candidate_digest=CANDIDATE_DIGEST,
 		artifact_name="release-candidate-pr-7-100-1",
 		save_required="true",
 	)
@@ -189,7 +189,7 @@ def test_prepare_cli_forwards_reused_candidate_without_saving_a_second_envelope(
 		source_sha=SOURCE,
 		candidate_id=str(artifact_id),
 		candidate_run_id="100",
-		candidate_digest="0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad",
+		candidate_digest=CANDIDATE_DIGEST,
 		artifact_name="release-candidate-pr-7-100-1",
 	)
 	assert api.artifacts == before_artifacts
@@ -254,7 +254,7 @@ def test_recovery_cli_forwards_original_candidate_without_creating_an_envelope(
 		source_sha=SOURCE,
 		candidate_id=str(artifact_id),
 		candidate_run_id="100",
-		candidate_digest="0740cb12049042c4a1a8eae92daa49e9f1f2fcefa978679ca5516fff9b7146ad",
+		candidate_digest=CANDIDATE_DIGEST,
 		artifact_name="release-candidate-pr-7-100-1",
 	)
 	assert api.artifacts == before_artifacts

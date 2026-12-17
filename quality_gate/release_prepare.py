@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .publication import PublicationError, _version
 from .publication_config import validate_config
 from .publication_evidence import record, records
@@ -61,8 +61,8 @@ def _path(root: Path, relative: str, *, missing: bool = False) -> Path:
 			if missing:
 				continue
 			raise PublicationError(f"missing preparation file: {relative}") from None
-		if is_link_or_reparse(info):
-			raise PublicationError(f"unsafe symlink/reparse preparation path: {relative}")
+		if is_symlink(info):
+			raise PublicationError(f"unsafe symlink preparation path: {relative}")
 	if not path.resolve().is_relative_to(root):
 		raise PublicationError("preparation path escapes the repository")
 	return path
@@ -211,9 +211,7 @@ def _validated_files(root: Path, plan: dict[str, object]) -> list[dict[str, obje
 	return files
 
 
-def _install(
-	root: Path, files: list[dict[str, object]], parent: int | None, *, undo: bool
-) -> list[str]:
+def _install(root: Path, files: list[dict[str, object]], parent: int, *, undo: bool) -> list[str]:
 	changed: list[str] = []
 	originals: list[tuple[Path, bytes, os.stat_result, str]] = []
 	for item in files:
@@ -239,7 +237,7 @@ def _install(
 	return changed
 
 
-def _apply(root: Path, plan: dict[str, object], parent: int | None, *, undo: bool) -> list[str]:
+def _apply(root: Path, plan: dict[str, object], parent: int, *, undo: bool) -> list[str]:
 	files = _validated_files(root, plan)
 	for item in files:
 		relative = str(item["path"])
@@ -273,12 +271,12 @@ def prepare_local(
 
 
 @contextmanager
-def _lock(actual: Path, parent: int | None) -> Iterator[None]:
+def _lock(actual: Path, parent: int) -> Iterator[None]:
 	lock = _path(actual, "temp/release-prepare.lock", missing=True)
 	try:
 		pid = str(os.getpid()).encode()
 		fd = os.open(
-			str(lock) if parent is None else lock.name,
+			lock.name,
 			os.O_CREAT | os.O_EXCL | os.O_WRONLY,
 			0o600,
 			dir_fd=parent,
@@ -297,24 +295,22 @@ def _lock(actual: Path, parent: int | None) -> Iterator[None]:
 		remove_owned(lock, parent, pid, lock_identity)
 
 
-def _check_state(state: Path, parent: int | None) -> None:
-	if parent is not None and not os.path.samestat(state.lstat(), os.fstat(parent)):
+def _check_state(state: Path, parent: int) -> None:
+	if not os.path.samestat(state.lstat(), os.fstat(parent)):
 		raise PublicationError(
 			"preparation directory moved; locate the original temp directory "
 			"and journal before recovery"
 		)
 
 
-def _verify_journal(
-	journal: Path, parent: int | None, retained: bytes, identity: os.stat_result
-) -> None:
+def _verify_journal(journal: Path, parent: int, retained: bytes, identity: os.stat_result) -> None:
 	data, info = read_at(journal, parent, 48 * _LIMIT)
 	if not os.path.samestat(info, identity) or data != retained:
 		raise PublicationError("preparation journal replaced; recover the original journal")
 
 
 def _prepare_locked(
-	actual: Path, parent: int | None, increment: str | None, resume: bool, undo: bool
+	actual: Path, parent: int, increment: str | None, resume: bool, undo: bool
 ) -> dict[str, object]:
 	state = actual / "temp"
 	journal = state / "release-prepare.json"

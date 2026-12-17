@@ -12,15 +12,13 @@ def _is_link(path: _native.Path) -> bool:
 		return False
 	except OSError:
 		return True
-	return _native.is_link_or_reparse(metadata)
+	return _native.is_symlink(metadata)
 
 
 def _absolute_lexical_path(path: _native.Path) -> _native.Path:
 	"""Make a path absolute without resolving or collapsing filesystem components."""
 	requested = path.expanduser()
 	if requested.is_absolute():
-		return requested
-	if _native.os.name == "nt" and _native.os.path.splitdrive(_native.os.fspath(requested))[0]:
 		return requested
 	return _native.Path.cwd() / requested
 
@@ -32,7 +30,7 @@ def _directory_identity(path: _native.Path) -> tuple[int, int] | None:
 		return None
 	except OSError as error:
 		raise _native.NativeToolCacheError("unsafe-source-path") from error
-	if _native.is_link_or_reparse(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
+	if _native.is_symlink(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
 		raise _native.NativeToolCacheError("unsafe-source-path")
 	return (metadata.st_dev, metadata.st_ino)
 
@@ -51,7 +49,7 @@ def _cache_directory_identity(path: _native.Path) -> tuple[int, int] | None:
 		metadata = path.lstat()
 	except FileNotFoundError:
 		return None
-	if _native.is_link_or_reparse(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
+	if _native.is_symlink(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
 		raise _native.NativeToolCacheError("unsafe-cache-path")
 	return (metadata.st_dev, metadata.st_ino)
 
@@ -67,7 +65,7 @@ def _namespace_marker_identity(
 	except OSError as error:
 		raise _native.NativeToolCacheError("namespace-marker-invalid") from error
 	if (
-		_native.is_link_or_reparse(metadata)
+		_native.is_symlink(metadata)
 		or not _native.stat.S_ISREG(metadata.st_mode)
 		or metadata.st_nlink != 1
 	):
@@ -125,7 +123,7 @@ def _read_eviction_owner(
 	except OSError:
 		return None
 	if (
-		_native.is_link_or_reparse(metadata)
+		_native.is_symlink(metadata)
 		or not _native.stat.S_ISREG(metadata.st_mode)
 		or metadata.st_nlink != 1
 	):
@@ -172,12 +170,7 @@ def _create_eviction_owner(
 		sort_keys=True,
 		separators=(",", ":"),
 	).encode("utf-8")
-	flags = (
-		_native.os.O_WRONLY
-		| _native.os.O_CREAT
-		| _native.os.O_EXCL
-		| getattr(_native.os, "O_BINARY", 0)
-	)
+	flags = _native.os.O_WRONLY | _native.os.O_CREAT | _native.os.O_EXCL
 	try:
 		handle = _native.os.open(owner_path, flags, _native._SOURCE_FILE_MODE)
 	except FileExistsError:
@@ -206,7 +199,7 @@ def _remove_eviction_owner(
 	try:
 		metadata = owner_path.lstat()
 		if (
-			_native.is_link_or_reparse(metadata)
+			_native.is_symlink(metadata)
 			or not _native.stat.S_ISREG(metadata.st_mode)
 			or metadata.st_nlink != 1
 			or ((metadata.st_dev, metadata.st_ino) != expected[2])
@@ -235,7 +228,7 @@ def _remove_eviction_payload(
 		):
 			return False
 		metadata = child.lstat()
-		if _native.is_link_or_reparse(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
+		if _native.is_symlink(metadata) or not _native.stat.S_ISDIR(metadata.st_mode):
 			child.unlink()
 		else:
 			_native.shutil.rmtree(child)

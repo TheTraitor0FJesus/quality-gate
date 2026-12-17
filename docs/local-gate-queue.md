@@ -21,15 +21,7 @@ Gate validates this setting and passes it to Ruff as `RAYON_NUM_THREADS`. Other 
 not receive the Rayon setting. The standalone `quality-gate format` command retains its previous
 environment behavior.
 
-For example, PowerShell can set both values for the current session:
-
-```powershell
-$env:QUALITY_GATE_QUEUE_TIMEOUT_SECONDS = "180"
-$env:QUALITY_GATE_RUFF_THREADS = "8"
-quality-gate check
-```
-
-Shell variables also work on Unix:
+Set both limits for one invocation:
 
 ```sh
 QUALITY_GATE_QUEUE_TIMEOUT_SECONDS=180 QUALITY_GATE_RUFF_THREADS=8 quality-gate check
@@ -42,10 +34,9 @@ execution timeout. See the [consumer setup](consumer-setup.md#update-or-roll-bac
 
 ## Ownership and isolation
 
-The slot file stores a 128-byte lease record and locks the byte immediately after that record.
-Unbuffered reads keep the record readable through a second handle on Windows without reading
-ahead into the locked byte. Descendants receive only a
-canonical admission root, slot, and token from an active lease. They must confirm a live slot
+The slot file stores a 128-byte lease record. Its owner holds an exclusive lock on the file.
+Descendants receive only a canonical admission root, slot, and token from an active lease. They
+must confirm a live slot
 lock and the matching token under the control lock before reusing it. An explicit provider cache
 root selects an isolated namespace.
 Older two-slot releases reject inherited slots 2 and 3, so a nested Gate using one of those

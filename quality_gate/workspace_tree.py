@@ -7,7 +7,7 @@ import os
 import stat
 from pathlib import Path
 
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .workspace_constants import _ROOT_CONTROL_FILE_NAMES
 from .workspace_keys import _plain_lock_file, _same_file_identity
 from .workspace_locks import _check_workspace_deadline
@@ -124,7 +124,7 @@ def _directory_entries_for_removal(
 		return None
 	if not _same_file_identity(expected, before):
 		raise OSError(f"temporary workspace identity changed while removing it: {directory}")
-	if is_link_or_reparse(before):
+	if is_symlink(before):
 		_remove_link(directory, before)
 		return None
 	if not stat.S_ISDIR(before.st_mode):
@@ -141,7 +141,7 @@ def _directory_entries_for_removal(
 		return None
 	after = directory.lstat()
 	_check_workspace_deadline(deadline)
-	if is_link_or_reparse(after) or not _same_file_identity(before, after):
+	if is_symlink(after) or not _same_file_identity(before, after):
 		raise OSError(f"temporary workspace directory changed while scanning it: {directory}")
 	return entries
 
@@ -159,7 +159,7 @@ def _remove_scanned_child(
 ) -> None:
 	_check_workspace_deadline(deadline)
 	parent_now = parent.lstat()
-	if is_link_or_reparse(parent_now) or not _same_file_identity(parent_identity, parent_now):
+	if is_symlink(parent_now) or not _same_file_identity(parent_identity, parent_now):
 		raise OSError(f"temporary workspace directory changed during removal: {parent}")
 	try:
 		metadata = path.lstat()
@@ -174,7 +174,7 @@ def _remove_scanned_child(
 			raise OSError(f"temporary workspace control file changed during removal: {path}")
 		deferred_root_controls.append((path, scanned_identity))
 		return
-	if is_link_or_reparse(metadata):
+	if is_symlink(metadata):
 		_remove_link(path, metadata)
 	elif stat.S_ISDIR(metadata.st_mode):
 		pending.append((path, metadata))
@@ -193,7 +193,7 @@ def _remove_collected_directory(
 		return
 	if not _same_file_identity(expected, metadata):
 		raise OSError(f"temporary workspace identity changed before removal: {path}")
-	if is_link_or_reparse(metadata):
+	if is_symlink(metadata):
 		_remove_link(path, metadata)
 	else:
 		_remove_directory(path, expected_identity=expected)
@@ -213,7 +213,7 @@ def _remove_entry(
 		return
 	if expected_identity is not None and not _same_file_identity(expected_identity, metadata):
 		raise OSError(f"temporary workspace identity changed before removal: {path}")
-	if is_link_or_reparse(metadata):
+	if is_symlink(metadata):
 		_remove_link(path, metadata)
 	elif stat.S_ISDIR(metadata.st_mode):
 		_remove_tree(path, metadata, deadline=deadline)

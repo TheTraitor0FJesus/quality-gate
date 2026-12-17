@@ -46,8 +46,6 @@ def _append_snapshot_baseline_checks(
 	results: _runner._OperationResults,
 	*,
 	repository_root: _runner.Path | None,
-	index_file: _runner.Path | None,
-	mode: Literal["check", "audit", "product"],
 ) -> None:
 	results.append(
 		_runner.observe_check(
@@ -58,12 +56,7 @@ def _append_snapshot_baseline_checks(
 	)
 	results.extend(
 		[
-			*_runner.git_integrity_results(
-				root,
-				manifest,
-				repository=repository_root or root,
-				index_file=index_file,
-			),
+			*_runner.git_integrity_results(root, manifest),
 			_runner.observe_check(
 				"repository.workflow",
 				"staged GitHub workflow files",
@@ -74,13 +67,6 @@ def _append_snapshot_baseline_checks(
 				),
 			),
 		]
-	)
-	results.append(
-		_runner.observe_check(
-			"lessons.learning",
-			"staged lessons collection",
-			lambda: _runner.lessons_result(root, is_complete_required=mode == "audit"),
-		)
 	)
 	results.extend(_runner.web_budget_results(root, manifest))
 
@@ -298,7 +284,6 @@ def _check_snapshot(
 	*,
 	verbose: bool = False,
 	repository_root: _runner.Path | None = None,
-	index_file: _runner.Path | None = None,
 	base: str | None = None,
 	head: str | None = None,
 	mode: Literal["check", "audit", "product"] = "check",
@@ -316,8 +301,6 @@ def _check_snapshot(
 		manifest,
 		results,
 		repository_root=repository_root,
-		index_file=index_file,
-		mode=mode,
 	)
 	inputs, plan = _planned_inputs(manifest, mode, local=not (base or head or policy_release))
 	prepared_snapshot = _runner._prepare_snapshot_environment(
@@ -431,7 +414,6 @@ def _run_candidate_checks(
 			snapshot.root,
 			verbose=verbose,
 			repository_root=operation.root,
-			index_file=getattr(snapshot, "repository_index", None),
 			base=base,
 			head=head,
 			mode=mode,

@@ -55,4 +55,4 @@ engine before sending either phase. Provider publication does not activate host 
 or change consumer pins.
 
 Follow the [interface verification requirements](release.md#working-tree-interface-verification)
-for real-wheel parity, host events, latency and cleanup.
+for real-wheel behavior comparison, host events, latency and cleanup.

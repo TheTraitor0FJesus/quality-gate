@@ -172,7 +172,6 @@ def test_temporary_workspace_reclaims_owned_run_with_dangling_cleanup_symlink(
 	assert not foreign_target.exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link fallback only")
 @pytest.mark.parametrize(
 	"rename_error",
 	[
@@ -200,7 +199,6 @@ def test_publish_new_file_uses_hard_link_fallback_and_cleans_temporary(
 	assert not list(tmp_path.glob(".quality-gate-pending-*"))
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link fallback only")
 def test_plain_lock_file_retries_after_hard_link_transition(tmp_path: Path) -> None:
 	target = tmp_path / "published-key"
 	temporary = tmp_path / ".quality-gate-pending-test"
@@ -227,7 +225,6 @@ def test_plain_lock_file_retries_after_hard_link_transition(tmp_path: Path) -> N
 	assert target.lstat().st_nlink == _SINGLE_LINK_COUNT
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link fallback only")
 def test_publish_new_file_hard_link_fallback_preserves_occupied_target(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -245,7 +242,6 @@ def test_publish_new_file_hard_link_fallback_preserves_occupied_target(
 	assert not list(tmp_path.glob(".quality-gate-pending-*"))
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX cleanup areas only")
 def test_changed_state_key_keeps_previous_cleanup_area_and_allows_cleanup(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -279,16 +275,14 @@ def test_interrupted_key_publication_allows_next_workspace(tmp_path: Path) -> No
 	repository.mkdir()
 	environment = os.environ.copy()
 	state_base = tmp_path / "state-base"
-	environment["LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"] = str(state_base)
+	environment["XDG_STATE_HOME"] = str(state_base)
 	script = "\n".join(
 		(
 			"import os",
 			"import quality_gate.temp_workspace as workspace",
 			"import quality_gate.workspace_keys as workspace_keys",
 			f"def stop(*args, **kwargs): os._exit({_INTERRUPTED_KEY_EXIT})",
-			"workspace.os.rename = stop"
-			if os.name == "nt"
-			else "workspace_keys._rename_without_replacement = stop",
+			"workspace_keys._rename_without_replacement = stop",
 			"workspace._ownership_key(create=True)",
 		)
 	)
@@ -323,7 +317,6 @@ def test_interrupted_key_publication_allows_next_workspace(tmp_path: Path) -> No
 	assert (state / "temp-workspace.key").stat().st_size == temp_workspace._OWNERSHIP_KEY_BYTES
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link publication recovery only")
 def test_interrupted_hard_link_key_publication_recovers_through_workspace(
 	tmp_path: Path,
 ) -> None:

@@ -90,7 +90,7 @@ def _run_scanner(command: list[str], root: Path, *, timeout: float) -> tuple[int
 
 
 def _scanner_environment() -> dict[str, str]:
-	allowed = {"LANG", "LC_ALL", "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR"}
+	allowed = {"LANG", "LC_ALL", "PATH"}
 	environment = {key: value for key, value in os.environ.items() if key in allowed}
 	environment.update({"GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"})
 	return environment

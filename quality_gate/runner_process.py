@@ -341,12 +341,9 @@ def _safe_environment(temporary_path: str) -> dict[str, str]:
 	allowed = {
 		"LANG",
 		"LC_ALL",
-		"PATHEXT",
 		"PATH",
 		"QUALITY_GATE_QUEUE_TIMEOUT_SECONDS",
 		"QUALITY_GATE_RUFF_THREADS",
-		"SYSTEMROOT",
-		"WINDIR",
 	}
 	environment = {key: value for key, value in _runner.os.environ.items() if key in allowed}
 	environment.update(
@@ -361,8 +358,6 @@ def _safe_environment(temporary_path: str) -> dict[str, str]:
 			"MYPY_CACHE_DIR": temporary_path,
 		}
 	)
-	if _runner.os.name == "nt":
-		environment["USERPROFILE"] = temporary_path
 	environment.update(_runner.child_admission_environment())
 	return environment
 

@@ -72,8 +72,8 @@ built-in token cannot receive that permission. Keep the original candidate and f
 ## Product and image boundaries
 
 The caller declares its product version source, optional version projections, required producers,
-checks, and deliverables in `.release/publisher.toml`. Use the provider's file as the archive and
-multi-platform example. The caller builds and tests the exact merged source. Product jobs upload
+checks, and deliverables in `.release/publisher.toml`. Use the provider's file as the Linux archive
+example. The caller builds and tests the exact merged source. Product jobs upload
 their declared files and evidence; the shared publisher independently verifies the producing run,
 jobs, steps, artifact records, and candidate identity before publication.
 

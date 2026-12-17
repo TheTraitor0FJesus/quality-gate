@@ -94,8 +94,6 @@ def engine_identity(package_root: Path, *, version: str) -> EngineIdentity | Non
 		if (
 			not stat.S_ISDIR(metadata.st_mode)
 			or root.is_symlink()
-			or getattr(metadata, "st_file_attributes", 0)
-			& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
 			or root.name != "quality_gate"
 			or not isinstance(version, str)
 			or not version.strip()
@@ -137,9 +135,7 @@ def _engine_files(root: Path) -> list[dict[str, str]]:
 		for entry in entries:
 			path = Path(entry.path)
 			metadata = entry.stat(follow_symlinks=False)
-			if stat.S_ISLNK(metadata.st_mode) or getattr(
-				metadata, "st_file_attributes", 0
-			) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+			if stat.S_ISLNK(metadata.st_mode):
 				raise ValueError("engine contains a link")
 			if stat.S_ISDIR(metadata.st_mode):
 				if entry.name != "__pycache__":
@@ -173,10 +169,6 @@ def repository_digest(root: Path) -> str | None:
 			metadata = None
 		if metadata is None:
 			identity_path = repository
-		elif getattr(metadata, "st_file_attributes", 0) & getattr(
-			stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
-		):
-			return None
 		elif stat.S_ISDIR(metadata.st_mode):
 			identity_path = git_path.resolve(strict=True)
 		elif stat.S_ISREG(metadata.st_mode):
@@ -184,8 +176,6 @@ def repository_digest(root: Path) -> str | None:
 		else:
 			return None
 		canonical = os.path.normpath(str(identity_path.resolve(strict=True)))
-		if os.name == "nt":
-			canonical = os.path.normcase(canonical).casefold()
 		return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 	except (OSError, UnicodeError, ValueError, TypeError, RecursionError):
 		return None
@@ -217,10 +207,6 @@ def _engine_form(owner_root: Path) -> str | None:
 		return "wheel"
 	except OSError:
 		return None
-	if getattr(metadata, "st_file_attributes", 0) & getattr(
-		stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
-	):
-		return None
 	if not (stat.S_ISDIR(metadata.st_mode) or stat.S_ISREG(metadata.st_mode)):
 		return None
 	if not (owner_root / "pyproject.toml").is_file():
@@ -230,13 +216,7 @@ def _engine_form(owner_root: Path) -> str | None:
 
 def _read(path: Path, limit: int, *, require_single_link: bool = True) -> bytes:
 	metadata = path.lstat()
-	if (
-		not stat.S_ISREG(metadata.st_mode)
-		or require_single_link
-		and metadata.st_nlink != 1
-		or getattr(metadata, "st_file_attributes", 0)
-		& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-	):
+	if not stat.S_ISREG(metadata.st_mode) or require_single_link and metadata.st_nlink != 1:
 		raise ValueError("invalid evidence file")
 	with path.open("rb") as stream:
 		content = stream.read(limit + 1)
@@ -273,12 +253,7 @@ def _is_record_path(path: Path) -> bool:
 
 def _safe_directory(path: Path) -> None:
 	metadata = path.lstat()
-	if (
-		not stat.S_ISDIR(metadata.st_mode)
-		or path.is_symlink()
-		or getattr(metadata, "st_file_attributes", 0)
-		& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-	):
+	if not stat.S_ISDIR(metadata.st_mode) or path.is_symlink():
 		raise ValueError("invalid evidence directory")
 
 

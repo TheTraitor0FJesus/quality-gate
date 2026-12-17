@@ -61,9 +61,6 @@ from native_feature_support72 import (
 	_assert_persistent_mypy_run as _assert_persistent_mypy_run,
 )
 from native_feature_support72 import (
-	_close_file_handle as _close_file_handle,
-)
-from native_feature_support72 import (
 	_collect_native_cache_measurements as _collect_native_cache_measurements,
 )
 from native_feature_support72 import (
@@ -80,9 +77,6 @@ from native_feature_support72 import (
 )
 from native_feature_support72 import (
 	_NativeToolRunRecorder as _NativeToolRunRecorder,
-)
-from native_feature_support72 import (
-	_open_file_without_shared_reads as _open_file_without_shared_reads,
 )
 from native_feature_support72 import (
 	_prepared_with_fixture_dependencies as _prepared_with_fixture_dependencies,
@@ -152,9 +146,6 @@ from native_feature_support72 import (
 )
 from native_feature_support72 import (
 	time as time,
-)
-from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox,
 )
 
 
@@ -510,8 +501,3 @@ def test_pinned_native_tools_reuse_and_invalidate_snapshot_cache(
 	_write_native_cache_measurement_report(
 		Path(report_raw), prepared, recorder.observed, payload_counts
 	)
-
-
-__all__ = [
-	"use_long_windows_staging_limit_for_test_sandbox",
-]

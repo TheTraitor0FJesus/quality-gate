@@ -12,7 +12,28 @@ from pathlib import Path
 import pytest
 
 UNCHECKED = 2
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux installer")
+
+
+@pytest.mark.parametrize(
+	"host",
+	["sys.platform = 'win32'", "sys.platform = 'darwin'", "platform.machine = lambda: 'aarch64'"],
+)
+def test_cli_rejects_unsupported_host_before_loading_backends(host: str) -> None:
+	result = subprocess.run(
+		[
+			sys.executable,
+			"-c",
+			f"import sys, runpy, platform; {host}; "
+			"runpy.run_module('quality_gate', run_name='__main__')",
+			"--help",
+		],
+		capture_output=True,
+		text=True,
+		check=False,
+	)
+	assert result.returncode != 0
+	assert "requires Linux" in result.stderr
+	assert "Traceback" not in result.stderr
 
 
 def test_bootstrap_installs_isolated_launcher(tmp_path: Path) -> None:

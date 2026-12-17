@@ -47,11 +47,13 @@ asset for a future authorized publication, not a replacement policy ZIP or a rel
 ## Product verification
 
 `.github/workflows/release.yml` calls preparation, builds and verifies the exact merged source on
-Windows and Linux, then calls publication. No-release and already-complete outcomes skip product
-builds. `scripts/release_build.py` coordinates each platform; `scripts/release_adapter.py` owns package
+Linux x86-64, then calls publication. New release assets and required product evidence are Linux-only;
+unsupported native runner requests fail explicitly. No-release and already-complete outcomes skip
+product builds. `scripts/release_build.py` coordinates the supported platform;
+`scripts/release_adapter.py` owns package
 construction and isolated installation/runtime validation; `scripts/release_metadata.py` owns
-product metadata and release timeouts. The adapter calls `quality_gate.release` to check the source,
-release lessons, and built artifact. Both platform jobs run the complete repository test suite against
+product metadata and release timeouts. The adapter calls `quality_gate.release` to check the source
+and built artifact. The product job runs the complete repository test suite against
 the candidate release.
 
 Read [read-only product verification](product-verification.md) before wiring PR product checks.
@@ -79,7 +81,7 @@ claim a second full regression pass under that interpreter or the older policy.
 | --- | --- |
 | Archive integrity, candidate version, installed engine and complete tests | Adapter `runtime-check`, installed-artifact audit and independent full pytest |
 | Source manifest's published policy and component runtime availability | Candidate and pinned-policy sync, `setup`, then `doctor` |
-| Exact merged source and both supported platforms | Existing Windows and Linux product jobs |
+| Exact merged source and supported execution platform | Required Linux product job |
 | Publication evidence after successful required commands | Release build failure propagation and final evidence write |
 
 The release build prints `release-timing:` JSON records with a stage name, monotonic elapsed seconds
@@ -94,20 +96,13 @@ The provider's source manifest stays on its latest published policy until public
 After release, advance the provider policy pin in a separate no-release PR. This prevents release
 verification from depending on the candidate's unpublished policy asset.
 
-On Windows, `quality_gate.release` checks the resolved final release workspace path before syncing
-artifacts or auditing. If it exceeds 180 characters, shorten or move the worktree, or pass an existing
-shorter directory with `--workspace-parent`. That option also selects the parent for the external
-policy and runtime caches. Before syncing the artifact or preparing runtimes, release verification
-checks the full expected Mypy extension path against Windows' 259-character `MAX_PATH` budget. If it
-does not fit, choose a shorter `--workspace-parent` or configure a shorter `QUALITY_GATE_SYSTEM_TEMP`.
-
 ## Working-tree interface verification
 
 When changing an edit implementation or its host wiring, retain real-tool checks through
 the public CLI and the verified wheel on `PYTHONPATH`, without extraction. Compare findings
 and final bytes against the same selected release's ordinary checks; source imports or an
-extracted installation do not establish native-wheel parity. Keep selected-wheel comparisons
-valid with only the supplied candidate in the isolated cache, without a sibling historical
+extracted installation do not establish equivalent installed-wheel behavior. Keep selected-wheel
+comparisons valid with only the supplied candidate in the isolated cache, without a sibling historical
 release. The regression routes are `tests/test_edit_check_selection.py`,
 `tests/test_edit_check_phases.py`, `tests/test_edit_check_reuse.py`, `tests/test_edit_secrets.py`,
 `tests/test_edit_types.py`, `tests/test_edit_reuse.py` and `tests/test_edit_integrity.py`.

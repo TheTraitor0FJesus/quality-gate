@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -99,11 +98,7 @@ tests_applicable = true
 
 	def reuse_test_tools(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
 		runtime = python.parent.parent
-		site_packages = (
-			runtime / "Lib/site-packages"
-			if os.name == "nt"
-			else runtime / "lib" / f"python{version}" / "site-packages"
-		)
+		site_packages = runtime / "lib" / f"python{version}" / "site-packages"
 		(site_packages / "test-tools.pth").write_text(
 			sysconfig.get_path("purelib") + "\n", encoding="utf-8"
 		)

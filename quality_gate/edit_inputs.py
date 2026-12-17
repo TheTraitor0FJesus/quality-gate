@@ -25,14 +25,14 @@ from .edit_protocol import (
 	MAX_TOTAL_BYTES,
 	EditError,
 )
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 
 _MAX_IMPORT_NAMES = 256
 _MAX_IMPORT_SEGMENTS = 32
 
 
 def regular_path(root: Path, relative: str, *, optional: bool = False) -> Path:
-	"""Reject escapes and all reparse-point path segments before reading or writing."""
+	"""Reject escapes and all symlink path segments before reading or writing."""
 	if (
 		not relative
 		or len(relative) > MAX_PATH_CHARS
@@ -51,7 +51,7 @@ def regular_path(root: Path, relative: str, *, optional: bool = False) -> Path:
 			if optional:
 				return root.joinpath(*parts)
 			raise EditError("io") from None
-		if is_link_or_reparse(metadata):
+		if is_symlink(metadata):
 			raise EditError("unsafe_path")
 	if not path.is_file() or path.stat().st_nlink != 1:
 		raise EditError("unsafe_path")

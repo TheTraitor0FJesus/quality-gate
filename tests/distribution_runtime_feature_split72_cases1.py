@@ -202,7 +202,6 @@ def test_sync_installs_a_verified_zip_release(tmp_path: Path) -> None:
 	assert cache.select("v2.0.0").is_dir()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX executable permissions are not portable")
 def test_sync_restores_executable_permissions_for_zip_tools(tmp_path: Path) -> None:
 	source = tmp_path / "source"
 	source.mkdir()
@@ -215,10 +214,9 @@ def test_sync_restores_executable_permissions_for_zip_tools(tmp_path: Path) -> N
 	cache = PolicyCache(tmp_path / "cache")
 	cache.sync(archive)
 
-	assert os.access(cache.select("v2.0.0") / "ruff.exe", os.X_OK)
+	assert os.access(cache.select("v2.0.0") / "ruff", os.X_OK)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX executable permissions are not portable")
 def test_repeat_sync_repairs_existing_zip_tool_permissions(tmp_path: Path) -> None:
 	source = tmp_path / "source"
 	source.mkdir()
@@ -230,25 +228,12 @@ def test_repeat_sync_repairs_existing_zip_tool_permissions(tmp_path: Path) -> No
 
 	cache = PolicyCache(tmp_path / "cache")
 	cache.sync(archive)
-	installed = cache.select("v2.0.0") / "ruff.exe"
+	installed = cache.select("v2.0.0") / "ruff"
 	installed.chmod(installed.stat().st_mode & ~0o111)
 
 	cache.sync(archive)
 
 	assert os.access(installed, os.X_OK)
-
-
-def test_consumer_policy_sync_is_independent_of_lessons(tmp_path: Path) -> None:
-	source = tmp_path / "source"
-	source.mkdir()
-	_release(source)
-	(tmp_path / "lessons").mkdir()
-	(tmp_path / "lessons" / "incident.md").write_text("not learned\n", encoding="utf-8")
-
-	cache = PolicyCache(tmp_path / "cache")
-
-	assert cache.sync(source).version == "v2.0.0"
-	assert cache.status()["active"] == "v2.0.0"
 
 
 def test_release_manifest_selects_the_policy_wheel_after_dependency_wheels(
@@ -409,12 +394,12 @@ def test_runtime_fingerprint_ignores_dependency_line_ending_conversion(tmp_path:
 		component.timeout_seconds,
 	)
 	dependency.write_bytes(b"package==1.0\r\nother==2.0\r\n")
-	windows_fingerprint = runtime_fingerprint(runtime_identity(tmp_path, manifest, component))
+	crlf_fingerprint = runtime_fingerprint(runtime_identity(tmp_path, manifest, component))
 
 	dependency.write_bytes(b"package==1.0\nother==2.0\n")
 	git_fingerprint = runtime_fingerprint(runtime_identity(tmp_path, manifest, component))
 
-	assert windows_fingerprint == git_fingerprint
+	assert crlf_fingerprint == git_fingerprint
 
 
 def test_runtime_identity_rejects_dependency_symlink_outside_repository(tmp_path: Path) -> None:

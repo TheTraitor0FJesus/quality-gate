@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import json
-import os
 import tomllib
 from pathlib import Path
 
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
 	_assert_biome_invocations,
@@ -93,11 +91,6 @@ def test_biome_policy_is_version_locked_to_stable_raw_asset_checks() -> None:
 				"url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.2.6/biome-linux-x64",
 				"sha256": "ad989034fff59c9b4e45a55d0d71cbfbd5bc673cfb7193ee01268773e1eb84a7",
 			},
-			"windows-x64": {
-				"path": "biome-win32-x64.exe",
-				"url": "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%402.2.6/biome-win32-x64.exe",
-				"sha256": "157039ed9aa4817595be54c7d929acab354a3284fbd05e78218e69fa5773e92b",
-			},
 		},
 	}
 
@@ -135,7 +128,7 @@ def test_check_marks_biome_unchecked_when_standalone_binary_is_corrupt(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 	policy_root = _web_fixture(tmp_path)
-	platform = "windows-x64" if os.name == "nt" else "linux-x64"
+	platform = "linux-x64"
 	entry = tomllib.loads((policy_root / "quality_gate" / "policy" / "biome.toml").read_text())[
 		"biome"
 	]["platforms"][platform]
@@ -234,12 +227,10 @@ def test_check_reports_biome_findings_for_invalid_staged_content(
 __all__ = [
 	"annotations",
 	"json",
-	"os",
 	"tomllib",
 	"Path",
 	"pytest",
 	"isolate_runner_unit_tests_from_host_gate_slots",
-	"use_long_windows_staging_limit_for_gate_temp_workspace",
 	"runner",
 	"test_check_runs_read_only_biome_lint_and_format_for_declared_assets",
 	"test_check_runs_biome_for_components_with_one_declared_web_language",

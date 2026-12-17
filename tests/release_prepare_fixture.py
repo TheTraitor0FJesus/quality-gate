@@ -42,7 +42,7 @@ def installed_cli(
 	environment = os.environ.copy()
 	environment["PYTHONPATH"] = str(installation)
 	environment["PYTHONDONTWRITEBYTECODE"] = "1"
-	script = installation / "bin" / ("quality-gate.exe" if os.name == "nt" else "quality-gate")
+	script = installation / "bin" / "quality-gate"
 	assert script.is_file()
 	return script, environment
 

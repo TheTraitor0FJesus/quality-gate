@@ -17,7 +17,6 @@ from quality_gate.edit_process import run_process
 from quality_gate.edit_protocol import EditError
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux process-state semantics")
 def test_process_alive_distinguishes_live_and_zombie_processes() -> None:
 	live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
 	finished = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -38,7 +37,6 @@ def test_process_alive_distinguishes_live_and_zombie_processes() -> None:
 		finished.wait(timeout=3)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux process-state semantics")
 def test_process_exiting_between_existence_and_state_probes_is_dead(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -55,7 +53,7 @@ def test_process_exiting_between_existence_and_state_probes_is_dead(
 
 @pytest.mark.parametrize("lifecycle", ["timeout", "cancelled", "orphan"])
 def test_native_tree_is_owned_before_descendants_start(tmp_path: Path, lifecycle: str) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	marker = tmp_path / "child.pid"
 	body = (
 		"import subprocess,sys,time; from pathlib import Path; "

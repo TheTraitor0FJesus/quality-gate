@@ -193,7 +193,7 @@ def _python_for_version(version: str) -> Path:
 
 
 def _python_executable(path: Path) -> Path:
-	return path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	return path / "bin/python"
 
 
 def _toolchain(version: str, executable: Path | None) -> tuple[str, ...]:
@@ -499,8 +499,7 @@ class RuntimeManager:
 		target = bin_path / Path(tool.path).name
 		try:
 			shutil.copy2(source, target)
-			if os.name != "nt":
-				target.chmod(target.stat().st_mode | 0o111)
+			target.chmod(target.stat().st_mode | 0o111)
 		except OSError as error:
 			raise RuntimeUnavailable(f"external tool installation failed: {tool.name}") from error
 

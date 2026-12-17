@@ -54,7 +54,7 @@ gate_timeout_seconds = 600
 
 
 def _scanner(tmp_path: Path) -> Path:
-	scanner = tmp_path / "gitleaks.exe"
+	scanner = tmp_path / "gitleaks"
 	scanner.write_bytes(b"scanner")
 	return scanner
 

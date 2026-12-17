@@ -13,8 +13,6 @@ import pytest
 from quality_gate import publication_command, publication_process
 from quality_gate.publication_github import BoundedCommand
 
-WINDOWS_MODULE_PATH_BUFFER_CHARS = 32768
-
 
 class Command:
 	def __init__(self, responses: list[bytes]) -> None:

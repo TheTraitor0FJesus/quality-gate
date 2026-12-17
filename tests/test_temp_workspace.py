@@ -1,6 +1,5 @@
 import json
 import os
-import stat
 import subprocess
 import sys
 import tempfile
@@ -9,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-import quality_gate.distribution as distribution
 import quality_gate.edit_cli as edit_cli
 import quality_gate.temp_workspace as temp_workspace
 from quality_gate.edit_protocol import EditError
@@ -332,19 +330,6 @@ def test_temporary_workspace_routes_and_restores_temp_state(
 	assert "QUALITY_GATE_SYSTEM_TEMP" not in os.environ
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows read-only file attributes only")
-def test_temporary_workspace_removes_read_only_git_objects(tmp_path: Path) -> None:
-	repository = tmp_path / "repository"
-	repository.mkdir()
-	with temporary_workspace(repository) as workspace:
-		object_file = workspace / "pytest" / "repository" / ".git" / "objects" / "aa" / "object"
-		object_file.parent.mkdir(parents=True)
-		object_file.write_bytes(b"git object")
-		object_file.chmod(stat.S_IREAD)
-
-	assert not workspace.exists()
-
-
 def test_release_workspace_uses_active_repository_temp_and_keeps_explicit_override(
 	tmp_path: Path,
 ) -> None:
@@ -356,17 +341,6 @@ def test_release_workspace_uses_active_repository_temp_and_keeps_explicit_overri
 	with temporary_workspace(repository) as workspace:
 		assert _workspace_parents(None) == (workspace,)
 	assert _workspace_parents(explicit_parent) == (explicit_parent.resolve(),)
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows cache fallback only")
-def test_windows_cache_fallback_uses_the_original_system_temp(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	system_temp = tmp_path / "system-temp"
-	monkeypatch.delenv("LOCALAPPDATA", raising=False)
-	monkeypatch.setattr(distribution, "SYSTEM_TEMP_DIRECTORY", system_temp)
-
-	assert distribution.default_cache_root() == system_temp / "quality-gate"
 
 
 def test_temporary_workspace_preserves_an_active_process_and_misleading_entries(

@@ -11,7 +11,6 @@ from typing import cast
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import FIXTURES
 
@@ -78,6 +77,5 @@ def test_unmeasured_deptry_scope_uses_repository_relative_dependency_paths() -> 
 
 
 __all__ = [
-	"use_long_windows_staging_limit_for_gate_temp_workspace",
 	"isolate_runner_unit_tests_from_host_gate_slots",
 ]

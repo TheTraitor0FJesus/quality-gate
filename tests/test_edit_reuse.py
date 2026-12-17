@@ -33,7 +33,6 @@ def _evidence() -> tuple[dict[str, object], EngineIdentity, EvidenceProducer]:
 def test_cache_permission_failure_removes_temporary_files(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
 	storage = ResultReuse(time.monotonic() + 10)
 	identity, engine, producer = _evidence()

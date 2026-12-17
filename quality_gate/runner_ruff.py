@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from subprocess import list2cmdline
 from typing import Any
 
 from . import runner as _runner
@@ -32,7 +32,7 @@ from .runtime import RuntimeIdentity
 from .snapshot import SnapshotError
 from .verification_evidence import EngineIdentity, EvidenceStore
 
-_MAX_TARGET_ARGUMENT_CHARS = 24_000
+_MAX_TARGET_ARGUMENT_BYTES = 24_000
 
 
 class RuffEvidenceChecks:
@@ -161,8 +161,8 @@ class RuffEvidenceChecks:
 		)
 		self.targets = list(misses)
 		self.lookup.lookup_ns = time.monotonic_ns() - lookup_started
-		command_line = list2cmdline([*self.tool, *self.common, *self.targets])
-		if len(command_line.encode("utf-16-le")) // 2 + 2048 > _MAX_TARGET_ARGUMENT_CHARS:
+		arguments = [*self.tool, *self.common, *self.targets]
+		if sum(len(os.fsencode(arg)) + 1 for arg in arguments) + 2048 > _MAX_TARGET_ARGUMENT_BYTES:
 			raise ValueError("Ruff file-local command exceeds its argument budget")
 		if self.eligible:
 			self.import_findings = _check_import_rules(

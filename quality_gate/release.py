@@ -19,7 +19,6 @@ from pathlib import Path
 
 from .contracts import Manifest, Status, ValidationError, load_manifest
 from .distribution import DistributionError, PolicyCache, ReleaseManifest
-from .lessons import ReleaseBlockedError, ensure_release_ready
 from .release_audit import (
 	ReleaseCacheError,
 	audit_script,
@@ -35,9 +34,6 @@ PACKAGE_VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 MAX_RELEASE_VERSION_LENGTH = 32
 MAX_RELEASE_VERSION_COMPONENT_LENGTH = 8
 MAX_RELEASE_NOTES_BYTES = 64 * 1024
-# Keep enough room for the venv, installed package, and release cache below this path.
-WINDOWS_MAX_WORKSPACE_PATH_CHARS = 180
-WINDOWS_MAX_PATH_BUFFER_CHARS = 32768
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -156,110 +152,11 @@ def validate_release_source(root: Path | str = ".", *, version: str | None = Non
 		raise ReleaseControllerError(
 			f"required documents are unverifiable: repair {missing} before releasing"
 		)
-	try:
-		ensure_release_ready(actual_root)
-	except ReleaseBlockedError as error:
-		raise ReleaseControllerError(f"lessons are not release-ready: {error}") from error
 	return manifest
 
 
 def _python_executable(root: Path) -> Path:
-	return root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
-def _windows_final_path(path: Path) -> Path:
-	"""Return the final path Windows assigned to an opened directory."""
-	try:
-		import ctypes
-		from ctypes import wintypes
-
-		win_dll = getattr(ctypes, "WinDLL", None)
-		get_last_error = getattr(ctypes, "get_last_error", None)
-		if win_dll is None or get_last_error is None:
-			raise OSError("Windows ctypes APIs are unavailable")
-		kernel32 = win_dll("kernel32", use_last_error=True)
-	except (AttributeError, OSError) as error:
-		raise ReleaseControllerError("release workspace final path is unavailable") from error
-
-	create_file = kernel32.CreateFileW
-	create_file.argtypes = (
-		wintypes.LPCWSTR,
-		wintypes.DWORD,
-		wintypes.DWORD,
-		wintypes.LPVOID,
-		wintypes.DWORD,
-		wintypes.DWORD,
-		wintypes.HANDLE,
-	)
-	create_file.restype = wintypes.HANDLE
-	get_final_path = kernel32.GetFinalPathNameByHandleW
-	get_final_path.argtypes = (
-		wintypes.HANDLE,
-		wintypes.LPWSTR,
-		wintypes.DWORD,
-		wintypes.DWORD,
-	)
-	get_final_path.restype = wintypes.DWORD
-	close_handle = kernel32.CloseHandle
-	close_handle.argtypes = (wintypes.HANDLE,)
-	close_handle.restype = wintypes.BOOL
-
-	handle = create_file(
-		str(path),
-		0,
-		0x00000001 | 0x00000002 | 0x00000004,
-		None,
-		3,
-		0x02000000,
-		None,
-	)
-	if handle == ctypes.c_void_p(-1).value:
-		raise OSError(get_last_error(), "release workspace cannot be opened")
-	try:
-		buffer_size = 256
-		while True:
-			buffer = ctypes.create_unicode_buffer(buffer_size)
-			length = get_final_path(handle, buffer, buffer_size, 0)
-			if length == 0:
-				raise OSError(get_last_error(), "release workspace final path is unavailable")
-			if length < buffer_size - 1:
-				break
-			if buffer_size >= WINDOWS_MAX_PATH_BUFFER_CHARS:
-				raise ReleaseControllerError("release workspace final path is too long")
-			buffer_size *= 2
-	finally:
-		close_handle(handle)
-
-	final = buffer.value
-	if final.startswith("\\\\?\\UNC\\"):
-		final = "\\\\" + final[len("\\\\?\\UNC\\") :]
-	elif final.startswith("\\\\?\\"):
-		final = final[4:]
-	return Path(final)
-
-
-def _checked_windows_workspace_path(path: Path) -> Path:
-	"""Resolve and enforce the Windows-only release workspace path limit."""
-	try:
-		final = _windows_final_path(path)
-	except (OSError, ReleaseControllerError) as error:
-		raise ReleaseControllerError(
-			"release workspace final path is unavailable; provide a shorter "
-			"--workspace-parent directory or shorten/move the worktree directory"
-		) from error
-
-	actual_length = len(str(final))
-	if actual_length > WINDOWS_MAX_WORKSPACE_PATH_CHARS:
-		required_shortening = actual_length - WINDOWS_MAX_WORKSPACE_PATH_CHARS
-		unit = "character" if required_shortening == 1 else "characters"
-		raise ReleaseControllerError(
-			f"release workspace path is too long: actual final path is {actual_length} "
-			f"characters, limit is {WINDOWS_MAX_WORKSPACE_PATH_CHARS}; shorten the parent "
-			f"by at least {required_shortening} {unit}. Provide a shorter "
-			"--workspace-parent or shorten/move the worktree directory; changing only "
-			"the Git branch name does not shorten the directory"
-		)
-	return final
+	return root / "bin/python"
 
 
 def _workspace_parents(workspace_parent: Path | str | None) -> tuple[Path, ...]:
@@ -282,9 +179,9 @@ def _workspace_parents(workspace_parent: Path | str | None) -> tuple[Path, ...]:
 
 @contextmanager
 def _release_workspace(workspace_parent: Path | str | None) -> Iterator[Path]:
-	"""Yield one isolated workspace with enough Windows path headroom."""
+	"""Yield one isolated workspace for release verification."""
 	if workspace_parent is None:
-		yield _default_release_workspace()
+		yield Path(tempfile.gettempdir())
 		return
 	parent = _workspace_parents(workspace_parent)[0]
 	try:
@@ -296,17 +193,7 @@ def _release_workspace(workspace_parent: Path | str | None) -> Iterator[Path]:
 		) from error
 	with temporary:
 		workspace = Path(temporary.name)
-		if os.name == "nt":
-			_checked_windows_workspace_path(workspace)
 		yield workspace
-
-
-def _default_release_workspace() -> Path:
-	workspace = Path(tempfile.gettempdir())
-	if os.name != "nt":
-		return workspace
-	_checked_windows_workspace_path(workspace)
-	return workspace
 
 
 def _run_release_command(

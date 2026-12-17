@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
 	FIXTURES,
@@ -327,7 +326,6 @@ __all__ = [
 	"SimpleNamespace",
 	"pytest",
 	"isolate_runner_unit_tests_from_host_gate_slots",
-	"use_long_windows_staging_limit_for_gate_temp_workspace",
 	"FIXTURES",
 	"runner",
 	"ExternalTool",

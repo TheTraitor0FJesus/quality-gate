@@ -6,6 +6,8 @@ release. In v5, pytest runs independently. See [independent testing](docs/testin
 
 ## First check
 
+Quality Gate supports Linux x86-64 execution, including WSL and Linux containers.
+Native Windows and macOS are unsupported; ARM64 distribution is not currently supported.
 On Linux x86-64, start with Git and Python 3.11+ with venv and ensurepip. Use a
 [provider release](https://github.com/TheTraitor0FJesus/quality-gate/releases) that lists
 `quality-gate.pyz` (not available in v5.2.0). Download that asset over HTTPS from the exact
@@ -75,7 +77,6 @@ configuration. See [hook boundaries](docs/internal-contracts.md#native-hooks).
 | Change shared policy | [Policy change guide](docs/quality-policy-changes.md) |
 | Verify behavior | [Independent testing](docs/testing.md) |
 | Prepare or recover publication | [Release procedure](docs/release.md), [publisher interface](docs/publication.md), [recovery](docs/publication-recovery.md) |
-| Record a defect that escaped Gate | [Lessons](docs/lessons.md) |
 | Understand automation | [Integrations](docs/integrations.md) |
 
 Agents begin at [AGENTS.md](AGENTS.md). The Python component lives in

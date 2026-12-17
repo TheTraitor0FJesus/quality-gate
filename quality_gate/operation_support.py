@@ -175,7 +175,7 @@ def run_installer(
 		try:
 			stdout, stderr = process.communicate()
 		except BaseException:
-			_stop(process, None, own_tree=True)
+			_stop(process, own_tree=True)
 			raise
 		return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 

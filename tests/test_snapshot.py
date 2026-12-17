@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pytest
@@ -53,7 +52,6 @@ from snapshot_feature_split72_support import _git
 from quality_gate.snapshot import candidate_snapshot
 
 
-@pytest.mark.skipif(os.name == "nt", reason="requires POSIX symlink path semantics")
 def test_snapshot_index_path_preserves_symlink_parent_semantics(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -75,7 +73,6 @@ def test_snapshot_index_path_preserves_symlink_parent_semantics(
 
 
 __all__ = [
-	"os",
 	"Path",
 	"pytest",
 	"test_candidate_index_identity_stays_bound_to_captured_index",

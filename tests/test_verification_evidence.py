@@ -166,7 +166,6 @@ def test_provider_discards_an_invalid_authenticator(tmp_path: Path) -> None:
 def test_provider_does_not_read_legacy_edit_batch_records(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
 	engine = _engine()
 	old_identity = {

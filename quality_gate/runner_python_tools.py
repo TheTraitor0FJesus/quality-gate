@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import subprocess
+import os
 import tempfile
 from math import ceil
 from pathlib import Path
@@ -14,7 +14,7 @@ from .edit_type_imports import _source_module_targets
 from .python_scope import import_roots
 from .verification_evidence import engine_identity
 
-_MAX_TOOL_COMMAND_UNITS = 24_000
+_MAX_TOOL_COMMAND_BYTES = 24_000
 
 
 class PythonToolTimeout(_runner.OperationTimeoutError):
@@ -27,15 +27,15 @@ class PythonToolTimeout(_runner.OperationTimeoutError):
 		self.failure = failure
 
 
-def _command_units(command: list[str]) -> int:
-	return len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
+def _command_bytes(command: list[str]) -> int:
+	return sum(len(os.fsencode(argument)) + 1 for argument in command)
 
 
 def run_python_tool(
 	command: list[str], root: Path, environment: dict[str, str], *, timeout: float
 ) -> None:
-	"""Preserve every target while bounding Windows command-line transport."""
-	if _command_units(command) <= _MAX_TOOL_COMMAND_UNITS:
+	"""Preserve every target while bounding argument bytes."""
+	if _command_bytes(command) <= _MAX_TOOL_COMMAND_BYTES:
 		_runner.run(command, root, environment, timeout=timeout)
 		return
 	deadline = _runner.time.monotonic() + timeout
@@ -72,13 +72,13 @@ def _ruff_batches(command: list[str]) -> list[list[str]]:
 	base = chunk.copy()
 	batches = []
 	for target in targets:
-		if _command_units([*base, target]) > _MAX_TOOL_COMMAND_UNITS:
+		if _command_bytes([*base, target]) > _MAX_TOOL_COMMAND_BYTES:
 			raise _runner.QualityGateError(
 				"Python target exceeds command transport bounds",
 				check_id="runtime.command",
 				exit_code=_runner.EXIT_UNCHECKED,
 			)
-		if _command_units([*chunk, target]) > _MAX_TOOL_COMMAND_UNITS:
+		if _command_bytes([*chunk, target]) > _MAX_TOOL_COMMAND_BYTES:
 			batches.append(chunk)
 			chunk = base.copy()
 		chunk.append(target)

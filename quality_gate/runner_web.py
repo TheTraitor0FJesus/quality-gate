@@ -274,7 +274,7 @@ def _biome_inventory(policy_root: _runner.Path) -> _runner.BiomeBinary:
 			recovery_action="restore the pinned Biome inventory and retry the quality gate",
 		) from error
 	biome = raw.get("biome")
-	platform = "windows-x64" if _runner.os.name == "nt" else "linux-x64"
+	platform = "linux-x64"
 	if not isinstance(biome, dict) or not isinstance(biome.get("version"), str):
 		raise _runner.QualityGateError(
 			"Biome inventory has no pinned version",
@@ -284,10 +284,7 @@ def _biome_inventory(policy_root: _runner.Path) -> _runner.BiomeBinary:
 		)
 	platforms = biome.get("platforms")
 	entry = platforms.get(platform) if isinstance(platforms, dict) else None
-	expected_path = {
-		"linux-x64": "biome-linux-x64",
-		"windows-x64": "biome-win32-x64.exe",
-	}[platform]
+	expected_path = "biome-linux-x64"
 	path = entry.get("path") if isinstance(entry, dict) else None
 	digest = entry.get("sha256") if isinstance(entry, dict) else None
 	if (

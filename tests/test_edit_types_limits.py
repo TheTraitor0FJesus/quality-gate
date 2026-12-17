@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import py_compile
 import shutil
 import sys
@@ -36,11 +35,7 @@ def test_unverified_bytecode_cache_is_never_executed(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 	)
 	marker = tmp_path / "must-not-execute"
 	with tempfile.TemporaryDirectory(prefix="typing-bytecode-") as directory:
@@ -197,7 +192,7 @@ tests_reason = "Disposable typing integration."
 			tmp_path,
 			typing_policy,
 			"app",
-			runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python"),
+			runtime / "bin/python",
 		)
 	finally:
 		if runtime.exists():

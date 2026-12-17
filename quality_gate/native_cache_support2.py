@@ -283,8 +283,6 @@ def _prepare_source_workspace(
 	owner_marker: _native.Path,
 	parent_owner_marker: _native.Path,
 ) -> _native._SourceWorkspaceIdentity:
-	if _native.os.name == "nt" and len(_native.os.fspath(stable_root)) >= _native._WINDOWS_MAX_PATH:
-		raise _native.NativeToolCacheError("source-staging-unavailable")
 	setup = _native._SourceWorkspaceSetup(_native._selected_source_namespace_identity(selection))
 	try:
 		_native._prepare_source_parent(stage_parent, parent_owner_marker, setup)

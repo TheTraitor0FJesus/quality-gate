@@ -59,7 +59,7 @@ def test_pytest_has_independent_setup_for_default_target_prs_and_manual_runs() -
 
 @pytest.mark.parametrize(
 	"path",
-	[".github/workflows/quality.yml", ".github/workflows/parity.yml", "templates/quality.yml"],
+	[".github/workflows/quality.yml", "templates/quality.yml"],
 )
 def test_ci_callers_allow_builtin_token_pr_metadata_reads(path: str) -> None:
 	workflow = (ROOT / path).read_text(encoding="utf-8")
@@ -143,17 +143,6 @@ def test_stale_or_incomplete_pr_identity_is_rejected(changed: str) -> None:
 		validate_pull(pull, "main", "base", "head", "merge")
 
 
-@pytest.mark.parametrize("version", ["4.8.0", "4.9.0", "5.0.0"])
-def test_parity_expectations_follow_executing_engine_not_the_policy_pin(version: str) -> None:
-	from quality_gate.ci_parity import expected_statuses
-
-	checks = expected_statuses(version)
-	assert checks["python.component_1.ruff"] == "passed"
-	assert checks["secrets.history"] == "failed"
-	assert ("python.component_1.pytest" in checks) is (version != "5.0.0")
-	assert ("python.component_1.coverage" in checks) is (version != "5.0.0")
-
-
 def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
@@ -172,7 +161,7 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 	policy = verify_release(policy_root)
 	cache_parent = tmp_path / "prepared-cache"
 	PolicyCache(cache_parent / "quality-gate").sync(policy_root)
-	cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+	cache_variable = "XDG_CACHE_HOME"
 	monkeypatch.setenv(cache_variable, str(cache_parent))
 
 	root = _disposable_repository(tmp_path, "valid")
@@ -396,7 +385,7 @@ def test_fresh_fallback_executes_required_pytest_and_propagates_failures() -> No
 	job = jobs["pytest"]
 	assert (
 		job["if"] == f"(github.event_name == 'push' || ({REQUIRED}) || "
-		"(github.event_name == 'workflow_dispatch' && !inputs.parity))"
+		"(github.event_name == 'workflow_dispatch'))"
 	)
 	assert job["outputs"]["selection"] == "${{ steps.decision.outputs.selection }}"
 	assert not job.get("continue-on-error")

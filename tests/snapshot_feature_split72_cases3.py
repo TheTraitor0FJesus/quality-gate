@@ -274,7 +274,6 @@ def test_candidate_snapshot_stops_descendant_holding_real_batch_pipe(
 		stdout: int,
 		stderr: int,
 		start_new_session: bool,
-		creationflags: int,
 	) -> subprocess.Popen[bytes]:
 		assert command[0] == "git"
 		process: subprocess.Popen[bytes] = real_popen(
@@ -285,7 +284,6 @@ def test_candidate_snapshot_stops_descendant_holding_real_batch_pipe(
 			stdout=stdout,
 			stderr=stderr,
 			start_new_session=start_new_session,
-			creationflags=creationflags,
 		)
 		launched.append(process)
 		return process

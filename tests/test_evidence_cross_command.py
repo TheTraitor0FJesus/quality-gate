@@ -93,7 +93,7 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	elif boundary == "other":
 		(tmp_path / "src/pyproject.toml").write_bytes(b"[project\n")
 	elif boundary == "argv":
-		monkeypatch.setattr(runner_ruff, "_MAX_TARGET_ARGUMENT_CHARS", 2048)
+		monkeypatch.setattr(runner_ruff, "_MAX_TARGET_ARGUMENT_BYTES", 2048)
 	elif boundary in {"syntax", "format-exit"}:
 		example.write_bytes(b"value = missing  # noqa: F821\n")
 		(tmp_path / "src/broken.py").write_bytes(b"def broken(\n")
@@ -101,7 +101,6 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 		subprocess.run(["git", *arguments], cwd=tmp_path, check=True, capture_output=True)
 
 	cache_home = str(tmp_path.parent / f"{tmp_path.name}-user-cache")
-	monkeypatch.setenv("LOCALAPPDATA", cache_home)
 	monkeypatch.setenv("XDG_CACHE_HOME", cache_home)
 	monkeypatch.setattr(
 		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
@@ -233,7 +232,6 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	(tmp_path / paths[1]).write_bytes(b"value = 2\n")
 	subprocess.run(["git", "add", paths[1]], cwd=tmp_path, check=True, capture_output=True)
 	cache_home = tmp_path.parent / f"{tmp_path.name}-user-cache"
-	monkeypatch.setenv("LOCALAPPDATA", str(cache_home))
 	monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
 	original_prepare = prepare
 	monkeypatch.setattr(
@@ -304,7 +302,6 @@ def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
 		subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
 	(tmp_path / "src/untracked.py").write_bytes(b"value = 1  # noqa: F821\n")
 	cache_home = str(tmp_path.parent / f"{tmp_path.name}-user-cache")
-	monkeypatch.setenv("LOCALAPPDATA", cache_home)
 	monkeypatch.setenv("XDG_CACHE_HOME", cache_home)
 	monkeypatch.setattr(
 		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)

@@ -33,9 +33,3 @@ name = "linux"
 job = "Build linux"
 checks = ["Verify package"]
 deliverables = ["quality-gate-v{version}-Linux.zip"]
-
-[[producers]]
-name = "windows"
-job = "Build windows"
-checks = ["Verify package"]
-deliverables = ["quality-gate-v{version}-Windows.zip"]

@@ -6,7 +6,6 @@ import json
 import os
 import queue
 import re
-import stat
 import sys
 import threading
 import time
@@ -265,19 +264,9 @@ def _run_worker(
 	integrity: bool = False,
 ) -> dict[str, Any]:
 	package_root = Path(__file__).resolve().parent.parent
-	# CPython's Windows venv redirector can spawn before job assignment. Launch
-	# the base interpreter directly; the exact engine package root stays explicit.
-	worker_python = (
-		Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
-	)
+	worker_python = Path(sys.executable)
 	root = Path(request["root"])
-	if (
-		not root.is_absolute()
-		or not root.is_dir()
-		or getattr(root.lstat(), "st_file_attributes", 0)
-		& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-		or root.is_symlink()
-	):
+	if not root.is_absolute() or not root.is_dir() or root.is_symlink():
 		raise EditError("unsafe_path")
 	cancellation = None
 	if types and request["schema"] == BACKGROUND_SCHEMA:
@@ -300,17 +289,13 @@ def _run_worker(
 				if key.upper()
 				in {
 					"PATH",
-					"SYSTEMROOT",
-					"WINDIR",
 					"TEMP",
 					"TMP",
-					"LOCALAPPDATA",
 					"XDG_CACHE_HOME",
 					"XDG_STATE_HOME",
 					"QUALITY_GATE_ISOLATED_CHECKOUT",
 					"QUALITY_GATE_SYSTEM_TEMP",
 					"HOME",
-					"USERPROFILE",
 				}
 			}
 			| child_ci_environment(),

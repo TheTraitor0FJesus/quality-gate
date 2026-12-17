@@ -14,7 +14,6 @@ from .edit_protocol import EditError
 from .operation import current_operation, run_probe
 from .snapshot import SnapshotError, _index_fingerprint, _parse_staged_entry
 
-_WINDOWS_FILE_MODE = 0o666
 _SHA1_HEX_LENGTH = 40
 
 
@@ -94,10 +93,7 @@ class CandidateEvidence:
 			):
 				return None
 			mode = stat.S_IMODE(metadata.st_mode)
-			if os.name == "nt":
-				if entry.mode != b"100644" or mode != _WINDOWS_FILE_MODE:
-					return None
-			elif mode != (0o755 if entry.mode == b"100755" else 0o644):
+			if mode != (0o755 if entry.mode == b"100755" else 0o644):
 				return None
 			algorithm = hashlib.sha1 if len(entry.object_id) == _SHA1_HEX_LENGTH else hashlib.sha256
 			blob = b"blob " + str(len(content)).encode("ascii") + b"\0" + content

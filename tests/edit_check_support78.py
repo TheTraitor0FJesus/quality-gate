@@ -41,7 +41,6 @@ EXPECTED_SELECTIONS = 2
 FRESH_PROCESSES = 8
 REUSED_PROCESSES = 3
 REUSED_TWO_SELECTION_PROCESSES = 4
-STILL_ACTIVE = 259
 TIMEOUT_WITH_CLEANUP_SECONDS = 5
 RELEASED_EDIT_POLICIES = frozenset(
 	{
@@ -74,9 +73,6 @@ RELEASED_EDIT_POLICIES = frozenset(
 def assert_project_files_after_cleanup(root: Path, *names: str) -> None:
 	assert {item.name for item in root.iterdir()} == {*names, "temp"}
 	temp_root = root / "temp"
-	if os.name == "nt":
-		assert {item.name for item in temp_root.iterdir()} == {".quality-gate.lock"}
-		return
 	entries = list(temp_root.iterdir())
 	areas = [item for item in entries if item.name.startswith(".quality-gate-cleanup-")]
 	assert len(areas) == 1
@@ -190,7 +186,7 @@ def prepare_edit_cache(cache: Path, version: str = "v2.4.2") -> Path:
 				f'sha256 = "{digest(content)}"',
 			]
 		)
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	for name, tool_version in release_tools(version.removeprefix("v")).items():
 		source_tool = ruff_tool if name == "ruff" else None
 		path = (
@@ -258,7 +254,7 @@ def engine_wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 		ignore=shutil.ignore_patterns("__pycache__"),
 	)
 	# The release build backend lives in the base build environment, not project runtimes.
-	build_python = Path(sys.base_prefix) / ("python.exe" if os.name == "nt" else "bin/python3")
+	build_python = Path(sys.base_prefix) / "bin/python3"
 	result = subprocess.run(
 		[
 			str(build_python),
@@ -313,7 +309,7 @@ def invoke(
 		project = Path(payload["root"])
 		# Keep mutable result reuse local to this test, independently of shared releases.
 		cache_home = str(project.parent / f"{project.name}-user-cache")
-		invocation_environment.update(LOCALAPPDATA=cache_home, XDG_CACHE_HOME=cache_home)
+		invocation_environment["XDG_CACHE_HOME"] = cache_home
 	result = subprocess.run(
 		[sys.executable, "-B", "-m", "quality_gate.cli", "edit-check"],
 		input=payload if isinstance(payload, bytes) else json.dumps(payload).encode(),
@@ -375,46 +371,23 @@ tests_reason = "Disposable lint-only fixture."
 
 
 def runtime_wrapper(root: Path, body: str) -> Path:
-	wrapper = root / ("runtime.cmd" if os.name == "nt" else "runtime")
+	wrapper = root / "runtime"
 	helper = root / "runtime_helper.py"
 	helper.write_text(body, encoding="utf-8")
-	if os.name == "nt":
-		wrapper.write_text(f'@"{sys.executable}" "{helper}"\n', encoding="utf-8")
-	else:
-		wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}"\n', encoding="utf-8")
-		wrapper.chmod(0o700)
+	wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{helper}"\n', encoding="utf-8")
+	wrapper.chmod(0o700)
 	return wrapper
 
 
 def process_alive(pid: int) -> bool:
-	if os.name == "nt":
-		import ctypes
-		from ctypes import wintypes
-
-		kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
-		kernel.OpenProcess.restype = wintypes.HANDLE
-		kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-		kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-		kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-		handle = kernel.OpenProcess(0x1000, False, pid)
-		if not handle:
-			return False
-		try:
-			code = wintypes.DWORD()
-			assert kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-			return code.value == STILL_ACTIVE
-		finally:
-			kernel.CloseHandle(handle)
 	try:
 		os.kill(pid, 0)
 	except ProcessLookupError:
 		return False
-	if sys.platform == "linux":
-		try:
-			state = Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2].split()[0]
-		except FileNotFoundError:
-			return False
-		except (OSError, IndexError):
-			return True
-		return state not in {"Z", "X"}
-	return True
+	try:
+		state = Path(f"/proc/{pid}/stat").read_text().rpartition(") ")[2].split()[0]
+	except FileNotFoundError:
+		return False
+	except (OSError, IndexError):
+		return True
+	return state not in {"Z", "X"}

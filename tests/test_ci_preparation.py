@@ -70,4 +70,4 @@ def test_publish_verified_inputs_before_candidate_setup() -> None:
 	before = "\n".join(step.get("run", "") for step in steps[: steps.index(publish)])
 	assert before.index("ci_preparation.py") < before.index("ci_release.py")
 	assert "bootstrap-setup" not in before
-	assert '[[ "$RUNNER_OS" == Linux && "$policy_bootstrap" == true ]]' in before
+	assert 'if [[ "$policy_bootstrap" == true ]]; then\n  key="$(python "$cache_tool")"' in before

@@ -69,7 +69,7 @@ def test_prepare_edit_cache_uses_selected_release_ruff_not_dev_distribution(
 
 	selected_release = load_manifest(REPOSITORY).policy_release
 	isolated_cache = tmp_path / "default-cache"
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	tool_version = UNIFIED_RELEASE_TOOLS["ruff"]
 	tool_path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform].get(
 		"ruff", f"ruff-{tool_version}-py3-none-any.whl"
@@ -125,7 +125,7 @@ def test_prepare_edit_cache_uses_candidate_when_configured_root_is_selected(
 ) -> None:
 	selected_release = load_manifest(REPOSITORY).policy_release
 	candidate_release = "v0.0.1" if selected_release != "v0.0.1" else "v0.0.2"
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	tool_version = UNIFIED_RELEASE_TOOLS["ruff"]
 	tool_path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform].get(
 		"ruff", f"ruff-{tool_version}-py3-none-any.whl"
@@ -256,7 +256,6 @@ def test_wheel_on_pythonpath_checks_working_files_without_extraction(
 			env={
 				**os.environ,
 				"PYTHONPATH": str(engine_wheel),
-				"LOCALAPPDATA": str(tmp_path / "user-cache"),
 				"XDG_CACHE_HOME": str(tmp_path / "user-cache"),
 			},
 			input=json.dumps(payload).encode(),

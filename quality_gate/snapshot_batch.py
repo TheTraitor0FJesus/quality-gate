@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import snapshot as _snapshot
-from .edit_process import _resume_windows, _stop, _windows_job
+from .edit_process import _stop
 from .edit_protocol import EditError
 
 
@@ -247,11 +247,10 @@ def _stop_and_reap(
 	process: _snapshot.subprocess.Popen[bytes],
 	workers: list[_snapshot.threading.Thread],
 	deadline: float,
-	job: tuple[object, int] | None,
 	own_tree: bool,
 ) -> None:
 	try:
-		_stop(process, job, own_tree, deadline)
+		_stop(process, own_tree, deadline)
 	except EditError as exc:
 		raise _snapshot.SnapshotError(
 			"Git could not stop the candidate batch before its deadline"
@@ -331,7 +330,6 @@ def _run_git_batch(
 	if deadline is not None:
 		batch_deadline = min(batch_deadline, deadline)
 		cleanup_deadline = min(cleanup_deadline, deadline + 1)
-	windows = _snapshot.os.name == "nt"
 	try:
 		process = _snapshot.subprocess.Popen(
 			["git", *arguments],
@@ -340,8 +338,7 @@ def _run_git_batch(
 			stdin=_snapshot.subprocess.PIPE,
 			stdout=_snapshot.subprocess.PIPE,
 			stderr=_snapshot.subprocess.DEVNULL,
-			start_new_session=not windows and not inherits_tree,
-			creationflags=0x00000004 if windows and not inherits_tree else 0,
+			start_new_session=not inherits_tree,
 		)
 	except OSError as exc:
 		raise _snapshot.SnapshotError("Git could not provide the candidate snapshot") from exc
@@ -349,8 +346,7 @@ def _run_git_batch(
 	stdout = _snapshot.cast(_snapshot.BinaryIO, process.stdout)
 	worker_errors: list[BaseException] = []
 	workers: list[_snapshot.threading.Thread] = []
-	job = None
-	own_tree = not windows and not inherits_tree
+	own_tree = not inherits_tree
 
 	def run_worker(
 		operation: _snapshot.Callable[[_snapshot.BinaryIO], None], pipe: _snapshot.BinaryIO
@@ -364,10 +360,6 @@ def _run_git_batch(
 			_close_pipe(pipe)
 
 	try:
-		if windows and not inherits_tree:
-			job = _windows_job(process)
-			own_tree = True
-			_resume_windows(process)
 		for handler, pipe in ((write_input, stdin), (read_output, stdout)):
 			worker = _snapshot.threading.Thread(
 				target=run_worker, args=(handler, pipe), daemon=True
@@ -383,7 +375,7 @@ def _run_git_batch(
 		):
 			cleanup_deadline = min(cleanup_deadline, operation._process_cleanup_deadline())
 		try:
-			_stop_and_reap(process, workers, cleanup_deadline, job, own_tree)
+			_stop_and_reap(process, workers, cleanup_deadline, own_tree)
 		finally:
 			for pipe in (stdin, stdout)[len(workers) :]:
 				_close_pipe(pipe)

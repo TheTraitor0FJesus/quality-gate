@@ -130,7 +130,7 @@ def _add_unified_inventory(
 		files.extend(
 			(path, "policy", f"policy:{path}".encode()) for path in UNIFIED_RELEASE_POLICY_FILES
 		)
-		platform = "windows" if os.name == "nt" else "linux"
+		platform = "linux"
 		for name, tool_version in release_tools(version).items():
 			if name in {"gitleaks", "biome"}:
 				path = UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform][name]
@@ -181,7 +181,7 @@ def make_artifact(
 				"    if Path(root).resolve() != expected_root.resolve():\n"
 				"        raise SystemExit(2)\n"
 				"    if cache_dir is not None:\n"
-				'        cache_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"\n'
+				'        cache_key = "XDG_CACHE_HOME"\n'
 				'        expected_cache = Path(os.environ[cache_key]) / "quality-gate"\n'
 				"        if Path(cache_dir).resolve() != expected_cache.resolve():\n"
 				"            raise SystemExit(2)\n"
@@ -191,7 +191,7 @@ def make_artifact(
 				'            stream.write(f"{stage} {policy_release}\\n")\n'
 				'    cache_marker = os.environ.get("QUALITY_GATE_RELEASE_CACHE_MARKER")\n'
 				'    if stage == "setup" and cache_marker:\n'
-				'        cache_key = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"\n'
+				'        cache_key = "XDG_CACHE_HOME"\n'
 				'        Path(cache_marker).write_text(os.environ[cache_key], encoding="utf-8")\n'
 				'    if os.environ.get("QUALITY_GATE_RELEASE_FAIL_STAGE") == stage:\n'
 				'        if stage == "audit": return False\n'
@@ -213,7 +213,7 @@ def make_artifact(
 				"from ._probe import record\n"
 				"def _component_commands(*args, **kwargs): return []\n"
 				"def _audit_result(root, policy_release, stage):\n"
-				"    cache_key = 'LOCALAPPDATA' if os.name == 'nt' else 'XDG_CACHE_HOME'\n"
+				"    cache_key = 'XDG_CACHE_HOME'\n"
 				"    cache_root = Path(os.environ[cache_key]).resolve()\n"
 				"    repository = Path(root).resolve()\n"
 				"    cache_marker = os.environ.get('QUALITY_GATE_RELEASE_CACHE_MARKER')\n"

@@ -125,6 +125,17 @@ def _adaptive_events(
 	route["group"] = group + _EVENT_GROUP
 
 
+def _validate_quality_inputs(job: MutableMapping[str, Any]) -> None:
+	inputs = job.get("with", {})
+	if not isinstance(inputs, MutableMapping):
+		raise ValueError("Quality Gate caller inputs must be a mapping")
+	label = inputs.get("runner-os", "ubuntu-latest")
+	if not isinstance(label, str) or re.match(r"(?i)^(windows|macos)(?:-|$)", label.strip()):
+		raise ValueError("Quality Gate requires a Linux x86-64 runner")
+	if {"parity", "parity-result-name"}.intersection(inputs):
+		raise ValueError("remove obsolete parity inputs from the Quality Gate caller")
+
+
 def _references(
 	document: MutableMapping[str, Any], provider: str
 ) -> list[tuple[str, MutableMapping[str, Any], str]]:
@@ -150,6 +161,8 @@ def _references(
 			if uses.casefold().startswith(provider.casefold() + "/.github/workflows/"):
 				raise ValueError("a Quality Gate workflow reference has an unsupported format")
 			continue
+		if match[1].casefold() == "quality.yml":
+			_validate_quality_inputs(job)
 		references.append((job_id, job, match[1]))
 	return references
 

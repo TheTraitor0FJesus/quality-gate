@@ -7,7 +7,13 @@ import pytest
 from test_consumer_rollout import _branch_contents, _workflow_update
 from test_release_rollout import PROVIDER, PROVIDER_SHA, FakeGitHub
 
-from quality_gate.consumer_rollout import Consumer, _consumer_updates, update_workflow_references
+from quality_gate import consumer_rollout
+from quality_gate.consumer_rollout import (
+	Consumer,
+	_consumer_updates,
+	load_consumers,
+	update_workflow_references,
+)
 from quality_gate.release_rollout import GitHub, RolloutError, _update_rollout
 from quality_gate.workflow_yaml import workflow_document
 
@@ -214,7 +220,7 @@ def test_consumer_rollout_preserves_whole_document_semantics(
 		f"  # Keep caller grants.\n{prefix * 3}contents: read\n"
 		f"{prefix * 2}uses: {PROVIDER}/.github/workflows/quality.yml@main"
 		" # Keep workflow comment.\n"
-		f"{prefix * 2}with: {{runner-os: windows-latest}}\n"
+		f"{prefix * 2}with: {{runner-os: ubuntu-latest}}\n"
 		f"{prefix}second:\n{prefix * 2}uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
 		f"{prefix}other:\n{prefix * 2}permissions: {{contents: none}}\n"
 		f"{prefix * 2}runs-on: ubuntu-latest\n"
@@ -399,3 +405,39 @@ def test_private_evidence_grant_is_scoped_to_the_calling_job() -> None:
 	}
 	assert "actions" not in document["permissions"]
 	assert "permissions" not in document["jobs"]["extra"]
+
+
+@pytest.mark.parametrize("runner", ["windows-latest", "Windows-2025", "macos-latest"])
+def test_rollout_rejects_native_non_linux_runners(runner: str) -> None:
+	workflow = (
+		"on:\n  pull_request:\n  push:\njobs:\n  quality-gate:\n"
+		f"    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+		f"    with:\n      runner-os: {runner}\n"
+	)
+	with pytest.raises(RolloutError, match="Linux"):
+		update_workflow_references(workflow, PROVIDER, PROVIDER_SHA, "5.3.0")
+
+
+def test_adaptive_rollout_rejects_misnamed_pr_caller_only() -> None:
+	_, consumers = load_consumers(Path(".github/quality-gate-consumers.json"))
+	target = next(consumer for consumer in consumers if consumer.name == "skills")
+	call = f"jobs:\n  gate:\n    uses: {PROVIDER}/.github/workflows/quality.yml@main\n"
+	pr = "on:\n  pull_request:\n  push:\n" + call
+	files = {
+		"quality-gate.toml": '[quality]\npolicy_release = "v5.2.0"\n',
+		".github/workflows/ci.yml": pr,
+		".github/workflows/deploy.yml": "on:\n  push:\n  workflow_dispatch:\n" + call,
+		target.additional_workflow_files[0]: pr,
+	}
+
+	def updates() -> dict[str, str]:
+		client = FakeGitHub(files)
+		tree = client.trees[client.commits[client.refs["main"]]]
+		return consumer_rollout._consumer_updates(
+			client, tree, target, PROVIDER, "6.0.0", PROVIDER_SHA
+		)
+
+	with pytest.raises(RolloutError, match=r"ci\.yml: .*quality-gate\.yml"):
+		updates()
+	files[".github/workflows/quality-gate.yml"] = files.pop(".github/workflows/ci.yml")
+	assert set(updates()) == set(files)

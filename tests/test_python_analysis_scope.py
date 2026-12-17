@@ -1,6 +1,5 @@
 """Every Python input has one analysis owner or a visible exclusion."""
 
-import errno
 import time
 from pathlib import Path
 
@@ -17,7 +16,6 @@ from quality_gate.runner_python_scope import python_scope
 
 EDIT_SOURCE_LIMIT = 1024
 LARGE_SOURCE_BYTES = 16 * 1024 * 1024 + 1
-ERROR_PRIVILEGE_NOT_HELD = 1314
 
 
 def test_external_tests_stubs_and_auxiliary_files_have_one_owner() -> None:
@@ -110,15 +108,7 @@ def test_staged_scope_accepts_safe_non_python_file_symlink(tmp_path: Path) -> No
 	docs = tmp_path / "docs"
 	docs.mkdir()
 	(docs / "guide.md").write_text("Guide\n", encoding="utf-8")
-	try:
-		(docs / "current.md").symlink_to("guide.md")
-	except OSError as error:
-		if (
-			error.errno in {errno.EPERM, errno.EACCES}
-			or getattr(error, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD
-		):
-			pytest.skip("the host does not grant permission to create symbolic links")
-		raise
+	(docs / "current.md").symlink_to("guide.md")
 
 	results = _OperationResults(tmp_path)
 	scope = python_scope(tmp_path, _staged_scope_manifest(tmp_path), results)
@@ -173,15 +163,7 @@ def test_staged_scope_does_not_hide_python_behind_links(tmp_path: Path, kind: st
 		"outside": "../outside.md",
 	}
 	link = root / ("alias.py" if kind == "python" else "alias.md")
-	try:
-		link.symlink_to(targets[kind], target_is_directory=kind == "directory")
-	except OSError as error:
-		if (
-			error.errno in {errno.EPERM, errno.EACCES}
-			or getattr(error, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD
-		):
-			pytest.skip("the host does not grant permission to create symbolic links")
-		raise
+	link.symlink_to(targets[kind], target_is_directory=kind == "directory")
 	results = _OperationResults(root)
 	assert python_scope(root, manifest, results) is None
 	assert results[-1].status.value == "unchecked"

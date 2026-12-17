@@ -67,7 +67,7 @@ def _policy_release(source: Path) -> None:
 	files = {
 		"quality_gate-2.0.0-py3-none-any.whl": b"wheel",
 		"policy.txt": b"shared policy\n",
-		"ruff.exe": b"ruff",
+		"ruff": b"ruff",
 	}
 	for name, content in files.items():
 		(source / name).write_bytes(content)

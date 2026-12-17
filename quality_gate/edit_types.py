@@ -376,9 +376,7 @@ def _cache_outside_project(cache: Path, root: Path) -> None:
 	if not cache.is_absolute() or cache.resolve().is_relative_to(root):
 		raise EditError("unsafe_path")
 	for path in (cache, *cache.parents):
-		if path.is_symlink() or (
-			path.exists() and getattr(path.lstat(), "st_file_attributes", 0) & 0x400
-		):
+		if path.is_symlink():
 			raise EditError("unsafe_path")
 
 

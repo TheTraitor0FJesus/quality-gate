@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ctypes
 import io
 import subprocess
 import sys
@@ -8,9 +7,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from test_publication_github import (
-	WINDOWS_MODULE_PATH_BUFFER_CHARS,
-)
 
 from quality_gate import publication_command, publication_github, publication_process
 from quality_gate.publication import PublicationError
@@ -19,57 +15,6 @@ from quality_gate.publication_github import (
 	EscapeSequenceError,
 	MissingResourceError,
 )
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object containment")
-def test_windows_job_assignment_failure_does_not_launch_target(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	marker = tmp_path / "uncontained-command-ran"
-	program = f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')"
-
-	def fail_assignment(_job: object, _process_id: int) -> None:
-		raise OSError("simulated Job Object assignment failure")
-
-	monkeypatch.setattr(publication_process._WindowsJob, "assign", fail_assignment)
-	with pytest.raises(PublicationError):
-		BoundedCommand(5)([sys.executable, "-B", "-c", program], limit=64)
-
-	assert not marker.exists()
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object containment")
-def test_windows_job_contains_the_helper_that_launches_the_target(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	assigned_process_ids: list[int] = []
-	original_assign = publication_process._WindowsJob.assign
-
-	def record_assignment(job: publication_process._WindowsJob, process_id: int) -> None:
-		original_assign(job, process_id)
-		assigned_process_ids.append(process_id)
-
-	monkeypatch.setattr(publication_process._WindowsJob, "assign", record_assignment)
-	from ctypes import wintypes
-
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
-	get_module_file_name = kernel32.GetModuleFileNameW
-	get_module_file_name.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
-	get_module_file_name.restype = wintypes.DWORD
-	executable_buffer = ctypes.create_unicode_buffer(WINDOWS_MODULE_PATH_BUFFER_CHARS)
-	path_length = get_module_file_name(None, executable_buffer, len(executable_buffer))
-	if path_length == 0:
-		error_code = ctypes.get_last_error()  # type: ignore[attr-defined, unused-ignore]
-		raise OSError(error_code, "GetModuleFileNameW failed")
-	if path_length >= len(executable_buffer):
-		raise OSError("running Python executable path exceeds the Windows path limit")
-	current_executable = Path(executable_buffer.value)
-	output = BoundedCommand(5)(
-		[str(current_executable), "-B", "-c", "import os; print(os.getppid())"], limit=64
-	)
-
-	assert len(assigned_process_ids) == 1
-	assert output.splitlines() == [str(assigned_process_ids[0]).encode("ascii")]
 
 
 def test_timeout_stays_primary_when_reader_fails_during_cleanup(
@@ -173,14 +118,6 @@ def test_incomplete_process_cleanup_is_reported(
 
 	class FailedControl:
 		@staticmethod
-		def assign() -> None:
-			pass
-
-		@staticmethod
-		def release() -> None:
-			pass
-
-		@staticmethod
 		def close() -> None:
 			raise OSError("simulated process-tree cleanup failure")
 
@@ -226,14 +163,6 @@ def test_output_limit_error_survives_cleanup_failure(
 			pass
 
 	class FailingControl:
-		@staticmethod
-		def assign() -> None:
-			pass
-
-		@staticmethod
-		def release() -> None:
-			pass
-
 		@staticmethod
 		def close() -> None:
 			raise OSError("simulated process-tree cleanup failure")
@@ -282,7 +211,6 @@ def test_command_reader_errors_trigger_teardown() -> None:
 		output,
 		control,  # type: ignore[arg-type]
 		"stdout",
-		b"",
 	)
 
 	assert control.terminated

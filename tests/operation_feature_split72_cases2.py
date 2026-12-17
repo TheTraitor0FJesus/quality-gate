@@ -87,7 +87,7 @@ from operation_feature_split72_support import (
 
 
 def test_operation_timeout_reaps_a_real_grandchild_before_reporting(tmp_path: Path) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	marker = tmp_path / "grandchild.pid"
 	body = (
 		"import subprocess,sys,time; from pathlib import Path; "
@@ -120,7 +120,7 @@ def test_operation_timeout_reaps_a_real_grandchild_before_reporting(tmp_path: Pa
 
 
 def test_runner_command_cannot_renew_the_operation_work_budget(tmp_path: Path) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	gate = GateOperation(tmp_path, "check", timeout_seconds=0.2, cleanup_seconds=1)
 	started = time.monotonic()
 	with gate:
@@ -136,7 +136,7 @@ def test_runner_command_cannot_renew_the_operation_work_budget(tmp_path: Path) -
 
 
 def test_runner_reaps_descendants_when_the_command_parent_exits(tmp_path: Path) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	marker = tmp_path / "orphan.pid"
 	body = (
 		"import subprocess,sys; from pathlib import Path; "
@@ -166,7 +166,7 @@ def test_runner_reaps_descendants_when_the_command_parent_exits(tmp_path: Path) 
 
 
 def test_bounded_runner_output_preserves_a_completed_failed_outcome(tmp_path: Path) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	with GateOperation(tmp_path, "check", timeout_seconds=3) as gate:
 		with gate.stage("python.component_1.mypy", "quality_gate", check=True):
 			with pytest.raises(runner.QualityGateError) as observed:
@@ -189,7 +189,7 @@ def test_bounded_runner_output_preserves_a_completed_failed_outcome(tmp_path: Pa
 
 
 def test_readiness_probe_consumes_operation_deadline(tmp_path: Path) -> None:
-	base_python = Path(sys.base_prefix) / "python.exe" if os.name == "nt" else Path(sys.executable)
+	base_python = Path(sys.executable)
 	gate = GateOperation(tmp_path, "check", timeout_seconds=0.2, cleanup_seconds=1)
 	started = time.monotonic()
 	with gate:
@@ -208,7 +208,7 @@ def test_scanner_consumes_operation_deadline(
 ) -> None:
 	release = tmp_path / "release"
 	release.mkdir()
-	scanner = release / "gitleaks.exe"
+	scanner = release / "gitleaks"
 	scanner.write_bytes(b"native test double")
 	prepared = SimpleNamespace(
 		policy_root=release,

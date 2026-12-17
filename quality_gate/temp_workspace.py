@@ -247,7 +247,6 @@ def _fallback_workspace_root(root: Path, *, deadline: float | None = None) -> Pa
 		os.environ.get("USER")
 		or os.environ.get("USERNAME")
 		or os.environ.get("LOGNAME")
-		or os.environ.get("USERPROFILE")
 		or os.environ.get("HOME")
 		or str(SYSTEM_TEMP_DIRECTORY)
 	)

@@ -122,13 +122,11 @@ def _fake_batch_process(
 ) -> _FakeBatchProcess:
 	process = _FakeBatchProcess(response)
 	monkeypatch.setattr(snapshot_module.subprocess, "Popen", lambda *args, **kwargs: process)
-	monkeypatch.setattr(snapshot_module._batch, "_windows_job", lambda child: None)
-	monkeypatch.setattr(snapshot_module._batch, "_resume_windows", lambda child: None)
 	real_stop = snapshot_module._batch._stop
 	monkeypatch.setattr(
 		snapshot_module._batch,
 		"_stop",
-		lambda child, job, own_tree, deadline: real_stop(child, None, False, deadline),
+		lambda child, own_tree, deadline: real_stop(child, False, deadline),
 	)
 	return process
 

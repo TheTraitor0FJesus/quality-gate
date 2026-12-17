@@ -25,23 +25,19 @@ def test_interrupted_cleanup_publication_is_retried_on_next_run(tmp_path: Path) 
 	repository = tmp_path / "repository"
 	repository.mkdir()
 	environment = os.environ.copy()
-	environment["LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"] = str(tmp_path / "state")
+	environment["XDG_STATE_HOME"] = str(tmp_path / "state")
 	script = "\n".join(
 		(
 			"import os, sys",
 			"from pathlib import Path",
 			"import quality_gate.temp_workspace as workspace",
 			"import quality_gate.workspace_keys as workspace_keys",
-			"real = workspace.os.rename"
-			if os.name == "nt"
-			else "real = workspace_keys._rename_without_replacement",
+			"real = workspace_keys._rename_without_replacement",
 			"def stop(source, destination, *args, **kwargs):",
 			"    if Path(destination).name.startswith('.quality-gate-cleanup-record-'):",
 			f"        os._exit({_INTERRUPTED_CLEANUP_EXIT})",
 			"    return real(source, destination, *args, **kwargs)",
-			"workspace.os.rename = stop"
-			if os.name == "nt"
-			else "workspace_keys._rename_without_replacement = stop",
+			"workspace_keys._rename_without_replacement = stop",
 			"with workspace.temporary_workspace(Path(sys.argv[1])) as work:",
 			"    (work / 'owned').write_bytes(b'owned')",
 			"    print(work, flush=True)",
@@ -360,7 +356,6 @@ def test_valid_signed_record_rejects_malformed_signature_before_comparison(
 	assert temp_workspace._valid_signed_record(temp_workspace._canonical_json(record)) is None
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows deletion uses file-handle identity")
 def test_cleanup_area_recovery_restores_nonempty_quarantined_directory(tmp_path: Path) -> None:
 	temp_root = tmp_path / "temp"
 	temp_root.mkdir()

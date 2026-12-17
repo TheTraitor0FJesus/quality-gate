@@ -31,7 +31,7 @@ def test_missing_required_platform_cannot_pass() -> None:
 		"head_sha": "a" * 40,
 		"obligations": [
 			{"producer": "package", "platform": "linux", "kind": "artifact"},
-			{"producer": "package", "platform": "windows", "kind": "artifact"},
+			{"producer": "package", "platform": "linux-container", "kind": "artifact"},
 		],
 	}
 	with pytest.raises(VerificationError, match="missing"):
@@ -46,7 +46,7 @@ def _request() -> dict[str, object]:
 		"head_sha": "a" * 40,
 		"obligations": [
 			{"producer": "package", "platform": "linux", "kind": "artifact"},
-			{"producer": "package", "platform": "windows", "kind": "artifact"},
+			{"producer": "package", "platform": "linux-container", "kind": "artifact"},
 		],
 	}
 
@@ -79,7 +79,7 @@ def test_colliding_obligation_artifact_names_cannot_pass() -> None:
 
 def test_complete_platform_results_pass() -> None:
 	assert (
-		aggregate(_request(), [_result("linux"), _result("windows")])["status"]
+		aggregate(_request(), [_result("linux"), _result("linux-container")])["status"]
 		== "content-verified"
 	)
 
@@ -89,33 +89,33 @@ def test_complete_platform_results_pass() -> None:
 )
 def test_invalid_evidence_cannot_pass(mutation: str) -> None:
 	linux = _result("linux")
-	windows = _result("windows")
+	linux_container = _result("linux-container")
 	if mutation == "duplicate":
-		windows = _result("linux")
+		linux_container = _result("linux")
 	elif mutation == "wrong-source":
-		_object_fields(windows["artifact"])["source_sha"] = "d" * 40
+		_object_fields(linux_container["artifact"])["source_sha"] = "d" * 40
 	elif mutation == "failed":
-		windows["status"] = "failed"
+		linux_container["status"] = "failed"
 	elif mutation == "wrong-digest":
-		_object_fields(windows["artifact"])["sha256"] = "bad"
+		_object_fields(linux_container["artifact"])["sha256"] = "bad"
 	else:
-		windows["platform"] = "macos"
+		linux_container["platform"] = "macos"
 	with pytest.raises(VerificationError):
-		aggregate(_request(), [linux, windows])
+		aggregate(_request(), [linux, linux_container])
 
 
 def test_checks_only_cannot_impersonate_artifact() -> None:
 	request = _request()
 	_obligations(request)[1]["kind"] = "checks-only"
-	windows = _result("windows")
-	windows["kind"] = "checks-only"
+	linux_container = _result("linux-container")
+	linux_container["kind"] = "checks-only"
 	with pytest.raises(VerificationError, match="checks-only"):
-		aggregate(request, [_result("linux"), windows])
+		aggregate(request, [_result("linux"), linux_container])
 
 
 @pytest.mark.parametrize("corrupt", [False, True])
 def test_downloaded_artifact_bytes_are_checked(tmp_path: Path, corrupt: bool) -> None:
-	for platform in ("linux", "windows"):
+	for platform in ("linux", "linux-container"):
 		folder = tmp_path / platform
 		folder.mkdir()
 		result = _result(platform)
@@ -126,7 +126,7 @@ def test_downloaded_artifact_bytes_are_checked(tmp_path: Path, corrupt: bool) ->
 		artifact_name = artifact["name"]
 		assert isinstance(artifact_name, str)
 		(folder / artifact_name).write_bytes(
-			b"corrupt" if corrupt and platform == "windows" else payload
+			b"corrupt" if corrupt and platform == "linux-container" else payload
 		)
 	if corrupt:
 		with pytest.raises(VerificationError, match="digest mismatch"):
@@ -192,10 +192,10 @@ def _proof(platform: str) -> dict[str, object]:
 def test_transport_accepts_read_only_fork_run(created_at: str) -> None:
 	from quality_gate.product_verification import verify_transport
 
-	results = [_result("linux"), _result("windows")]
+	results = [_result("linux"), _result("linux-container")]
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
-	proofs = [_proof("linux"), _proof("windows")]
+	proofs = [_proof("linux"), _proof("linux-container")]
 	_object_fields(proofs[1]["artifact"])["created_at"] = created_at
 	assert (
 		verify_transport(
@@ -223,10 +223,10 @@ def test_transport_accepts_read_only_fork_run(created_at: str) -> None:
 def test_transport_rejects_artifact_outside_job_time_contract(created_at: str) -> None:
 	from quality_gate.product_verification import verify_transport
 
-	results = [_result("linux"), _result("windows")]
+	results = [_result("linux"), _result("linux-container")]
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
-	proofs = [_proof("linux"), _proof("windows")]
+	proofs = [_proof("linux"), _proof("linux-container")]
 	_object_fields(proofs[1]["artifact"])["created_at"] = created_at
 	with pytest.raises(VerificationError, match="artifact creation time mismatch"):
 		verify_transport(
@@ -243,10 +243,10 @@ def test_transport_rejects_artifact_outside_job_time_contract(created_at: str) -
 def test_transport_rejects_incomplete_or_conflicting_proof(mutation: str) -> None:
 	from quality_gate.product_verification import verify_transport
 
-	results = [_result("linux"), _result("windows")]
+	results = [_result("linux"), _result("linux-container")]
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
-	proofs = [_proof("linux"), _proof("windows")]
+	proofs = [_proof("linux"), _proof("linux-container")]
 	if mutation == "missing":
 		proofs.pop()
 	elif mutation == "failed":
@@ -272,10 +272,10 @@ def test_transport_rejects_incomplete_or_conflicting_proof(mutation: str) -> Non
 def test_transport_rejects_valid_receipt_from_another_step_or_job(field: str, value: int) -> None:
 	from quality_gate.product_verification import verify_transport
 
-	results = [_result("linux"), _result("windows")]
+	results = [_result("linux"), _result("linux-container")]
 	for result in results:
 		result["evidence"] = "run/123/attempt/1"
-	proofs = [_proof("linux"), _proof("windows")]
+	proofs = [_proof("linux"), _proof("linux-container")]
 	_object_fields(proofs[1]["upload_log"])[field] = value
 	with pytest.raises(VerificationError, match="upload log step identity mismatch"):
 		verify_transport(

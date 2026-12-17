@@ -70,8 +70,7 @@ def _run_protected_step(
 ) -> subprocess.CompletedProcess[str]:
 	git = shutil.which("git")
 	assert git, "Git is required by the repository contract"
-	git_bash = Path(git).parent.parent / "bin" / "bash.exe"
-	bash = str(git_bash) if os.name == "nt" and git_bash.is_file() else shutil.which("bash")
+	bash = shutil.which("bash")
 	assert bash and shutil.which("jq"), "Bash and jq are required for workflow verification"
 	environment = os.environ.copy()
 	environment.update(

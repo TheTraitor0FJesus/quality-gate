@@ -106,8 +106,7 @@ def test_builtin_token_uses_isolated_config_and_restores_existing_docker_config(
 				}
 			}
 		}
-		if os.name != "nt":
-			assert (directory / "config.json").stat().st_mode & 0o777 == EXPECTED_CONFIG_MODE
+		assert (directory / "config.json").stat().st_mode & 0o777 == EXPECTED_CONFIG_MODE
 	assert not directory.exists()
 	assert os.environ["DOCKER_CONFIG"] == str(existing_directory)
 	assert json.loads(existing_config_path.read_text(encoding="utf-8")) == existing_config

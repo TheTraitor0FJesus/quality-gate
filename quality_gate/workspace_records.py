@@ -7,7 +7,7 @@ import os
 import stat
 from pathlib import Path
 
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .workspace_constants import (
 	_CLEANUP_RECORD_PREFIX,
 	_CLEANUP_RECORD_SCHEMA,
@@ -407,7 +407,7 @@ def _has_valid_ownership_marker(
 		except OSError:
 			return False
 		if (
-			is_link_or_reparse(current_directory)
+			is_symlink(current_directory)
 			or not stat.S_ISDIR(current_directory.st_mode)
 			or not _same_file_identity(expected_directory, current_directory)
 		):
@@ -430,7 +430,7 @@ def _has_valid_ownership_marker(
 		except OSError:
 			return False
 		if (
-			is_link_or_reparse(current_directory)
+			is_symlink(current_directory)
 			or not stat.S_ISDIR(current_directory.st_mode)
 			or not _same_file_identity(expected_directory, current_directory)
 		):
