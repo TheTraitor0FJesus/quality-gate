@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from quality_gate import runtime_cli
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import PolicyCache
-from quality_gate.runtime import RuntimeIdentity, RuntimeInspection, RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.distribution import PolicyCache
+from quality_gate.environments.runtime import RuntimeIdentity, RuntimeInspection, RuntimeManager
 
 pytest_plugins = ("test_edit_check",)
 

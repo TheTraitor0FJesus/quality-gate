@@ -8,7 +8,7 @@ from test_publication_flow import (
 	_publisher,
 )
 
-from quality_gate.publication import PublicationError
+from quality_gate.publishing.publication import PublicationError
 
 
 def test_stable_baseline_beyond_first_page_rejects_stale_candidate() -> None:

@@ -6,13 +6,13 @@ from pathlib import Path
 import pytest
 from test_typing_optout import manifest_text
 
-from quality_gate.contract_models import Manifest
-from quality_gate.contracts import ValidationError, parse_manifest
-from quality_gate.edit_protocol import EditError
-from quality_gate.edit_scope_inputs import managed_inventory
-from quality_gate.python_scope import resolve_scope
-from quality_gate.runner import _OperationResults
-from quality_gate.runner_python_scope import python_scope
+from quality_gate.core.contract_models import Manifest
+from quality_gate.core.contracts import ValidationError, parse_manifest
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.core.python_scope import resolve_scope
+from quality_gate.editing.edit_scope_inputs import managed_inventory
+from quality_gate.execution.runner_domain import _OperationResults
+from quality_gate.execution.runner_python_scope import python_scope
 
 EDIT_SOURCE_LIMIT = 1024
 LARGE_SOURCE_BYTES = 16 * 1024 * 1024 + 1

@@ -8,7 +8,7 @@ does not provision a release or authorize publication. See [concepts](concepts.m
 ## Result and manifest models
 
 The following immutable data models are defined by
-[contract_models.py](../quality_gate/contract_models.py). Constructors accept the
+[contract_models.py](../quality_gate/core/contract_models.py). Constructors accept the
 named fields below. The source defines optional telemetry fields and validation.
 Use [load_manifest](#load_manifest) to validate a manifest instead of constructing
 one from untrusted input.
@@ -54,7 +54,7 @@ See the [manifest reference](manifest.md) for declaration fields and
 
 `load_manifest(root=".", manifest_name="quality-gate.toml") -> Manifest` reads and
 validates TOML relative to the supplied root. It raises `ValidationError` for a
-contract failure. The [validator](../quality_gate/contracts.py) owns policy gates
+contract failure. The [validator](../quality_gate/core/contracts.py) owns policy gates
 and input bounds.
 
 ## ValidationError
@@ -72,13 +72,13 @@ See [fingerprint compatibility](edit-secrets.md#fingerprint-correction-and-relea
 
 `redact(text: str, secrets=()) -> str` redacts known values and sensitive output
 patterns. It returns text; it does not authorize exposing raw tool output. The
-implementation belongs to [output_redaction.py](../quality_gate/output_redaction.py).
+implementation belongs to [output_redaction.py](../quality_gate/core/output_redaction.py).
 
 ## PolicyCache
 
 `PolicyCache(root=None)` selects a cache root. Its sync, select, verify, rollback and
 prune operations manage immutable release inventory. Mutation is explicit; inspection
-must not be treated as provisioning. See [distribution.py](../quality_gate/distribution.py)
+must not be treated as provisioning. See [distribution.py](../quality_gate/environments/distribution.py)
 for method signatures and [sync](cli.md#sync) for the public operational route.
 
 ## ReleaseManifest
@@ -96,7 +96,7 @@ Restore the exact artifact through explicit sync rather than accepting partial d
 
 `RuntimeManager(cache=None)` inspects or prepares component environments using a
 policy cache. Inspection and creation are separate operations. See
-[runtime.py](../quality_gate/runtime.py) for method inputs and [runtime inventory](runtimes.md)
+[runtime.py](../quality_gate/environments/runtime.py) for method inputs and [runtime inventory](runtimes.md)
 for read-only readiness semantics.
 
 ## RuntimeInspection
@@ -121,7 +121,7 @@ locate it.
 
 `secret_candidate_result(root, manifest, prepared) -> CheckResult` scans materialized
 candidate content with a `PreparedScanner`. It requires validated inputs and does
-not prepare the scanner. See [secrets.py](../quality_gate/secrets.py).
+not prepare the scanner. See [secrets.py](../quality_gate/checks/secrets.py).
 
 ## secret_history_result
 

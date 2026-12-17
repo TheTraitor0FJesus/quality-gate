@@ -17,8 +17,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from .contracts import Manifest, Status, ValidationError, load_manifest
-from .distribution import DistributionError, PolicyCache, ReleaseManifest
+from .core.contracts import Manifest, Status, ValidationError, load_manifest
+from .environments.distribution import DistributionError, PolicyCache, ReleaseManifest
+from .execution.runner_process import required_documents_result
+from .process.temp_workspace import TemporaryWorkspaceError, temporary_workspace
 from .release_audit import (
 	ReleaseCacheError,
 	audit_script,
@@ -26,8 +28,6 @@ from .release_audit import (
 	runtime_tooling_script,
 )
 from .release_diagnostics import audit_failure_diagnostic, pytest_failure_diagnostic
-from .runner import required_documents_result
-from .temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
 RELEASE_VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
 PACKAGE_VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -306,7 +306,7 @@ def _execute_artifact_gate(
 	setup_script = (
 		"import sys\n"
 		"from pathlib import Path\n"
-		"from quality_gate.launcher import prepare_bootstrap\n"
+		"from quality_gate.environments.launcher import prepare_bootstrap\n"
 		"prepare_bootstrap(\n"
 		"    Path(sys.argv[1]),\n"
 		"    policy_release=sys.argv[2],\n"

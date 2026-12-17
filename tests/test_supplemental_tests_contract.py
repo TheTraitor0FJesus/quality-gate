@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from time import perf_counter
 
-from quality_gate.contracts import load_manifest
+from quality_gate.core.contracts import load_manifest
 
 SLOW_OPERATION_SECONDS = 2
 

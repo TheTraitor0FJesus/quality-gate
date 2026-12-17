@@ -85,6 +85,8 @@ from operation_feature_split72_support import (
 	time as time,
 )
 
+from quality_gate.execution import runner_domain, runner_process
+
 
 def test_operation_timeout_reaps_a_real_grandchild_before_reporting(tmp_path: Path) -> None:
 	base_python = Path(sys.executable)
@@ -125,7 +127,7 @@ def test_runner_command_cannot_renew_the_operation_work_budget(tmp_path: Path) -
 	started = time.monotonic()
 	with gate:
 		with gate.stage("preparation.probe", "runtime readiness"):
-			runner.run(
+			runner_process.run(
 				[str(base_python), "-I", "-S", "-B", "-c", "import time; time.sleep(3)"],
 				tmp_path,
 				dict(os.environ),
@@ -147,7 +149,7 @@ def test_runner_reaps_descendants_when_the_command_parent_exits(tmp_path: Path) 
 	try:
 		with GateOperation(tmp_path, "check", timeout_seconds=3) as gate:
 			with gate.stage("python.component_1.pytest", "tests", check=True):
-				output = runner.run(
+				output = runner_process.run(
 					[str(base_python), "-I", "-S", "-B", "-c", body],
 					tmp_path,
 					dict(os.environ),
@@ -169,8 +171,8 @@ def test_bounded_runner_output_preserves_a_completed_failed_outcome(tmp_path: Pa
 	base_python = Path(sys.executable)
 	with GateOperation(tmp_path, "check", timeout_seconds=3) as gate:
 		with gate.stage("python.component_1.mypy", "quality_gate", check=True):
-			with pytest.raises(runner.QualityGateError) as observed:
-				runner.run(
+			with pytest.raises(runner_domain.QualityGateError) as observed:
+				runner_process.run(
 					[
 						str(base_python),
 						"-I",

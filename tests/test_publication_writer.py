@@ -9,12 +9,8 @@ from collections.abc import Callable, Sequence
 
 import pytest
 
-from quality_gate import (
-	publication_command,
-	publication_process,
-	publication_writer,
-)
-from quality_gate.publication import (
+from quality_gate.publishing import publication_command, publication_process, publication_writer
+from quality_gate.publishing.publication import (
 	MAX_IMAGE_REPOSITORY_LENGTH,
 	MAX_IMAGE_TAGGED_REFERENCE_LENGTH,
 	MAX_VERSION_LENGTH,
@@ -22,8 +18,8 @@ from quality_gate.publication import (
 	PublicationError,
 	image_repository,
 )
-from quality_gate.publication_github import BoundedCommand
-from quality_gate.publication_writer import (
+from quality_gate.publishing.publication_github import BoundedCommand
+from quality_gate.publishing.publication_writer import (
 	inspect_image_archive,
 	preflight_image_archive,
 	push_image_archive,

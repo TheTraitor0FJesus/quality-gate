@@ -10,20 +10,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate import runner
-from quality_gate.contract_models import (
+from quality_gate.checks.documentation_examples import documentation_examples_result
+from quality_gate.checks.documentation_reference import documentation_reference_result
+from quality_gate.checks.integrity import documentation_link_result
+from quality_gate.core import reporting
+from quality_gate.core.contract_models import (
 	DocumentationAnchorRenderer,
 	DocumentationContract,
 	DocumentationExamples,
 	DocumentationLanguage,
 	DocumentationSurface,
 )
-from quality_gate.contracts import Manifest, load_manifest
-from quality_gate.distribution import ReleaseFile, ReleaseManifest
-from quality_gate.documentation_examples import documentation_examples_result
-from quality_gate.documentation_reference import documentation_reference_result
-from quality_gate.integrity import documentation_link_result
-from quality_gate.snapshot import candidate_snapshot
+from quality_gate.core.contracts import Manifest, load_manifest
+from quality_gate.environments import admission, launcher
+from quality_gate.environments.distribution import ReleaseFile, ReleaseManifest
+from quality_gate.execution import runner, runner_domain
+from quality_gate.process.snapshot import candidate_snapshot
 
 
 @pytest.mark.parametrize("mode", ["check", "audit"])
@@ -32,7 +34,7 @@ def test_staged_documentation_contract_runs_through_gate_entry_points(
 ) -> None:
 	monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "missing-global-config"))
 	monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-	monkeypatch.setattr(runner, "gate_admission", nullcontext)
+	monkeypatch.setattr(admission, "gate_admission", nullcontext)
 	(tmp_path / "app").mkdir()
 	(tmp_path / "app" / "main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	manifest = (Path(__file__).parent / "fixtures" / "valid" / "quality-gate.toml").read_text(
@@ -88,13 +90,13 @@ command = ["{python:app}", "-c", "from pathlib import Path; print(Path('urls.jso
 	_git(tmp_path, "tag", "v1.0.0")
 	# Preparation owns cache validation; keep the staged snapshot, bindings and tool processes real.
 	prepared = SimpleNamespace(
-		policy_root=runner.POLICY_DIR.parent.parent,
+		policy_root=runner_domain.POLICY_DIR.parent.parent,
 		release_manifest=ReleaseManifest(
 			"v5.2.0", (ReleaseFile("quality_gate.whl", "a" * 64),), ()
 		),
 		runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 	)
-	monkeypatch.setattr(runner, "prepare", lambda *args, **kwargs: prepared)
+	monkeypatch.setattr(launcher, "prepare", lambda *args, **kwargs: prepared)
 	entry_point = runner.check if mode == "check" else runner.audit
 	verdict = entry_point(tmp_path)
 	documents = {
@@ -106,7 +108,7 @@ command = ["{python:app}", "-c", "from pathlib import Path; print(Path('urls.jso
 		result = documents[f"repository.documentation.{suffix}"]
 		assert result.status.value == "passed", result
 		assert result.telemetry is not None and result.telemetry.disposition == "executed"
-		report = runner.render(verdict, verbose=True)
+		report = reporting.render(verdict, verbose=True)
 		assert f"repository.documentation.{suffix}: passed" in report
 	(tmp_path / "guide.md").write_text("```python\ndef broken(\n```\n", encoding="utf-8")
 	_git(tmp_path, "add", "guide.md")
@@ -117,7 +119,7 @@ command = ["{python:app}", "-c", "from pathlib import Path; print(Path('urls.jso
 	)
 	assert examples.status.value == "failed"
 	assert examples.findings[0].path == "guide.md"
-	assert "repository.documentation.examples: failed" in runner.render(failed)
+	assert "repository.documentation.examples: failed" in reporting.render(failed)
 
 
 def _git(root: Path, *arguments: str) -> None:

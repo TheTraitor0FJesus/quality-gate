@@ -8,7 +8,11 @@ from typing import cast
 
 import pytest
 
-from quality_gate.product_verification import VerificationError, aggregate, aggregate_directory
+from quality_gate.product_verification import (
+	VerificationError,
+	aggregate,
+	aggregate_directory,
+)
 
 
 def _object_fields(value: object) -> dict[str, object]:

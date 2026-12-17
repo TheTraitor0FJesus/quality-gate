@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from cli_feature_support72 import REPOSITORY, _disposable_repository, _git
 
-from quality_gate import runner
-from quality_gate.contracts import Status, load_manifest
-from quality_gate.launcher import prepare
+from quality_gate.core.contracts import Status, load_manifest
+from quality_gate.environments.launcher import prepare
+from quality_gate.execution import runner
 
 
 def test_staged_documentation_reuses_only_verified_python(
@@ -146,7 +146,7 @@ def test_python_web_selection_matches_full_checks(
 ) -> None:
 	from test_ci_plan import PIN, REPOSITORY_NAME, _commit
 
-	from quality_gate.ci_plan import Context, select
+	from quality_gate.ci.ci_plan import Context, select
 	from quality_gate.pytest_ci import run_tests
 
 	context = Context(REPOSITORY_NAME, PIN, "linux", "main")

@@ -49,7 +49,7 @@ from snapshot_feature_split72_cases3 import (
 )
 from snapshot_feature_split72_support import _git
 
-from quality_gate.snapshot import candidate_snapshot
+from quality_gate.process.snapshot import candidate_snapshot
 
 
 def test_snapshot_index_path_preserves_symlink_parent_semantics(

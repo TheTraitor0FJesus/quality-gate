@@ -21,8 +21,8 @@ from test_edit_types import (
 )
 from typing_test_support import full_component_diagnostics
 
-from quality_gate.edit_type_inputs import environment_tree, inventory, request_files
-from quality_gate.edit_types import execute
+from quality_gate.editing.edit_types import execute
+from quality_gate.environments.edit_type_inputs import environment_tree, inventory, request_files
 
 pytest_plugins = ("test_edit_types",)
 
@@ -184,7 +184,7 @@ def test_typing_measurements(tmp_path: Path, typing_policy: Path, typing_environ
 	startup_ms = round((time.monotonic() - startup) * 1000)
 	graph: dict[str, int] = {}
 	assert full_component_diagnostics(tmp_path, typing_policy, ".", metrics=graph) == []
-	from quality_gate.temp_workspace import temporary_workspace
+	from quality_gate.process.temp_workspace import temporary_workspace
 
 	with temporary_workspace(tmp_path) as directory:
 		profiler = cProfile.Profile()

@@ -23,7 +23,7 @@ from test_edit_types import (
 from test_typing_optout import manifest_text
 from typing_test_support import full_component_diagnostics
 
-from quality_gate.distribution import verify_release
+from quality_gate.environments.distribution import verify_release
 
 pytest_plugins = ("test_edit_types",)
 

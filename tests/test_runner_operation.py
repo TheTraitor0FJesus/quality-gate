@@ -20,14 +20,24 @@ from runner_operation_fixtures import (
 )
 from test_runner import FIXTURES, _fake_candidate_snapshot
 
-from quality_gate import native_cache as native_cache_module
-from quality_gate import operation as operation_module
-from quality_gate import runner
-from quality_gate import runner_python_tools as python_tools_module
-from quality_gate.distribution import ExternalTool, ReleaseManifest
-from quality_gate.launcher import PreparedEnvironment
-from quality_gate.operation import GateOperation
-from quality_gate.runtime import RuntimeIdentity
+from quality_gate.checks import integrity, secrets
+from quality_gate.core import contracts, reporting
+from quality_gate.environments import admission, launcher, probe_environment
+from quality_gate.environments.distribution import ExternalTool, ReleaseManifest
+from quality_gate.environments.launcher import PreparedEnvironment
+from quality_gate.environments.runtime import RuntimeIdentity
+from quality_gate.execution import (
+	runner,
+	runner_domain,
+	runner_process,
+	runner_python_tools,
+	runner_web,
+)
+from quality_gate.execution import runner_python_tools as python_tools_module
+from quality_gate.process import native_cache, snapshot
+from quality_gate.process import native_cache as native_cache_module
+from quality_gate.process import operation as operation_module
+from quality_gate.process.operation import GateOperation
 
 EXPECTED_LOOKUP_MS = 12
 EXPECTED_NATIVE_CACHE_IDENTITIES = 2
@@ -48,14 +58,14 @@ def test_operation_cache_selection_is_reported_without_skipping_tool(
 	selection = native_cache_module.NativeToolCacheSelection(
 		"a" * 64, tmp_path / "cache", storage, reason, 12.5
 	)
-	monkeypatch.setattr(runner, "_native_cache_identity", lambda *_args: object())
+	monkeypatch.setattr(runner_python_tools, "_native_cache_identity", lambda *_args: object())
 	monkeypatch.setattr(
-		runner,
+		native_cache,
 		"NativeToolCache",
 		lambda _root: SimpleNamespace(lease=lambda *_args, **_kwargs: nullcontext(selection)),
 	)
 	monkeypatch.setattr(
-		runner,
+		native_cache,
 		"native_tool_source_workspace",
 		lambda item, root, _private, **_kwargs: nullcontext((item, root)),
 	)
@@ -68,27 +78,27 @@ def test_operation_cache_selection_is_reported_without_skipping_tool(
 		now[0] = 100.025
 		return ""
 
-	monkeypatch.setattr(runner, "run", execute)
+	monkeypatch.setattr(runner_process, "run", execute)
 	with gate:
-		runner._execute_commands(
+		runner_python_tools._execute_commands(
 			tmp_path,
 			{"MYPY_CACHE_DIR": str(tmp_path / "private")},
 			[("python.component_1.mypy", [sys.executable, "-m", "mypy", "app"], 1)],
 			1,
 			gate.deadline,
 			prepared=cast(PreparedEnvironment, SimpleNamespace(cache_root=tmp_path / "provider")),
-			component=runner.PythonComponent(tmp_path / "app", None, None, True),
+			component=runner_domain.PythonComponent(tmp_path / "app", None, None, True),
 			component_index=1,
 		)
 	result = next(item for item in gate.verdict().results if item.check_id.endswith(".mypy"))
 	assert len(calls) == 1
-	assert result.status is runner.Status.PASSED
+	assert result.status is contracts.Status.PASSED
 	assert result.telemetry is not None
 	assert result.telemetry.disposition == "executed"
 	assert result.telemetry.lookup_ms == EXPECTED_LOOKUP_MS
 	assert result.telemetry.tool_cache == f"native-{storage}"
 	assert result.telemetry.reason == (reason or "")
-	report = runner.render(gate.verdict(), profile=True)
+	report = reporting.render(gate.verdict(), profile=True)
 	assert "lookup_ms=12" in report and f"tool_cache=native-{storage}" in report
 
 
@@ -136,14 +146,14 @@ def test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_
 		observed.append((root, environment["RUFF_CACHE_DIR"]))
 		return ""
 
-	monkeypatch.setattr(runner, "run", inspect_invocation)
+	monkeypatch.setattr(runner_process, "run", inspect_invocation)
 	for snapshot_name in ("snapshot-one", "snapshot-two"):
 		snapshot_root = tmp_path / snapshot_name
 		snapshot_roots.append(snapshot_root)
 		source_root = snapshot_root / "src"
 		source_root.mkdir(parents=True)
 		(source_root / "module.py").write_text("def check() -> None: ...\n", encoding="utf-8")
-		component = runner.PythonComponent(snapshot_root / "src", None, None, True)
+		component = runner_domain.PythonComponent(snapshot_root / "src", None, None, True)
 		private_cache = tmp_path / snapshot_name / "private-cache"
 		commands = [
 			(
@@ -152,9 +162,9 @@ def test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_
 				10,
 			)
 		]
-		executed, errors, _outputs = runner._execute_commands(
+		executed, errors, _outputs = runner_python_tools._execute_commands(
 			snapshot_root,
-			runner._safe_environment(str(private_cache)),
+			probe_environment._safe_environment(str(private_cache)),
 			commands,
 			10,
 			time.monotonic() + 30,
@@ -207,7 +217,7 @@ def test_unconfirmed_engine_identity_executes_with_private_native_cache(
 	source_root = snapshot_root / "src"
 	source_root.mkdir(parents=True)
 	(source_root / "module.py").write_text("def check() -> None: ...\n", encoding="utf-8")
-	component = runner.PythonComponent(source_root, None, None, True)
+	component = runner_domain.PythonComponent(source_root, None, None, True)
 	private_cache = tmp_path / "private-cache"
 	commands = [
 		(
@@ -235,10 +245,10 @@ def test_unconfirmed_engine_identity_executes_with_private_native_cache(
 		lambda *_args, **_kwargs: None,
 		raising=False,
 	)
-	monkeypatch.setattr(runner, "run", inspect_invocation)
-	executed, errors, _outputs = runner._execute_commands(
+	monkeypatch.setattr(runner_process, "run", inspect_invocation)
+	executed, errors, _outputs = runner_python_tools._execute_commands(
 		snapshot_root,
-		runner._safe_environment(str(private_cache)),
+		probe_environment._safe_environment(str(private_cache)),
 		commands,
 		10,
 		time.monotonic() + 30,
@@ -346,13 +356,13 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 		private_started,
 		observed,
 	)
-	monkeypatch.setattr(runner, "run", inspect_invocation)
+	monkeypatch.setattr(runner_process, "run", inspect_invocation)
 	worktrees = (repository, second_worktree)
 	identities: list[str] = []
 	snapshot_roots: list[Path] = []
 
 	def execute_from_worktree(worktree: Path) -> None:
-		from quality_gate.snapshot import candidate_snapshot
+		from quality_gate.process.snapshot import candidate_snapshot
 
 		identity = RuntimeIdentity(
 			repository=str(worktree),
@@ -377,17 +387,17 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 		)
 		with candidate_snapshot(worktree) as snapshot:
 			root = snapshot.root
-			component = runner.PythonComponent(root / "src", None, None, True)
+			component = runner_domain.PythonComponent(root / "src", None, None, True)
 			command = ["ruff", "check", "--config", str(configuration), "src"]
-			cache_identity = runner._native_cache_identity(
+			cache_identity = runner_python_tools._native_cache_identity(
 				root, "python.component_1.ruff", command, prepared, component, 1
 			)
 			assert cache_identity is not None
 			identities.append(cache_identity.namespace_id)
 			snapshot_roots.append(root)
-			executed, errors, _outputs = runner._execute_commands(
+			executed, errors, _outputs = runner_python_tools._execute_commands(
 				root,
-				runner._safe_environment(str(tmp_path / f"private-{worktree.name}")),
+				probe_environment._safe_environment(str(tmp_path / f"private-{worktree.name}")),
 				[("python.component_1.ruff", command, 10)],
 				10,
 				time.monotonic() + 30,
@@ -431,39 +441,39 @@ def test_missing_component_path_marks_dependent_checks_not_run(
 	)
 	(root / "quality-gate.toml").write_text(manifest, encoding="utf-8")
 	(root / "tests").mkdir()
-	policy_root = runner.POLICY_DIR.parent.parent
+	policy_root = runner_domain.POLICY_DIR.parent.parent
 
-	def passed(check_id: str) -> runner.CheckResult:
-		return runner.CheckResult(check_id, runner.Status.PASSED, "check passed")
+	def passed(check_id: str) -> contracts.CheckResult:
+		return contracts.CheckResult(check_id, contracts.Status.PASSED, "check passed")
 
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
-	monkeypatch.setattr(runner, "git_integrity_results", lambda *_args, **_kwargs: [])
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(integrity, "git_integrity_results", lambda *_args, **_kwargs: [])
 	monkeypatch.setattr(
-		runner,
+		integrity,
 		"workflow_result",
 		lambda *_args, **_kwargs: passed("repository.workflow"),
 	)
-	monkeypatch.setattr(runner, "documentation_results", lambda *_args, **_kwargs: [])
-	monkeypatch.setattr(runner, "web_budget_results", lambda *_args, **_kwargs: ())
+	monkeypatch.setattr(integrity, "documentation_results", lambda *_args, **_kwargs: [])
+	monkeypatch.setattr(runner_web, "web_budget_results", lambda *_args, **_kwargs: ())
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_candidate_result",
 		lambda *_args, **_kwargs: passed("secrets.candidate"),
 	)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_history_result",
 		lambda *_args, **_kwargs: passed("secrets.history"),
 	)
-	monkeypatch.setattr(runner, "_ci_history_refs", lambda *_args, **_kwargs: (None, None))
+	monkeypatch.setattr(runner_process, "_ci_history_refs", lambda *_args, **_kwargs: (None, None))
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *_args, **_kwargs: SimpleNamespace(policy_root=policy_root, runtimes=()),
 	)
 	monkeypatch.setattr(
-		runner,
+		probe_environment,
 		"temporary_directory",
 		lambda *_args, **_kwargs: nullcontext("test-temporary-directory"),
 	)
@@ -472,12 +482,12 @@ def test_missing_component_path_marks_dependent_checks_not_run(
 	results = {result.check_id: result for result in verdict.results}
 
 	missing_component = results["python.component_1.path"]
-	assert missing_component.status is runner.Status.UNCHECKED
+	assert missing_component.status is contracts.Status.UNCHECKED
 	assert missing_component.telemetry is not None
 	assert missing_component.telemetry.scope == "missing-app"
 	for suffix in ("mypy",):
 		result = results[f"python.component_1.{suffix}"]
-		assert result.status is runner.Status.UNCHECKED
+		assert result.status is contracts.Status.UNCHECKED
 		assert result.telemetry is not None
 		assert result.telemetry.disposition == "not-run"
 		assert result.telemetry.reason == "declared component path is unavailable"

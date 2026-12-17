@@ -21,7 +21,7 @@ def main() -> None:
 	root = Path(__file__).resolve().parents[1]
 	with zipfile.ZipFile(args.output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
 		archive.writestr("__main__.py", ENTRY)
-		for path in sorted((root / "quality_gate").glob("*.py")):
+		for path in sorted((root / "quality_gate").rglob("*.py")):
 			archive.write(path, path.relative_to(root))
 
 

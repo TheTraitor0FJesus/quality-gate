@@ -15,8 +15,8 @@ from test_publication_github import (
 	_controlled_exit_command,
 )
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_github import (
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_github import (
 	MAX_IMAGE_WRITER_TIMEOUT_SECONDS,
 	BoundedCommand,
 	GitHubCLI,

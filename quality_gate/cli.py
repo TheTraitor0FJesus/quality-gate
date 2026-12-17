@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-	from .contracts import ValidationError
-	from .distribution import DistributionError
-	from .runner import QualityGateError
-	from .runtime import RuntimeUnavailable
-	from .temp_workspace import TemporaryWorkspaceError
+	from .core.contracts import ValidationError
+	from .environments.distribution import DistributionError
+	from .environments.runtime import RuntimeUnavailable
+	from .execution.runner_domain import QualityGateError
+	from .process.temp_workspace import TemporaryWorkspaceError
 
 # Keep the documented script entry point usable while the package uses relative imports.
 if __package__ in {None, ""}:
@@ -115,7 +115,7 @@ def parser(*, launcher: bool = False) -> argparse.ArgumentParser:
 
 
 def _sync(arguments: argparse.Namespace) -> None:
-	from .distribution import DistributionError, PolicyCache
+	from .environments.distribution import DistributionError, PolicyCache
 
 	cache = PolicyCache(arguments.cache_dir)
 	if arguments.prune:
@@ -142,13 +142,13 @@ def _sync(arguments: argparse.Namespace) -> None:
 
 
 def _doctor(root: Path | None, cache_dir: Path | None) -> int:
-	from .contracts import ValidationError, load_manifest
-	from .distribution import DistributionError, PolicyCache
-	from .runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
+	from .core.contracts import ValidationError, load_manifest
+	from .environments.distribution import DistributionError, PolicyCache
+	from .environments.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
 
 	actual_root = root.resolve() if root is not None else None
 	try:
-		from .runner import repository_root
+		from .execution.runner_domain import repository_root
 
 		actual_root = repository_root(actual_root)
 		manifest = load_manifest(actual_root)
@@ -174,8 +174,8 @@ def _doctor(root: Path | None, cache_dir: Path | None) -> int:
 
 
 def _setup(root: Path | None, cache_dir: Path | None) -> None:
-	from .launcher import prepare
-	from .runner import repository_root
+	from .environments.launcher import prepare
+	from .execution.runner_domain import repository_root
 
 	actual_root = repository_root(root)
 	environment = prepare(
@@ -187,7 +187,7 @@ def _setup(root: Path | None, cache_dir: Path | None) -> None:
 
 
 def _migrate(root: Path | None) -> None:
-	from .migration import migration_proposal
+	from .core.migration import migration_proposal
 
 	sys.stdout.write(migration_proposal(root or Path(".")))
 
@@ -197,7 +197,9 @@ def _version() -> None:
 
 
 def _dispatch(arguments: argparse.Namespace) -> int:
-	from .runner import audit, check, format_paths, validate
+	from .execution.runner import audit, check
+	from .execution.runner_process import validate
+	from .execution.runner_python_checks import format_paths
 
 	handlers = {
 		"validate": lambda: validate(arguments.root),
@@ -234,9 +236,9 @@ def _run_edit_command(command: str) -> int:
 
 
 def _run_edit_setup(arguments: argparse.Namespace) -> int:
-	from .distribution import DistributionError, PolicyCache
-	from .edit_policy import setup_tool
-	from .edit_protocol import EditError
+	from .core.edit_protocol import EditError
+	from .environments.distribution import DistributionError, PolicyCache
+	from .environments.edit_policy import setup_tool
 
 	try:
 		tool = setup_tool(PolicyCache(arguments.cache_dir), arguments.policy_release)
@@ -248,8 +250,8 @@ def _run_edit_setup(arguments: argparse.Namespace) -> int:
 
 
 def _dispatch_with_workspace(arguments: argparse.Namespace) -> int:
-	from .runner import repository_root
-	from .temp_workspace import temporary_workspace
+	from .execution.runner_domain import repository_root
+	from .process.temp_workspace import temporary_workspace
 
 	if arguments.command in {"check", "audit"}:
 		return _dispatch(arguments)
@@ -261,9 +263,10 @@ def _dispatch_with_workspace(arguments: argparse.Namespace) -> int:
 
 
 def _render_workspace_error(arguments: argparse.Namespace, error: TemporaryWorkspaceError) -> int:
-	from .contracts import Verdict
-	from .reporting import render
-	from .runner import EXIT_UNCHECKED, QualityGateError, _error_result
+	from .core.contracts import Verdict
+	from .core.reporting import render
+	from .execution.runner_domain import EXIT_UNCHECKED, QualityGateError
+	from .execution.runner_process import _error_result
 
 	if arguments.command in {"check", "audit"}:
 		quality_error = QualityGateError(
@@ -305,11 +308,12 @@ def _render_quality_error(
 	arguments: argparse.Namespace,
 	error: QualityGateError | DistributionError | RuntimeUnavailable,
 ) -> int:
-	from .contracts import Verdict
-	from .distribution import DistributionError
-	from .reporting import render
-	from .runner import QualityGateError, _error_result
-	from .runtime import RuntimeUnavailable
+	from .core.contracts import Verdict
+	from .core.reporting import render
+	from .environments.distribution import DistributionError
+	from .environments.runtime import RuntimeUnavailable
+	from .execution.runner_domain import QualityGateError
+	from .execution.runner_process import _error_result
 
 	if isinstance(error, (DistributionError, RuntimeUnavailable)):
 		error = QualityGateError(
@@ -326,11 +330,11 @@ def _render_quality_error(
 
 
 def _run_standard_command(arguments: argparse.Namespace) -> int:
-	from .contracts import ValidationError
-	from .distribution import DistributionError
-	from .runner import QualityGateError
-	from .runtime import RuntimeUnavailable
-	from .temp_workspace import TemporaryWorkspaceError
+	from .core.contracts import ValidationError
+	from .environments.distribution import DistributionError
+	from .environments.runtime import RuntimeUnavailable
+	from .execution.runner_domain import QualityGateError
+	from .process.temp_workspace import TemporaryWorkspaceError
 
 	try:
 		return _dispatch_with_workspace(arguments)
@@ -345,8 +349,8 @@ def _run_standard_command(arguments: argparse.Namespace) -> int:
 def main() -> int:
 	arguments = parser().parse_args()
 	if arguments.command == "release":
-		from .publication import PublicationError
-		from .release_prepare import prepare_local
+		from .publishing.publication import PublicationError
+		from .publishing.release_prepare import prepare_local
 
 		if arguments.increment and (arguments.resume or arguments.undo):
 			parser().error("an increment cannot be combined with --resume or --undo")

@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import admission, runner
-from quality_gate.admission import AdmissionConfigurationError, AdmissionError
+from quality_gate.environments import admission, probe_environment
+from quality_gate.environments.admission import AdmissionConfigurationError, AdmissionError
 
 MAX_RELEASE_CLEANUP_SECONDS = 2
 UNCHECKED_EXIT = 2
@@ -21,7 +21,7 @@ _HOLDER_SCRIPT = "\n".join(
 	(
 		"import sys",
 		"from pathlib import Path",
-		"from quality_gate.admission import gate_admission",
+		"from quality_gate.environments.admission import gate_admission",
 		"with gate_admission(cache_root=Path(sys.argv[1])):",
 		"\tPath(sys.argv[2]).write_text('acquired', encoding='ascii')",
 		"\tsys.stdin.readline()",
@@ -31,7 +31,7 @@ _CONTROL_HOLDER_SCRIPT = "\n".join(
 	(
 		"import sys",
 		"from pathlib import Path",
-		"from quality_gate import admission",
+		"from quality_gate.environments import admission",
 		"root = Path(sys.argv[1])",
 		"root.mkdir(parents=True, exist_ok=True)",
 		"handle = admission._try_open_locked_file(root / admission._CONTROL_LOCK_NAME)",
@@ -45,7 +45,7 @@ _SLOT_PROBE_SCRIPT = "\n".join(
 	(
 		"import sys",
 		"from pathlib import Path",
-		"from quality_gate import admission",
+		"from quality_gate.environments import admission",
 		"root = Path(sys.argv[1])",
 		"slot = int(sys.argv[2])",
 		"handle = admission._try_open_slot(root, slot)",
@@ -447,7 +447,7 @@ def test_nested_ci_check_skips_a_full_local_queue(
 	project_root = _nested_project(tmp_path / "ci-project")
 	with _full_capacity(tmp_path):
 		monkeypatch.setenv(ci_variable, "true")
-		environment = runner._safe_environment(str(tmp_path / "ci-temporary"))
+		environment = probe_environment._safe_environment(str(tmp_path / "ci-temporary"))
 		assert "CI" not in environment
 		assert "GITHUB_ACTIONS" not in environment
 		assert admission.running_in_ci(environment)
@@ -493,7 +493,7 @@ def test_nested_cli_check_uses_its_live_parent_lease(
 
 	try:
 		with admission.gate_admission(cache_root=cache_root):
-			environment = runner._safe_environment(str(tmp_path / "nested-temporary"))
+			environment = probe_environment._safe_environment(str(tmp_path / "nested-temporary"))
 			assert environment[admission._LEASE_ROOT_ENVIRONMENT] == str(cache_root.resolve())
 			assert environment[admission._LEASE_SLOT_ENVIRONMENT] == "3"
 			assert environment[admission._LEASE_PROOF_ENVIRONMENT]

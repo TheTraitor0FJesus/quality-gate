@@ -9,9 +9,12 @@ from types import SimpleNamespace
 import pytest
 from test_runner import FIXTURES
 
-from quality_gate import operation as operation_module
-from quality_gate import runner
-from quality_gate.operation import GateOperation
+from quality_gate.core import contracts
+from quality_gate.environments import admission
+from quality_gate.execution import runner, runner_domain, runner_process
+from quality_gate.process import operation as operation_module
+from quality_gate.process import snapshot, temp_workspace
+from quality_gate.process.operation import GateOperation
 
 EXPECTED_COMMAND_TIMEOUT_SECONDS = 17
 EXPECTED_GATE_TIMEOUT_SECONDS = 7
@@ -24,12 +27,12 @@ def test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity(
 ) -> None:
 	observed: dict[str, object] = {}
 	index_digest = b"\xab" * 32
-	passed = runner.Verdict(
-		(runner.CheckResult("operation.fixture", runner.Status.PASSED, "check completed"),)
+	passed = contracts.Verdict(
+		(contracts.CheckResult("operation.fixture", contracts.Status.PASSED, "check completed"),)
 	)
 
-	def snapshot(root: Path, **kwargs: object) -> AbstractContextManager[SimpleNamespace]:
-		operation = runner.current_operation()
+	def fake_snapshot(root: Path, **kwargs: object) -> AbstractContextManager[SimpleNamespace]:
+		operation = operation_module.current_operation()
 		assert operation is not None
 		observed.update(kwargs)
 		observed["operation_deadline"] = operation.deadline
@@ -42,14 +45,16 @@ def test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity(
 			)
 		)
 
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
-	monkeypatch.setattr(runner, "temporary_workspace", lambda *_args, **_kwargs: nullcontext())
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
 	monkeypatch.setattr(
-		runner,
+		temp_workspace, "temporary_workspace", lambda *_args, **_kwargs: nullcontext()
+	)
+	monkeypatch.setattr(
+		runner_process,
 		"_configure_operation_budget",
 		lambda _root, operation: operation.configure_budget(30, 17),
 	)
-	monkeypatch.setattr(runner, "candidate_snapshot", snapshot)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", fake_snapshot)
 	monkeypatch.setattr(runner, "_check_snapshot", lambda *_args, **_kwargs: passed)
 
 	verdict = runner._run_snapshot(tmp_path)
@@ -76,7 +81,7 @@ def test_review_snapshot_manifest_replaces_preliminary_budget(
 	monkeypatch.setattr(operation_module.time, "monotonic", lambda: now[0])
 	gate = GateOperation(tmp_path, "check", cleanup_seconds=0)
 	gate.configure_budget(600, 120)
-	results = runner._OperationResults(tmp_path)
+	results = runner_domain._OperationResults(tmp_path)
 	completed = False
 	with gate:
 		now[0] = 103.0

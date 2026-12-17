@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contracts import CheckResult, Manifest, load_manifest
-from quality_gate.integrity import workflow_result
+from quality_gate.checks.integrity import workflow_result
+from quality_gate.core.contracts import CheckResult, Manifest, load_manifest
 
 FIXTURES = Path(__file__).parent / "fixtures"
 REPOSITORY = Path(__file__).resolve().parents[1]

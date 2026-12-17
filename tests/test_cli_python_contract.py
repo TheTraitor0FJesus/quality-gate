@@ -18,7 +18,7 @@ from cli_feature_support72 import (
 	_patch_runtime,
 )
 
-from quality_gate.runner_dependency import MAX_DEPTRY_REPORT_BYTES
+from quality_gate.execution.runner_dependency import MAX_DEPTRY_REPORT_BYTES
 
 
 def test_cli_summarizes_declared_components_without_individual_passed_lines(

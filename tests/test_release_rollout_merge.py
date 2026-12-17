@@ -10,7 +10,7 @@ from test_release_rollout import NEXT_PROVIDER_SHA, PROVIDER, PROVIDER_SHA, Fake
 
 from quality_gate import consumer_rollout
 from quality_gate.consumer_rollout import Consumer, _consumer_updates
-from quality_gate.publication import PublicationError
+from quality_gate.publishing.publication import PublicationError
 from quality_gate.release_rollout import RolloutError, _commit_updates, _update_rollout
 from quality_gate.release_rollout_merge import _merge_entry, _Overlay
 

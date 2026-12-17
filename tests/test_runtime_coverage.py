@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contracts import Manifest, load_manifest
-from quality_gate.distribution import ExternalTool, ReleaseManifest
-from quality_gate.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
+from quality_gate.core.contracts import Manifest, load_manifest
+from quality_gate.environments.distribution import ExternalTool, ReleaseManifest
+from quality_gate.environments.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
 
 
 def _coverage_wheel(directory: Path, version: str) -> Path:

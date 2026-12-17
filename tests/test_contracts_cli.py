@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from quality_gate import __version__
-from quality_gate.contracts import (
+from quality_gate.core.contracts import (
 	SCHEMA_VERSION,
 	CheckResult,
 	Finding,
@@ -23,7 +23,7 @@ from quality_gate.contracts import (
 	Verdict,
 	fingerprint_secret,
 )
-from quality_gate.distribution import PolicyCache
+from quality_gate.environments.distribution import PolicyCache
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 EXIT_QUALITY_FAILURE = 1

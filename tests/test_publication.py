@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from quality_gate.publication import PublicationError, prepare
-from quality_gate.publication_evidence import verify_producer
+from quality_gate.publishing.publication import PublicationError, prepare
+from quality_gate.publishing.publication_evidence import verify_producer
 
 PUBLICATION = (
 	"owner merge authorizes publication after the merged commit passes the required release checks."

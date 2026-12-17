@@ -21,10 +21,10 @@ from typing import TextIO
 
 import pytest
 
-from quality_gate import admission
-from quality_gate.contracts import DEFAULT_GATE_TIMEOUT_SECONDS
+from quality_gate.core.contracts import DEFAULT_GATE_TIMEOUT_SECONDS
+from quality_gate.environments import admission
 from quality_gate.hooks import commit_gate_timeout_seconds
-from quality_gate.operation import OPERATION_CLEANUP_SECONDS
+from quality_gate.process.operation import OPERATION_CLEANUP_SECONDS
 
 _GATE_TIMEOUT_SECONDS = 3
 _QUEUE_TIMEOUT_SECONDS = 3
@@ -121,7 +121,7 @@ def _start_slot_holder(
 	code = (
 		"from pathlib import Path\n"
 		"import sys\n"
-		"from quality_gate.admission import gate_admission\n"
+		"from quality_gate.environments.admission import gate_admission\n"
 		"with gate_admission(cache_root=Path(sys.argv[1])):\n"
 		"    print('ready', flush=True)\n"
 		"    sys.stdin.readline()\n"

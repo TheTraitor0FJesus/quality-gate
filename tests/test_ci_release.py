@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import ci_release, runner
-from quality_gate.release_contract import (
+from quality_gate.ci import ci_release
+from quality_gate.core.release_contract import (
 	UNIFIED_RELEASE_POLICY_FILES,
 	release_dependencies,
 	release_tools,
 )
+from quality_gate.execution import runner_domain
 
 RELEASE = "v2.0.0"
 ASSET = f"quality-gate-{RELEASE}-Linux.zip"
@@ -331,7 +332,7 @@ def test_ci_release_verifier_rejects_an_unexpected_unified_file(tmp_path: Path) 
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert not target.exists()
 
 
@@ -384,7 +385,7 @@ def test_ci_release_verifier_rejects_an_incomplete_unified_inventory(tmp_path: P
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert not target.exists()
 
 
@@ -440,7 +441,7 @@ def test_ci_release_verifier_rejects_untrusted_metadata_before_extraction(
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert "unchecked" in capsys.readouterr().err
 	assert not target.exists()
 
@@ -468,7 +469,7 @@ def test_ci_release_verifier_rejects_manifest_version_before_extraction(tmp_path
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert not target.exists()
 
 
@@ -497,7 +498,7 @@ def test_ci_release_verifier_rejects_unsafe_archive_member_before_extraction(
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert not target.exists()
 
 
@@ -529,7 +530,7 @@ def test_ci_release_verifier_rejects_unsafe_tool_path_without_chmod_outside_targ
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert external.stat().st_mode == initial_mode
 
 
@@ -558,5 +559,5 @@ def test_ci_release_verifier_rejects_invalid_manifest_entries_before_extraction(
 		]
 	)
 
-	assert result == runner.EXIT_UNCHECKED
+	assert result == runner_domain.EXIT_UNCHECKED
 	assert not target.exists()

@@ -11,6 +11,8 @@ from cli_feature_support72 import (
 	_patch_runtime,
 )
 
+from quality_gate.execution import runner_domain
+
 
 @pytest.mark.parametrize("profile", [False, True])
 @pytest.mark.parametrize("lint_failure", [False, True])
@@ -21,7 +23,6 @@ def test_gate_never_starts_pytest_or_coverage(
 	profile: bool,
 	lint_failure: bool,
 ) -> None:
-	from quality_gate import runner
 
 	root = _disposable_repository(tmp_path, "python-tests")
 	(root / "tests" / "test_app.py").write_text(
@@ -32,7 +33,7 @@ def test_gate_never_starts_pytest_or_coverage(
 
 	def tool(command: list[str], *_args: object) -> None:
 		if lint_failure and "ruff" in command and "check" in command:
-			raise runner.QualityGateError("lint finding", check_id="runtime.command")
+			raise runner_domain.QualityGateError("lint finding", check_id="runtime.command")
 
 	_patch_runtime(monkeypatch, root, commands, tool, _coverage_release_manifest())
 	exit_code, output = _invoke(root, monkeypatch, capsys, verbose=True, profile=profile)

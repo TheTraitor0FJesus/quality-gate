@@ -94,7 +94,7 @@ def test_replaced_journal_prevents_success(
 def test_state_moved_before_journal_install_keeps_plan_with_lock(
 	consumer: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-	from quality_gate import release_prepare
+	from quality_gate.publishing import release_prepare
 
 	state = consumer / "temp"
 	held = consumer / "held-state"

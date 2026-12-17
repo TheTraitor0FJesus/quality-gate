@@ -10,12 +10,13 @@ from typing import IO
 
 import pytest
 
-from quality_gate.contract_models import Status
-from quality_gate.contract_supplemental import ValidationError
-from quality_gate.contracts import load_manifest
-from quality_gate.environment_example_inputs import parse_example_keys
-from quality_gate.environment_example_readers import inspect_environment_reads
-from quality_gate.environment_examples import environment_example_result
+from quality_gate.checks.environment_example_readers import inspect_environment_reads
+from quality_gate.checks.environment_examples import environment_example_result
+from quality_gate.core.contract_models import Status
+from quality_gate.core.contract_supplemental import ValidationError
+from quality_gate.core.contracts import load_manifest
+from quality_gate.core.environment_example_inputs import parse_example_keys
+from quality_gate.execution import runner
 
 
 def _environment_fixture(
@@ -514,14 +515,11 @@ def test_snapshot_environment_check_reads_candidate_snapshot_not_working_tree(
 	copytree(working, candidate)
 	(candidate / ".env.example").write_text("", encoding="utf-8")
 
-	import quality_gate.runner as runner
-	import quality_gate.runner_snapshot as runner_snapshot
-
-	monkeypatch.setattr(runner_snapshot, "_python_scope", lambda *_args: None)
+	monkeypatch.setattr(runner, "_python_scope", lambda *_args: None)
 	monkeypatch.setattr(runner, "_append_snapshot_baseline_checks", lambda *_args, **_kwargs: None)
 	monkeypatch.setattr(runner, "_prepare_snapshot_environment", lambda *_args, **_kwargs: None)
 
-	verdict = runner_snapshot._check_snapshot(candidate)
+	verdict = runner._check_snapshot(candidate)
 
 	check = next(
 		result

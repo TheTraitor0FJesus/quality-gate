@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contracts import ValidationError
+from quality_gate.core.contracts import ValidationError
 from quality_gate.hook_setup import HookIntegrationError, install_hooks
 from quality_gate.hooks import (
 	HookInputError,
@@ -20,7 +20,7 @@ from quality_gate.hooks import (
 	read_push_refs,
 	run_commit_gate,
 )
-from quality_gate.operation import OPERATION_CLEANUP_SECONDS
+from quality_gate.process.operation import OPERATION_CLEANUP_SECONDS
 
 MAX_PUSH_LINES = 256
 OVERSIZED_PUSH_LINE_BYTES = 4097

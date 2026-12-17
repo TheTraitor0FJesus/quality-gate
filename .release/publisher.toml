@@ -18,12 +18,12 @@ key = "quality.policy_release"
 prefix = "v"
 
 [[projections]]
-path = "quality_gate/release_contract.py"
+path = "quality_gate/core/release_contract.py"
 format = "python"
 key = "UNIFIED_RELEASE_PACKAGE_VERSION"
 
 [[projections]]
-path = "quality_gate/release_contract.py"
+path = "quality_gate/core/release_contract.py"
 format = "python"
 key = "UNIFIED_RELEASE"
 prefix = "v"

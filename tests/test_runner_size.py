@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from quality_gate import runner
+from quality_gate.execution import runner
 
 MAX_RUNNER_SOURCE_BYTES = 20_000
 

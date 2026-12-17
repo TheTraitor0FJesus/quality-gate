@@ -42,7 +42,7 @@ No tests, typing, secret scanning, manifest changes or dependency installation o
 ## Result
 
 The completed response has these exact fields. The producers are
-[edit_check.py](../quality_gate/edit_check.py) and
+[edit_check.py](../quality_gate/editing/edit_check.py) and
 [edit_cli.py](../quality_gate/edit_cli.py).
 
 | Field | Value and constraints |
@@ -71,11 +71,11 @@ Its file path is the enclosing `files[]` record's `path` field.
 Selection identities contain `policy_release`, `release_sha256`, `policy_sha256`,
 `ruff_version`, `ruff_sha256`, `python`, `python_version`, `python_sha256` and
 `runtime_fingerprint`.
-Their exact construction is in [edit_invocation.py](../quality_gate/edit_invocation.py).
+Their exact construction is in [edit_invocation.py](../quality_gate/editing/edit_invocation.py).
 They must be compared as complete identities rather than reduced to a version string.
 
 An early unchecked response uses the smaller envelope from
-[edit_protocol.unchecked](../quality_gate/edit_protocol.py): `schema`, `status`,
+[edit_protocol.unchecked](../quality_gate/core/edit_protocol.py): `schema`, `status`,
 `reason`, `action`, `files` and `writes_may_have_occurred`, plus transport
 `elapsed_ms` and explicit `phase` when known. Transport failures may also carry
 `stage` identifying the failure stage. It need not carry `engine_version`,
@@ -105,7 +105,7 @@ file, 1 MiB/config batch, 512 KiB/tool stream, 200 findings and 256 KiB/result.
 Legacy and write modes have a ten-second limit; validation has thirty seconds.
 Exceeded limits, partial output and timeout are unchecked, without truncation into success.
 
-The exact accepted policy set belongs to [edit_protocol.py](../quality_gate/edit_protocol.py).
+The exact accepted policy set belongs to [edit_protocol.py](../quality_gate/core/edit_protocol.py).
 A supported pin also requires a verified cached release. Use
 [edit-setup](cli.md#edit-setup) for explicit native Ruff preparation.
 See [evidence reuse](edit-check-evidence.md#unchanged-content-reuse) and

@@ -1,7 +1,8 @@
 """Shared local and CI quality gate."""
 
 from . import _host as _host
-from .contracts import (
+from .checks.secrets import secret_audit_result, secret_candidate_result, secret_history_result
+from .core.contracts import (
 	CheckResult,
 	Finding,
 	Manifest,
@@ -15,11 +16,15 @@ from .contracts import (
 	load_manifest,
 	redact,
 )
-from .distribution import DistributionError, PolicyCache, ReleaseManifest
-from .runtime import RuntimeInspection, RuntimeManager, RuntimeUnavailable, runtime_fingerprint
-from .secrets import secret_audit_result, secret_candidate_result, secret_history_result
+from .environments.distribution import DistributionError, PolicyCache, ReleaseManifest
+from .environments.runtime import (
+	RuntimeInspection,
+	RuntimeManager,
+	RuntimeUnavailable,
+	runtime_fingerprint,
+)
 
-__version__ = "5.2.0"
+__version__ = "6.0.0"
 
 __all__ = [
 	"CheckResult",

@@ -8,9 +8,9 @@ from typing import cast
 
 import pytest
 
-from quality_gate import publication_command, publication_github, publication_process
-from quality_gate.publication import PublicationError
-from quality_gate.publication_github import (
+from quality_gate.publishing import publication_command, publication_github, publication_process
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_github import (
 	BoundedCommand,
 	EscapeSequenceError,
 	MissingResourceError,

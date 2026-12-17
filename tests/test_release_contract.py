@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.distribution import DistributionError, verify_release
-from quality_gate.release_contract import (
+from quality_gate.core.release_contract import (
 	UNIFIED_RELEASE,
 	UNIFIED_RELEASE_PACKAGE_VERSION,
 	UNIFIED_RELEASE_POLICY_FILES,
@@ -17,6 +16,7 @@ from quality_gate.release_contract import (
 	release_tools,
 	validate_release_inventory,
 )
+from quality_gate.environments.distribution import DistributionError, verify_release
 
 
 def _files(package_version: str = "2.0.6") -> list[tuple[str, str]]:

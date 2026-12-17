@@ -27,6 +27,6 @@ tests; the original personal motivation is not independently recorded. This does
 not assert that every alternative above was discussed at that time.
 The current [candidate concepts](../concepts.md#candidates-and-working-tree-feedback)
 and [workspace contract](../internal-contracts.md#workspace-ownership) own behavior.
-Implementation belongs to [snapshot.py](../../quality_gate/snapshot.py), with
+Implementation belongs to [snapshot.py](../../quality_gate/process/snapshot.py), with
 [partial-staging and preservation tests](../../tests/snapshot_feature_split72_cases1.py)
 exposed through [test_snapshot.py](../../tests/test_snapshot.py).

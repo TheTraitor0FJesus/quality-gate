@@ -19,9 +19,9 @@ from test_native_gate_queue import (
 	_prepare_native_fixture,
 )
 
-from quality_gate.contracts import load_manifest
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 from quality_gate.hooks import commit_gate_timeout_seconds
-from quality_gate.runtime import RuntimeManager
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ tests_applicable = true
 				"-I",
 				"-c",
 				"import sys; sys.path.insert(0,sys.argv[1]); "
-				"from quality_gate.launcher import prepare; from pathlib import Path; "
+				"from quality_gate.environments.launcher import prepare; from pathlib import Path; "
 				"prepare(Path.cwd(), create_runtimes=True)",
 				str(bridge._release_wheel(manifest.policy_release)),
 			],

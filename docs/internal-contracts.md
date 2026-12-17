@@ -25,7 +25,7 @@ files remain beside their persistent targets. `sync`, `setup`, rollback, confirm
 `phase: "write"` applies approved Ruff fixes and formatting only; `phase: "validate"` is
 read-only. Omitting `phase` preserves the earlier synchronous writer-and-diagnostics behavior.
 
-Sources: [workspace manager](../quality_gate/temp_workspace.py) and
+Sources: [workspace manager](../quality_gate/process/temp_workspace.py) and
 [ownership tests](../tests/test_temp_workspace.py).
 
 ## Deadlines and result ownership
@@ -65,8 +65,8 @@ Gate v5 never executes pytest or Coverage. Independent execution belongs to
 its stage stack, process-start observations and cleanup registrations describe
 nested work and cannot attribute independent concurrent checks correctly.
 
-Sources: [operation](../quality_gate/operation.py),
-[process supervision](../quality_gate/runner_process.py) and
+Sources: [operation](../quality_gate/process/operation.py),
+[process supervision](../quality_gate/execution/runner_process.py) and
 [operation tests](../tests/test_runner_operation.py).
 
 Working-tree edit commands stop worker execution before the request deadline to reserve
@@ -107,19 +107,19 @@ artifacts as an untrusted Linux download cache for Provider bootstrap. Consumers
 release directly: transferring a second copy from Actions would save no package downloads. Only the quality job publishes a miss, before
 component setup. Concurrent runs can publish equivalent bundles. Neither the writer nor the
 artifact name authenticates any bytes. Each job obtains fresh immutable release metadata and
-[checks the bundle](../quality_gate/ci_preparation.py) against the archive digest and the hash-locked build backend. The archive already contains the Engine, pinned tool
+[checks the bundle](../quality_gate/ci/ci_preparation.py) against the archive digest and the hash-locked build backend. The archive already contains the Engine, pinned tool
 artifacts and dependency wheels. Other project dependencies still use normal resolution:
 a mutable index or local project cannot be authenticated by a cache key.
 
 Never unpack the outer artifact into the workspace or restore pip state, environments or results.
 Use a fresh private destination for each attempt. A failed lookup or incomplete restore falls
-back to independent downloads. Both paths require the same [release verification](../quality_gate/ci_release.py),
+back to independent downloads. Both paths require the same [release verification](../quality_gate/ci/ci_release.py),
 offline policy installation and job-local setup selected by the plan. A cache hit reports avoided
 origin downloads, not a passed check. See [preparation tests](../tests/test_ci_preparation.py).
 
 ## Prepared runtime integrity
 
-[RuntimeManager](../quality_gate/runtime.py) uses one exclusive lock per checkout runtime namespace
+[RuntimeManager](../quality_gate/environments/runtime.py) uses one exclusive lock per checkout runtime namespace
 for setup. Engine consumers hold shared locks through use; Gate releases them after cleanup.
 Setup signs the empty directory inside an authenticated workspace before moving it into
 the generation namespace without replacement. Install directly at the final path because
@@ -128,7 +128,7 @@ killing the setup controller cannot admit recovery while an installer is still r
 On interruption, stop the installer process group, including nested writers such as
 ensurepip that do not inherit the lock. Leave interrupted cleanup to the next setup
 under a newly acquired exclusive lock. The
-[storage transaction](../quality_gate/runtime_storage.py) authenticates directory identities
+[storage transaction](../quality_gate/environments/runtime_storage.py) authenticates directory identities
 and switches the complete selection after validation. A retained installation can belong to
 both selections during the switch. Interrupted installation and obsolete generations are
 reclaimed before more replacements are admitted. Ambiguous ownership blocks cleanup.
@@ -183,5 +183,5 @@ The default cache is under XDG_CACHE_HOME, with `~/.cache` as fallback. See
 [evidence](verification-evidence.md) for result reuse,
 which is distinct from a native tool's internal cache.
 
-Sources: [cache owner](../quality_gate/native_cache.py) and
-[Python tool execution](../quality_gate/runner_python_tools.py).
+Sources: [cache owner](../quality_gate/process/native_cache.py) and
+[Python tool execution](../quality_gate/execution/runner_python_tools.py).

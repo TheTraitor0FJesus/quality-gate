@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from .output_redaction import redact
+from .core.output_redaction import redact
 from .release_static_diagnostics import static_check_diagnostic_line, static_check_record
 
 MAX_PYTEST_FAILURE_DIAGNOSTIC_BYTES = 12 * 1024

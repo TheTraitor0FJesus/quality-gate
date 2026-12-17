@@ -14,8 +14,8 @@ from quality_gate.consumer_rollout import (
 	load_consumers,
 	update_workflow_references,
 )
+from quality_gate.core.workflow_yaml import workflow_document
 from quality_gate.release_rollout import GitHub, RolloutError, _update_rollout
-from quality_gate.workflow_yaml import workflow_document
 
 UNSUPPORTED_SYMLINK_EXIT = 3
 
@@ -53,7 +53,7 @@ def test_consumer_rollout_result_passes_real_workflow_integrity_or_refuses_write
 ) -> None:
 	from test_integrity import _manifest
 
-	from quality_gate.integrity import workflow_result
+	from quality_gate.checks.integrity import workflow_result
 
 	on = "on:\n  pull_request:\n  push:\n"
 	concurrency = "concurrency:\n  group: quality-${{ github.ref }}\n  cancel-in-progress: true\n"
@@ -331,7 +331,7 @@ def test_consumer_rollout_rejects_unsafe_or_ambiguous_yaml(extra: str) -> None:
 def test_integrity_rejects_duplicate_keys_and_unsupported_permission_layout(
 	tmp_path: Path, permissions: str, message: str
 ) -> None:
-	from quality_gate.integrity_workflow_parser import _parse_workflow
+	from quality_gate.checks.integrity_workflow_parser import _parse_workflow
 
 	path = tmp_path / "quality.yml"
 	path.write_text(

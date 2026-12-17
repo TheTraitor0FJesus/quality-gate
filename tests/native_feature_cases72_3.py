@@ -148,6 +148,9 @@ from native_feature_support72 import (
 	time as time,
 )
 
+from quality_gate.execution import runner_process
+from quality_gate.process import cache_maintenance, cache_namespace
+
 
 def test_unowned_native_cache_directory_is_preserved_and_not_used(tmp_path: Path) -> None:
 	cache = NativeToolCache(tmp_path / "provider-cache")
@@ -229,7 +232,7 @@ def test_cache_eviction_removes_only_inactive_provider_owned_namespaces(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	monkeypatch.setattr(native_cache_module, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 4)
+	monkeypatch.setattr(cache_maintenance, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 4)
 	cache = NativeToolCache(tmp_path / "provider-cache")
 	identities = tuple(
 		replace(_identity(), effective_options=("check", f"--config={index}.toml"))
@@ -242,7 +245,7 @@ def test_cache_eviction_removes_only_inactive_provider_owned_namespaces(
 			assert selection.storage == "persistent"
 	assert all(path.is_dir() for path in paths)
 
-	monkeypatch.setattr(native_cache_module, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 2)
+	monkeypatch.setattr(cache_maintenance, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 2)
 	new_identity = replace(
 		_identity(),
 		effective_options=("check", "--config=new.toml"),
@@ -284,7 +287,7 @@ def test_cache_eviction_preserves_namespace_replaced_before_quarantine(
 			foreign_state.write_text("keep", encoding="utf-8")
 		original_rename(source, destination)
 
-	monkeypatch.setattr(native_cache_module.os, "rename", replace_namespace_before_quarantine)
+	monkeypatch.setattr(cache_namespace.os, "rename", replace_namespace_before_quarantine)
 
 	assert not cache._try_evict(namespace_path, identity)
 	assert replaced
@@ -370,7 +373,7 @@ def test_cache_preserves_unowned_empty_eviction_directory(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	monkeypatch.setattr(native_cache_module, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 1)
+	monkeypatch.setattr(cache_maintenance, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 1)
 	cache = NativeToolCache(tmp_path / "provider-cache")
 	identity = _identity()
 	repository_tool_root = cache._repository_tool_root(identity)
@@ -414,7 +417,7 @@ def test_concurrent_worktrees_use_private_cache_when_namespace_is_busy(
 	child_script = (
 		"import json, sys; "
 		"from pathlib import Path; "
-		"from quality_gate.native_cache import NativeToolCache, NativeToolCacheIdentity; "
+		"from quality_gate.process.native_cache import NativeToolCache, NativeToolCacheIdentity; "
 		"identity = NativeToolCacheIdentity(**json.loads(sys.argv[2])); "
 		"cache = NativeToolCache(Path(sys.argv[1]), lease_timeout_seconds=0); "
 		"context = cache.lease(identity, Path(sys.argv[3])); "
@@ -460,7 +463,7 @@ def test_cache_eviction_skips_an_active_namespace(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	monkeypatch.setattr(native_cache_module, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 1)
+	monkeypatch.setattr(cache_maintenance, "_MAX_NAMESPACES_PER_REPOSITORY_TOOL", 1)
 	cache = NativeToolCache(tmp_path / "provider-cache", lease_timeout_seconds=0)
 	first_identity = _identity()
 	second_identity = replace(
@@ -493,8 +496,8 @@ def test_pinned_native_tools_reuse_and_invalidate_snapshot_cache(
 	assert python is not None
 	cache_root = tmp_path / "provider-cache"
 	prepared = replace(prepared, cache_root=cache_root)
-	recorder = _NativeToolRunRecorder(runner.run)
-	monkeypatch.setattr(runner, "run", recorder)
+	recorder = _NativeToolRunRecorder(runner_process.run)
+	monkeypatch.setattr(runner_process, "run", recorder)
 	commands = _native_tool_command_templates(prepared, python)
 	_collect_native_cache_measurements(tmp_path, prepared, recorder, commands)
 	payload_counts = _assert_native_cache_measurements(recorder.observed, cache_root)

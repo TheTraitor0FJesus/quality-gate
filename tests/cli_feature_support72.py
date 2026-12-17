@@ -13,10 +13,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate import runner
+from quality_gate.checks import secrets
 from quality_gate.cli import main
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.core import contracts
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments import launcher
+from quality_gate.environments.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.execution import runner_process
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -121,21 +124,21 @@ def _patch_runtime(
 				return return_value
 		return None
 
-	monkeypatch.setattr(runner, "prepare", prepare)
-	monkeypatch.setattr(runner, "run", run)
+	monkeypatch.setattr(launcher, "prepare", prepare)
+	monkeypatch.setattr(runner_process, "run", run)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_candidate_result",
-		lambda *_args, **_kwargs: runner.CheckResult(
-			"secrets.candidate", runner.Status.PASSED, "no credentials detected"
+		lambda *_args, **_kwargs: contracts.CheckResult(
+			"secrets.candidate", contracts.Status.PASSED, "no credentials detected"
 		),
 	)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_history_result",
-		lambda *_args, **_kwargs: runner.CheckResult(
+		lambda *_args, **_kwargs: contracts.CheckResult(
 			"secrets.history",
-			runner.Status.NOT_APPLICABLE,
+			contracts.Status.NOT_APPLICABLE,
 			"base-to-head history scan is not requested",
 			recovery_action="provide a verified CI base reference when range scanning applies",
 		),
@@ -205,7 +208,7 @@ def _patch_deptry_process(
 			)
 		return returncode, output
 
-	monkeypatch.setattr(runner, "_run_bounded_subprocess", execute)
+	monkeypatch.setattr(runner_process, "_run_bounded_subprocess", execute)
 
 
 def _deptry_issue(code: str, module: str, path: str, line: int | None) -> dict[str, object]:

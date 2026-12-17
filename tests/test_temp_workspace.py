@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 
 import quality_gate.edit_cli as edit_cli
-import quality_gate.temp_workspace as temp_workspace
-from quality_gate.edit_protocol import EditError
+import quality_gate.process.temp_workspace as temp_workspace
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.process.temp_workspace import SYSTEM_TEMP_DIRECTORY, temporary_workspace
 from quality_gate.release import _workspace_parents
-from quality_gate.temp_workspace import SYSTEM_TEMP_DIRECTORY, temporary_workspace
 
 _SECOND_NESTED_LSTAT_CALL = 2
 _SINGLE_LINK_COUNT = 1
@@ -105,8 +105,8 @@ def _publisher_race_script() -> str:
 		(
 			"import errno, os, sys, time",
 			"from pathlib import Path",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"root, coordination = map(Path, sys.argv[1:3])",
 			"pause_after = int(sys.argv[3])",
 			"staging_statted = coordination / 'publisher-staging-statted'",
@@ -135,7 +135,7 @@ def _publisher_race_script() -> str:
 			"            os._exit(88)",
 			"    return metadata",
 			"workspace.os.stat = pause_after_staging_stat",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(root) as work:",
 			"    (work / 'publisher').write_bytes(b'published')",
 		)
@@ -147,7 +147,7 @@ def _recovery_reader_script() -> str:
 		(
 			"import sys",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(Path(sys.argv[1])) as work:",
 			"    (work / 'reader').write_bytes(b'recovered')",
 			"    print(work, flush=True)",
@@ -363,7 +363,7 @@ def test_temporary_workspace_preserves_an_active_process_and_misleading_entries(
 			"import sys",
 			"import time",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"root, ready, release = (Path(value) for value in sys.argv[1:])",
 			"with temporary_workspace(root) as workspace:",
 			"    ready.write_text(str(workspace), encoding='utf-8')",

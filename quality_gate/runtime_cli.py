@@ -7,12 +7,12 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .contract_models import Manifest, PythonComponent
-from .contracts import ValidationError, load_manifest
-from .distribution import DistributionError, PolicyCache, verify_release
-from .runner_context import repository_root
-from .runner_errors import QualityGateError
-from .runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
+from .core.contract_models import Manifest, PythonComponent
+from .core.contracts import ValidationError, load_manifest
+from .environments.distribution import DistributionError, PolicyCache, verify_release
+from .environments.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
+from .execution.runner_context import repository_root
+from .execution.runner_errors import QualityGateError
 
 
 def _policy_record(cache: PolicyCache, version: str) -> dict[str, object]:

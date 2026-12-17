@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate.contracts import Manifest, Status, Verdict, fingerprint_secret, load_manifest
-from quality_gate.reporting import render
-from quality_gate.secrets import (
+from quality_gate.checks.secrets import (
 	secret_audit_result,
 	secret_candidate_result,
 	secret_history_result,
 )
+from quality_gate.core.contracts import Manifest, Status, Verdict, fingerprint_secret, load_manifest
+from quality_gate.core.reporting import render
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -82,7 +82,7 @@ def test_candidate_finding_exposes_only_location_and_fingerprint(
 	prepared = _prepared(tmp_path, scanner)
 	prepared.policy_root = release
 	monkeypatch.setattr(
-		"quality_gate.secrets._run_scanner",
+		"quality_gate.checks.secrets._run_scanner",
 		lambda *args, **kwargs: _run_fake_scanner(report),
 	)
 	result = secret_candidate_result(tmp_path, _manifest(tmp_path), prepared)
@@ -123,7 +123,7 @@ fingerprint = "{fingerprint_secret(reviewed_secret)}"
 """
 
 	monkeypatch.setattr(
-		"quality_gate.secrets._run_scanner",
+		"quality_gate.checks.secrets._run_scanner",
 		lambda *args, **kwargs: _run_fake_scanner(report),
 	)
 	result = secret_candidate_result(tmp_path, _manifest(tmp_path, waiver), prepared)
@@ -166,7 +166,7 @@ fingerprint = "{fingerprint_secret(secret)}"
 """
 
 	monkeypatch.setattr(
-		"quality_gate.secrets._run_scanner",
+		"quality_gate.checks.secrets._run_scanner",
 		lambda *args, **kwargs: _run_fake_scanner(report),
 	)
 	result = secret_candidate_result(tmp_path, _manifest(tmp_path, waiver), prepared)
@@ -221,11 +221,11 @@ def test_history_finding_contains_commit_location_without_secret(
 	prepared = _prepared(tmp_path, scanner)
 	prepared.policy_root = release
 	monkeypatch.setattr(
-		"quality_gate.secrets._resolve_commit",
+		"quality_gate.checks.secrets._resolve_commit",
 		lambda *args: "b" * 40,
 	)
 	monkeypatch.setattr(
-		"quality_gate.secrets._run_scanner",
+		"quality_gate.checks.secrets._run_scanner",
 		lambda *args, **kwargs: _run_fake_scanner(report),
 	)
 
@@ -255,7 +255,7 @@ def test_malformed_scanner_report_is_unchecked(
 	def write_invalid_report(*args: object, **kwargs: object) -> tuple[int, bytes]:
 		return 1, b"not json"
 
-	monkeypatch.setattr("quality_gate.secrets._run_scanner", write_invalid_report)
+	monkeypatch.setattr("quality_gate.checks.secrets._run_scanner", write_invalid_report)
 	result = secret_candidate_result(tmp_path, _manifest(tmp_path), prepared)
 
 	assert result.status is Status.UNCHECKED
@@ -283,7 +283,7 @@ def test_audit_finding_uses_commit_location_and_hash(
 	release.mkdir()
 	(release / scanner.name).write_bytes(scanner.read_bytes())
 	prepared = _prepared(tmp_path, scanner)
-	monkeypatch.setattr("quality_gate.secrets._is_shallow", lambda *args: False)
+	monkeypatch.setattr("quality_gate.checks.secrets._is_shallow", lambda *args: False)
 
 	def run_scanner(command: list[str], *args: object, **kwargs: object) -> tuple[int, bytes]:
 		assert command[1] == "git"
@@ -293,7 +293,7 @@ def test_audit_finding_uses_commit_location_and_hash(
 		)
 		return _run_fake_scanner(report)
 
-	monkeypatch.setattr("quality_gate.secrets._run_scanner", run_scanner)
+	monkeypatch.setattr("quality_gate.checks.secrets._run_scanner", run_scanner)
 	result = secret_audit_result(tmp_path, _manifest(tmp_path), prepared)
 
 	assert result.check_id == "secrets.audit"
@@ -312,7 +312,7 @@ def test_audit_finding_uses_commit_location_and_hash(
 
 
 def test_audit_requires_complete_history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr("quality_gate.secrets._is_shallow", lambda *args: True)
+	monkeypatch.setattr("quality_gate.checks.secrets._is_shallow", lambda *args: True)
 	result = secret_audit_result(
 		tmp_path,
 		_manifest(tmp_path),
@@ -358,7 +358,7 @@ def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(
 ) -> None:
 	from cli_feature_support72 import REPOSITORY, _git
 
-	from quality_gate.launcher import prepare_policy
+	from quality_gate.environments.launcher import prepare_policy
 
 	prepared = prepare_policy(REPOSITORY, load_manifest(REPOSITORY))
 	manifest = _manifest(tmp_path)

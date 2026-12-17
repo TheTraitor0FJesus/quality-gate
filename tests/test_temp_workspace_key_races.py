@@ -20,9 +20,9 @@ from test_temp_workspace import (
 	_wait_for_workspace_marker,
 )
 
-import quality_gate.temp_workspace as temp_workspace
-import quality_gate.workspace_keys as workspace_keys
-from quality_gate.temp_workspace import temporary_workspace
+import quality_gate.process.temp_workspace as temp_workspace
+import quality_gate.process.workspace_keys as workspace_keys
+from quality_gate.process.temp_workspace import temporary_workspace
 
 
 def test_interrupted_after_staging_unlink_keeps_published_key_usable(
@@ -38,8 +38,8 @@ def test_interrupted_after_staging_unlink_keeps_published_key_usable(
 		(
 			"import errno, os, stat, sys",
 			"from pathlib import Path",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"state = Path(sys.argv[1])",
 			"def unsupported(*args, **kwargs):",
 			"    raise OSError(errno.ENOSYS, 'no no-replace rename')",
@@ -71,7 +71,7 @@ def test_interrupted_after_staging_unlink_keeps_published_key_usable(
 		(
 			"import sys",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(Path(sys.argv[1])) as work:",
 			"    (work / 'usable').write_bytes(b'ok')",
 			"    print(work, flush=True)",
@@ -175,8 +175,8 @@ def test_concurrent_public_recovery_readers_share_staging_removal(
 		(
 			"import os, sys, time",
 			"from pathlib import Path",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"worker, root, coordination = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])",
 			"original_unlink = os.unlink",
 			"def ordered_unlink(path, *args, **kwargs):",
@@ -204,7 +204,7 @@ def test_concurrent_public_recovery_readers_share_staging_removal(
 			"        (coordination / 'first-unlinked').touch()",
 			"    return result",
 			"workspace.os.unlink = ordered_unlink",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(root) as work:",
 			"    (work / worker).write_bytes(b'ok')",
 			"    print(work, flush=True)",
@@ -247,8 +247,8 @@ def test_concurrent_workspace_can_read_key_during_slow_directory_fsync(
 		(
 			"import errno, os, stat, sys, time",
 			"from pathlib import Path",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"root, state, entered, release = map(Path, sys.argv[1:])",
 			"def unsupported(*args, **kwargs):",
 			"    raise OSError(errno.ENOSYS, 'no no-replace rename')",
@@ -268,7 +268,7 @@ def test_concurrent_workspace_can_read_key_during_slow_directory_fsync(
 			"            os._exit(88)",
 			"    return real_fsync(fd)",
 			"workspace.os.fsync = slow_directory_fsync",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(root) as work:",
 			"    (work / 'publisher').write_bytes(b'ok')",
 		)
@@ -302,7 +302,7 @@ def test_concurrent_workspace_can_read_key_during_slow_directory_fsync(
 			(
 				"import sys",
 				"from pathlib import Path",
-				"from quality_gate.temp_workspace import temporary_workspace",
+				"from quality_gate.process.temp_workspace import temporary_workspace",
 				"with temporary_workspace(Path(sys.argv[1])) as work:",
 				"    (work / 'concurrent-reader').write_bytes(b'ok')",
 			)
@@ -337,7 +337,7 @@ def test_concurrent_first_workspaces_share_one_complete_key(tmp_path: Path) -> N
 		(
 			"import sys, time",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace, _ownership_key",
+			"from quality_gate.process.temp_workspace import temporary_workspace, _ownership_key",
 			"root, coordination, name = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]",
 			"(coordination / name).touch()",
 			"while not (coordination / 'start').exists(): time.sleep(0.01)",

@@ -15,13 +15,13 @@ from pathlib import Path
 from typing import Any
 
 from .cli import _sync, parser
-from .distribution import PolicyCache
-from .edit_protocol import EXIT_UNCHECKED
-from .file_lock import locked_file
+from .core.edit_protocol import EXIT_UNCHECKED
+from .environments.distribution import PolicyCache
+from .environments.runtime_storage import lease
 from .install_engine import default, ensure, inspect_engine, inspect_installation, namespace
 from .install_release import exact
-from .release_write import held_directory, read_at, replace
-from .runtime_storage import lease
+from .process.file_lock import locked_file
+from .publishing.release_write import held_directory, read_at, replace
 
 HEADER = b"#!/usr/bin/env -S python3 -IS\n# Quality Gate launcher\n"
 
@@ -155,9 +155,9 @@ def _invoke(cache: PolicyCache, tag: str, staged_root: Path | None) -> int:
 
 
 def _edit(command: str, request: dict[str, Any], payload: bytes) -> int:
-	from .edit_check import _working_manifest
-	from .edit_inputs import Configuration
-	from .edit_protocol import EditError
+	from .core.edit_protocol import EditError
+	from .editing.edit_check import _working_manifest
+	from .environments.edit_inputs import Configuration
 
 	try:
 		root = Path(request["root"])

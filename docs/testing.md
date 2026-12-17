@@ -33,7 +33,7 @@ restore complete history and perform a full audit. This detection does not enfor
 
 ### When Python can be reused
 
-The [planner](../quality_gate/ci_plan.py) decides separately for the complete applicable
+The [planner](../quality_gate/ci/ci_plan.py) decides separately for the complete applicable
 static group (Ruff, format, mypy and deptry) and full pytest. It never selects individual
 tests. Repository integrity, documentation (including configured adapters), applicable web
 checks and secrets still run. Range scans and the full audit inspect merge patches against
@@ -61,7 +61,7 @@ depend on test syntax. Pytest also needs evidence that Git history, events, envi
 and other external state cannot change behavior. Unknown imports, hooks or plugins
 therefore still cause fresh pytest, independently of static analysis.
 
-**Changed inputs.** [Input selection](../quality_gate/adaptive.py) keeps every Git path
+**Changed inputs.** [Input selection](../quality_gate/process/adaptive.py) keeps every Git path
 and mode. Only conventional, non-executable documentation outside declared Python inputs
 and eligible declared web assets can differ in content. Renames, additions, deletions,
 mode changes, fixtures, unknown inputs and configuration changes invalidate this comparison.

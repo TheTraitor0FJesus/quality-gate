@@ -9,8 +9,8 @@ from typing import Any
 from edit_check_support78 import edit_cache as edit_cache
 from edit_check_support78 import invoke, managed, request
 
-from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 
 
 def test_managed_ruff_owns_external_tests_and_auxiliary_files(

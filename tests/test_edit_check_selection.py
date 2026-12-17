@@ -26,14 +26,17 @@ from test_edit_check import (
 )
 
 from quality_gate import __version__
-from quality_gate.admission import running_in_ci
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import ExternalTool, ReleaseManifest
-from quality_gate.distribution import verify_release as verify_release_cache
-from quality_gate.edit_inputs import Configuration
-from quality_gate.edit_protocol import SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES
-from quality_gate.edit_protocol import EditError
-from quality_gate.release_contract import UNIFIED_RELEASE_PLATFORM_TOOL_PATHS, UNIFIED_RELEASE_TOOLS
+from quality_gate.core.contracts import load_manifest
+from quality_gate.core.edit_protocol import SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.core.release_contract import (
+	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
+	UNIFIED_RELEASE_TOOLS,
+)
+from quality_gate.environments.admission import running_in_ci
+from quality_gate.environments.distribution import ExternalTool, ReleaseManifest
+from quality_gate.environments.distribution import verify_release as verify_release_cache
+from quality_gate.environments.edit_inputs import Configuration
 
 pytest_plugins = ("test_edit_check",)
 

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contract_models import DocumentationContract, DocumentationPublication
-from quality_gate.documentation_publication import documentation_publication_result
+from quality_gate.checks.documentation_publication import documentation_publication_result
+from quality_gate.core.contract_models import DocumentationContract, DocumentationPublication
 
 
 @pytest.mark.parametrize("selector", ["prefix", "inventory"])

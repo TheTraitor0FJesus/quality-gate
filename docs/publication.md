@@ -41,7 +41,7 @@ substitutes the later merge for the original failed release.
 - `.github/workflows/release-publish.yml` checks the caller's product evidence and publishes the
   release.
 - `scripts/source_release.py` starts the shared publisher from its own checkout.
-- `quality_gate/publication.py` and `quality_gate/publication_flow.py` own shared version intent
+- `quality_gate/publishing/publication.py` and `quality_gate/publishing/publication_flow.py` own shared version intent
   and orchestration. Product adapters do not implement another release-intent implementation or state machine.
 
 All three reusable calls must pin the same accepted full provider commit SHA. Each wrapper checks out

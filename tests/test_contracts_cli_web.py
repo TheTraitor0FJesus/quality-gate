@@ -6,7 +6,7 @@ from pathlib import Path
 
 from test_contracts_cli import EXIT_UNCHECKED, _git, _init_and_stage, _manifest, _run
 
-from quality_gate.contracts import (
+from quality_gate.core.contracts import (
 	MAX_SUPPLEMENTAL_TARGET_MATCHES,
 	MAX_SUPPLEMENTAL_TESTS,
 	load_manifest,

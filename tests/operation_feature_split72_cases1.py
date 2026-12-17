@@ -85,6 +85,9 @@ from operation_feature_split72_support import (
 	time as time,
 )
 
+from quality_gate.environments import probe_environment
+from quality_gate.execution import runner_domain, runner_process, runner_python_tools
+
 DEFAULT_COMMAND_TIMEOUT_SECONDS = 120
 MIN_CLEANUP_ELAPSED_MS = 375
 
@@ -209,11 +212,11 @@ def test_command_stage_exit_timeout_retains_failed_tool_finding(
 	def fail_command(*_args: object, **_kwargs: object) -> None:
 		gate._mark_process_started()
 		now[0] = 102.0
-		raise runner.QualityGateError("observed type error", exit_code=1)
+		raise runner_domain.QualityGateError("observed type error", exit_code=1)
 
-	monkeypatch.setattr(runner, "run", fail_command)
+	monkeypatch.setattr(runner_process, "run", fail_command)
 	with gate:
-		runner._execute_commands(
+		runner_python_tools._execute_commands(
 			tmp_path,
 			{"MYPY_CACHE_DIR": str(tmp_path / "cache")},
 			[("python.component_1.mypy", [sys.executable, "-m", "mypy"], 120)],
@@ -359,7 +362,7 @@ def test_python_temporary_directory_is_removed_by_shared_cleanup(tmp_path: Path)
 			workspace_registered=gate.register_workspace,
 			cleanup_owner=gate.handoff_workspace,
 		):
-			with runner.temporary_directory(tmp_path) as temporary_path:
+			with probe_environment.temporary_directory(tmp_path) as temporary_path:
 				temporary_root = Path(temporary_path)
 				(temporary_root / "output.txt").write_text("temporary", encoding="utf-8")
 			assert temporary_root.is_dir(), "nested tool temp must survive until shared cleanup"

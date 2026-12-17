@@ -24,8 +24,8 @@ from test_edit_check import (
 	runtime_wrapper,
 )
 
-from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 
 pytest_plugins = ("test_edit_check",)
 

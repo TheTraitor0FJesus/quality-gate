@@ -12,13 +12,13 @@ from test_temp_workspace import (
 	_INTERRUPTED_CLEANUP_EXIT,
 )
 
-import quality_gate.temp_workspace as temp_workspace
-import quality_gate.workspace_keys as workspace_keys
-import quality_gate.workspace_quarantine as workspace_quarantine
-import quality_gate.workspace_reclaim as workspace_reclaim
-import quality_gate.workspace_records as workspace_records
-import quality_gate.workspace_tree as workspace_tree
-from quality_gate.temp_workspace import temporary_workspace
+import quality_gate.process.temp_workspace as temp_workspace
+import quality_gate.process.workspace_keys as workspace_keys
+import quality_gate.process.workspace_quarantine as workspace_quarantine
+import quality_gate.process.workspace_reclaim as workspace_reclaim
+import quality_gate.process.workspace_records as workspace_records
+import quality_gate.process.workspace_tree as workspace_tree
+from quality_gate.process.temp_workspace import temporary_workspace
 
 
 def test_interrupted_cleanup_publication_is_retried_on_next_run(tmp_path: Path) -> None:
@@ -30,8 +30,8 @@ def test_interrupted_cleanup_publication_is_retried_on_next_run(tmp_path: Path) 
 		(
 			"import os, sys",
 			"from pathlib import Path",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"real = workspace_keys._rename_without_replacement",
 			"def stop(source, destination, *args, **kwargs):",
 			"    if Path(destination).name.startswith('.quality-gate-cleanup-record-'):",
@@ -59,7 +59,7 @@ def test_interrupted_cleanup_publication_is_retried_on_next_run(tmp_path: Path) 
 		(
 			"import sys",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(Path(sys.argv[1])) as work:",
 			"    (work / 'usable').write_bytes(b'ok')",
 		)

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import runner
-from quality_gate.distribution import DistributionError, PolicyCache
+from quality_gate.environments.distribution import DistributionError, PolicyCache
+from quality_gate.execution import runner_domain
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "quality.yml"
@@ -236,7 +236,7 @@ def _assert_shallow_history_is_unchecked(
 	assert clone.returncode == 0, clone.stderr
 	result = _run_cli(executable, shallow, environment, "--base", base, "--head", "HEAD")
 
-	assert result.returncode == runner.EXIT_UNCHECKED
+	assert result.returncode == runner_domain.EXIT_UNCHECKED
 	assert _result_surface(result.stdout)["secrets.history"] == "unchecked"
 	assert credential not in result.stdout + result.stderr
 
@@ -388,7 +388,7 @@ def test_ci_reports_an_unavailable_release_scanner_as_unchecked(
 
 	result = _run_cli(gate, root, environment, "--base", "HEAD", "--head", "HEAD")
 
-	assert result.returncode == runner.EXIT_UNCHECKED
+	assert result.returncode == runner_domain.EXIT_UNCHECKED
 	assert _result_surface(result.stdout)["secrets.candidate"] == "unchecked"
 	assert _result_surface(result.stdout)["secrets.history"] == "unchecked"
 

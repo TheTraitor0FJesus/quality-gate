@@ -21,11 +21,20 @@ from test_runner import (
 	_fake_candidate_snapshot,
 )
 
-from quality_gate import operation, runner, runner_subprocess
-from quality_gate.admission import AdmissionError
-from quality_gate.distribution import ExternalTool, ReleaseFile, ReleaseManifest
-from quality_gate.launcher import PreparedEnvironment
-from quality_gate.reporting import render
+from quality_gate.core import contracts
+from quality_gate.core.reporting import render
+from quality_gate.environments import admission, launcher, probe_environment
+from quality_gate.environments.admission import AdmissionError
+from quality_gate.environments.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.environments.launcher import PreparedEnvironment
+from quality_gate.execution import (
+	runner,
+	runner_domain,
+	runner_process,
+	runner_subprocess,
+	runner_web,
+)
+from quality_gate.process import operation, snapshot
 
 if TYPE_CHECKING:
 	from collections.abc import Iterator
@@ -34,9 +43,9 @@ if TYPE_CHECKING:
 def test_load_components_accepts_python_component() -> None:
 	root = FIXTURES / "valid"
 
-	components = runner.load_components(root)
+	components = runner_domain.load_components(root)
 
-	assert components == [runner.PythonComponent(root / "app", None, None, True, (), 300)]
+	assert components == [runner_domain.PythonComponent(root / "app", None, None, True, (), 300)]
 
 
 def test_wheel_tool_runs_from_the_prepared_runtime() -> None:
@@ -50,7 +59,7 @@ def test_wheel_tool_runs_from_the_prepared_runtime() -> None:
 		),
 	)
 
-	assert runner._tool_command(cast(PreparedEnvironment, prepared), python, "mypy") == [
+	assert runner_process._tool_command(cast(PreparedEnvironment, prepared), python, "mypy") == [
 		str(python),
 		"-m",
 		"mypy",
@@ -76,8 +85,8 @@ def test_run_reports_non_utf8_subprocess_output(
 		runner_subprocess.locale, "getpreferredencoding", lambda _do_setlocale: "cp1251"
 	)
 
-	with pytest.raises(runner.QualityGateError, match="stdout ошибка"):
-		runner.run(["pip", "install"], Path("."), {})
+	with pytest.raises(runner_domain.QualityGateError, match="stdout ошибка"):
+		runner_process.run(["pip", "install"], Path("."), {})
 
 
 def test_run_returns_decoded_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -94,23 +103,23 @@ def test_run_returns_decoded_stdout(monkeypatch: pytest.MonkeyPatch) -> None:
 		runner_subprocess.subprocess, "Popen", lambda *args, **kwargs: SuccessfulProcess()
 	)
 
-	assert runner.run(["coverage", "report"], Path("."), {}) == "coverage report"
+	assert runner_process.run(["coverage", "report"], Path("."), {}) == "coverage report"
 
 
 def test_bounded_output_marks_truncated_external_output() -> None:
 	pytest_summary = "2 passed, 1 skipped in 0.02s"
-	result = runner._bounded_output(
-		"x" * (runner.MAX_COMMAND_OUTPUT_CHARS + 1) + "\n" + pytest_summary
+	result = runner_process._bounded_output(
+		"x" * (runner_domain.MAX_COMMAND_OUTPUT_CHARS + 1) + "\n" + pytest_summary
 	)
 
 	assert "[output truncated]" in result
 	assert result.endswith(pytest_summary)
-	assert len(result) < runner.MAX_COMMAND_OUTPUT_CHARS + 32
+	assert len(result) < runner_domain.MAX_COMMAND_OUTPUT_CHARS + 32
 
 
 def test_run_bounds_subprocess_output(monkeypatch: pytest.MonkeyPatch) -> None:
 	class LargeProcess:
-		stdout = io.BytesIO(b"x" * (runner.MAX_COMMAND_OUTPUT_BYTES + 100))
+		stdout = io.BytesIO(b"x" * (runner_domain.MAX_COMMAND_OUTPUT_BYTES + 100))
 
 		def wait(self, timeout: float | None = None) -> int:
 			return 0
@@ -118,12 +127,12 @@ def test_run_bounds_subprocess_output(monkeypatch: pytest.MonkeyPatch) -> None:
 		def kill(self) -> None:
 			return None
 
-	monkeypatch.setattr(runner.subprocess, "Popen", lambda *args, **kwargs: LargeProcess())
+	monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: LargeProcess())
 
-	result = runner.run(["large-output"], Path("."), {})
+	result = runner_process.run(["large-output"], Path("."), {})
 
 	assert "[output truncated]" in result
-	assert len(result) < runner.MAX_COMMAND_OUTPUT_CHARS + 32
+	assert len(result) < runner_domain.MAX_COMMAND_OUTPUT_CHARS + 32
 
 
 def test_bounded_subprocess_kills_and_joins_after_timeout(
@@ -148,7 +157,7 @@ def test_bounded_subprocess_kills_and_joins_after_timeout(
 	monkeypatch.setattr(runner_subprocess.subprocess, "Popen", lambda *args, **kwargs: process)
 
 	with pytest.raises(subprocess.TimeoutExpired):
-		runner._run_bounded_subprocess(["slow"], Path("."), {}, 0.1)
+		runner_process._run_bounded_subprocess(["slow"], Path("."), {}, 0.1)
 
 	assert process.was_killed
 	assert process.wait_calls == EXPECTED_TIMEOUT_WAIT_CALLS
@@ -157,7 +166,7 @@ def test_bounded_subprocess_kills_and_joins_after_timeout(
 def test_load_components_accepts_repository_without_python() -> None:
 	root = FIXTURES / "no-python"
 
-	assert runner.load_components(root) == []
+	assert runner_domain.load_components(root) == []
 
 
 def test_check_skips_python_tools_without_components(
@@ -175,9 +184,9 @@ def test_check_skips_python_tools_without_components(
 	def fake_temporary_directory(root: Path) -> AbstractContextManager[str]:
 		return nullcontext("test-temporary-directory")
 
-	monkeypatch.setattr(runner, "run", fake_run)
-	monkeypatch.setattr(runner, "temporary_directory", fake_temporary_directory)
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(runner_process, "run", fake_run)
+	monkeypatch.setattr(probe_environment, "temporary_directory", fake_temporary_directory)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 
 	runner.check(root)
 
@@ -187,8 +196,8 @@ def test_check_skips_python_tools_without_components(
 def test_load_components_rejects_path_outside_repository() -> None:
 	root = FIXTURES / "invalid-path"
 
-	with pytest.raises(runner.QualityGateError, match="repository-relative"):
-		runner.load_components(root)
+	with pytest.raises(runner_domain.QualityGateError, match="repository-relative"):
+		runner_domain.load_components(root)
 
 
 def test_web_budget_is_unchecked_when_component_root_cannot_be_resolved(
@@ -219,7 +228,7 @@ exclude = []
 	assets = tmp_path / "assets"
 	assets.mkdir()
 	(assets / "app.js").write_bytes(b"x")
-	manifest = runner.load_manifest(tmp_path)
+	manifest = contracts.load_manifest(tmp_path)
 	original_resolve = Path.resolve
 
 	def fail_component_resolve(path: Path, *, strict: bool = False) -> Path:
@@ -229,9 +238,9 @@ exclude = []
 
 	monkeypatch.setattr(Path, "resolve", fail_component_resolve)
 
-	result = runner.web_budget_results(tmp_path, manifest)[0]
+	result = runner_web.web_budget_results(tmp_path, manifest)[0]
 
-	assert result.status is runner.Status.UNCHECKED
+	assert result.status is contracts.Status.UNCHECKED
 	assert result.check_id == "web.component_1.javascript_budget"
 	assert result.findings[0].path == "assets"
 
@@ -270,9 +279,9 @@ exclude = []
 	except OSError:
 		pytest.skip("directory symbolic links are unavailable on this platform")
 
-	result = runner.web_budget_results(tmp_path, runner.load_manifest(tmp_path))[0]
+	result = runner_web.web_budget_results(tmp_path, contracts.load_manifest(tmp_path))[0]
 
-	assert result.status is runner.Status.UNCHECKED
+	assert result.status is contracts.Status.UNCHECKED
 	assert result.findings[0].path == "assets/linked/escaped.js"
 	assert "outside or traverses" in result.findings[0].message
 
@@ -280,7 +289,7 @@ exclude = []
 def test_check_sets_a_writable_temporary_directory(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
 	(root / "app/main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	calls: list[tuple[list[str], dict[str, str]]] = []
@@ -294,14 +303,14 @@ def test_check_sets_a_writable_temporary_directory(
 	def fake_temporary_directory(root: Path) -> AbstractContextManager[str]:
 		return nullcontext("test-temporary-directory")
 
-	monkeypatch.setattr(runner, "run", fake_run)
-	monkeypatch.setattr(runner, "temporary_directory", fake_temporary_directory)
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(runner_process, "run", fake_run)
+	monkeypatch.setattr(probe_environment, "temporary_directory", fake_temporary_directory)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 		),
 	)
@@ -311,7 +320,7 @@ def test_check_sets_a_writable_temporary_directory(
 	assert len(calls) == expected_call_count
 	assert calls[0][1]["TMP"] == calls[0][1]["TEMP"]
 	assert calls[0][1]["TMP"] == "test-temporary-directory"
-	assert calls[0][1]["QUALITY_GATE_POLICY_ROOT"] == str(runner.POLICY_DIR.parent.parent)
+	assert calls[0][1]["QUALITY_GATE_POLICY_ROOT"] == str(runner_domain.POLICY_DIR.parent.parent)
 
 
 def test_safe_environment_isolated_from_user_python_state(
@@ -325,7 +334,7 @@ def test_safe_environment_isolated_from_user_python_state(
 	monkeypatch.setenv("CI", "true")
 	monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
-	environment = runner._safe_environment("quality-gate-temporary")
+	environment = probe_environment._safe_environment("quality-gate-temporary")
 
 	assert environment["HOME"] == "quality-gate-temporary"
 	assert environment["TMP"] == "quality-gate-temporary"
@@ -347,7 +356,7 @@ def test_profile_separates_queue_and_sums_commands_in_one_stage(
 	clock = SimpleNamespace(monotonic=lambda: now)
 	monkeypatch.setattr(runner, "time", clock)
 	monkeypatch.setattr(operation, "time", clock)
-	monkeypatch.setattr(runner, "running_in_ci", lambda: False)
+	monkeypatch.setattr(admission, "running_in_ci", lambda: False)
 
 	@contextmanager
 	def admit() -> Iterator[None]:
@@ -365,12 +374,12 @@ def test_profile_separates_queue_and_sums_commands_in_one_stage(
 		check_id = "python.component_1.ruff"
 		with gate.stage(check_id, "app", check=True):
 			now += 0.125
-			runner.run(["first"], root, {})
-			runner.run(["second"], root, {})
+			runner_process.run(["first"], root, {})
+			runner_process.run(["second"], root, {})
 			now += 0.125
-		gate.record_result(runner.CheckResult(check_id, runner.Status.PASSED, "check passed"))
+		gate.record_result(contracts.CheckResult(check_id, contracts.Status.PASSED, "check passed"))
 
-	monkeypatch.setattr(runner, "gate_admission", admit)
+	monkeypatch.setattr(admission, "gate_admission", admit)
 	monkeypatch.setattr(operation, "supervise_process", command)
 	monkeypatch.setattr(runner, "_run_snapshot_operation", run_checks)
 	output = render(runner.check(tmp_path, profile=True), profile=True)
@@ -387,10 +396,10 @@ def test_expired_admission_returns_before_snapshot_construction(
 	def reject_admission() -> AbstractContextManager[None]:
 		raise AdmissionError("local queue wait expired; no check was run", "free a local slot")
 
-	monkeypatch.setattr(runner, "running_in_ci", lambda: False)
-	monkeypatch.setattr(runner, "gate_admission", reject_admission)
+	monkeypatch.setattr(admission, "running_in_ci", lambda: False)
+	monkeypatch.setattr(admission, "gate_admission", reject_admission)
 	monkeypatch.setattr(
-		runner,
+		snapshot,
 		"candidate_snapshot",
 		lambda _root: pytest.fail("snapshot construction ran without queue admission"),
 	)
@@ -399,7 +408,7 @@ def test_expired_admission_returns_before_snapshot_construction(
 
 	assert verdict.exit_code == UNCHECKED_EXIT
 	assert verdict.results[0].check_id == "runtime.admission"
-	assert verdict.results[0].status is runner.Status.UNCHECKED
+	assert verdict.results[0].status is contracts.Status.UNCHECKED
 
 
 def test_progress_does_not_claim_preparation_after_admission_failure(
@@ -408,8 +417,8 @@ def test_progress_does_not_claim_preparation_after_admission_failure(
 	def reject_admission() -> AbstractContextManager[None]:
 		raise AdmissionError("queue expired", "retry")
 
-	monkeypatch.setattr(runner, "running_in_ci", lambda: False)
-	monkeypatch.setattr(runner, "gate_admission", reject_admission)
+	monkeypatch.setattr(admission, "running_in_ci", lambda: False)
+	monkeypatch.setattr(admission, "gate_admission", reject_admission)
 	runner._run_snapshot(tmp_path)
 	output = capsys.readouterr().err
 	assert "wait for completion without polling" in output

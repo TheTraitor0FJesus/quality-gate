@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import pytest
 
 from quality_gate import release_rollout
-from quality_gate.publication_flow import RECEIPT_MARKER
-from quality_gate.publication_github import GitHubCLI
+from quality_gate.publishing.publication_flow import RECEIPT_MARKER
+from quality_gate.publishing.publication_github import GitHubCLI
 from quality_gate.release_rollout import (
 	WAIVER_MARKER,
 	RolloutError,

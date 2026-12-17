@@ -1,9 +1,9 @@
 # Quality policy changes
 
 Change shared behavior at its source: `quality_gate/policy/ruff.toml` and
-`quality_gate/policy/mypy.ini` define tool policy; `quality_gate/runner.py` and
+`quality_gate/policy/mypy.ini` define tool policy; `quality_gate/execution/runner.py` and
 its `runner_*` modules own check orchestration and execution;
-`quality_gate/contracts.py` owns the manifest contract; and
+`quality_gate/core/contracts.py` owns the manifest contract; and
 `.github/workflows/quality.yml` owns reusable CI. Keep consumer policy and
 workflow pins on their existing immutable releases until an explicit update.
 
@@ -12,7 +12,7 @@ workflow pins on their existing immutable releases until an explicit update.
 1. Edit the authoritative policy, runner, contract, or workflow. Do not add a consumer-local Ruff
    or mypy override or duplicate the shared quality CI job.
 2. For changes to Dependabot review or auto-merge workflows, inspect the exact
-   accepted templates and checks in [integrity_workflows.py](../quality_gate/integrity_workflows.py).
+   accepted templates and checks in [integrity_workflows.py](../quality_gate/checks/integrity_workflows.py).
    The checked-in protected controller accepts verified minor/patch update sets.
    See [integration behavior](integrations.md#dependabot-updates). Qualify a compatible
    immutable policy before changing an active caller; template acceptance does not

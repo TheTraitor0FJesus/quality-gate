@@ -117,7 +117,7 @@ turn a stale runtime into a ready one.
 
 ## Staged Python baseline
 
-[Staged baseline selection](../quality_gate/staged_baseline.py) uses a separate identity kind
+[Staged baseline selection](../quality_gate/execution/staged_baseline.py) uses a separate identity kind
 in the same authenticated store. Its scope is the [Python input projection](testing.md#when-python-can-be-reused)
 of the captured index. It binds the executing engine, repository, verified release inventory and
 each inspected installation digest, not only dependency declarations. Publish after successful
@@ -151,7 +151,7 @@ per-file exceptions and rule-by-rule rationale are listed in the [Ruff rule
 dispositions](ruff-rule-dispositions.md). Discovery and exclusion decisions are
 repeated for the full current scope; `I` is rechecked across that scope instead
 of reusing its outcomes. The reviewed policy's exact LF and CRLF bytes are
-allowlisted in `quality_gate/evidence_identity.py` with Ruff 0.16.4. Other policy
+allowlisted in `quality_gate/core/evidence_identity.py` with Ruff 0.16.4. Other policy
 bytes or tool versions run the complete current scope without publishing
 file-local evidence until separately reviewed.
 

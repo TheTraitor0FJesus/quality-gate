@@ -16,23 +16,34 @@ from test_runner import (
 	_fake_candidate_snapshot,
 )
 
-from quality_gate import runner
-from quality_gate.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.core import contracts
+from quality_gate.environments import admission, launcher, probe_environment
+from quality_gate.environments.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.execution import (
+	runner,
+	runner_domain,
+	runner_process,
+	runner_python_checks,
+	runner_python_tools,
+)
+from quality_gate.process import snapshot, temp_workspace
 
 UNCHECKED_EXIT = 2
 
 
 def test_check_skips_local_admission_in_ci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-	monkeypatch.setattr(runner, "running_in_ci", lambda: True)
+	monkeypatch.setattr(admission, "running_in_ci", lambda: True)
 	monkeypatch.setattr(
-		runner,
+		admission,
 		"gate_admission",
 		lambda: pytest.fail("CI must not wait on the local queue"),
 	)
-	monkeypatch.setattr(runner, "temporary_workspace", lambda _root, **_kwargs: nullcontext())
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
-	passed = runner.Verdict(
-		(runner.CheckResult("ci.fixture", runner.Status.PASSED, "CI check completed"),)
+	monkeypatch.setattr(
+		temp_workspace, "temporary_workspace", lambda _root, **_kwargs: nullcontext()
+	)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
+	passed = contracts.Verdict(
+		(contracts.CheckResult("ci.fixture", contracts.Status.PASSED, "CI check completed"),)
 	)
 	monkeypatch.setattr(runner, "_check_snapshot", lambda *_args, **_kwargs: passed)
 
@@ -42,8 +53,8 @@ def test_check_skips_local_admission_in_ci(tmp_path: Path, monkeypatch: pytest.M
 def test_ruff_children_receive_a_bounded_worker_environment(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	monkeypatch.delenv(runner.RUFF_THREADS_ENV, raising=False)
-	actual_run = runner.run
+	monkeypatch.delenv(runner_domain.RUFF_THREADS_ENV, raising=False)
+	actual_run = runner_process.run
 	observed: list[str] = []
 
 	def inspect_child_environment(
@@ -67,10 +78,10 @@ def test_ruff_children_receive_a_bounded_worker_environment(
 		observed.append(output.strip())
 		return output
 
-	monkeypatch.setattr(runner, "run", inspect_child_environment)
-	base_environment = runner._safe_environment("quality-gate-temporary")
+	monkeypatch.setattr(runner_process, "run", inspect_child_environment)
+	base_environment = probe_environment._safe_environment("quality-gate-temporary")
 	deadline = time.monotonic() + 30
-	executed, errors, _outputs = runner._execute_commands(
+	executed, errors, _outputs = runner_python_tools._execute_commands(
 		tmp_path,
 		base_environment,
 		[
@@ -94,12 +105,12 @@ def test_ruff_children_receive_a_bounded_worker_environment(
 def test_ruff_worker_override_is_validated_and_applied_only_to_ruff(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	monkeypatch.setenv(runner.RUFF_THREADS_ENV, "8")
-	assert runner._ruff_environment({}) == {"RAYON_NUM_THREADS": "8"}
+	monkeypatch.setenv(runner_domain.RUFF_THREADS_ENV, "8")
+	assert runner_process._ruff_environment({}) == {"RAYON_NUM_THREADS": "8"}
 	for invalid in ("0", "65", "-1", "many"):
-		monkeypatch.setenv(runner.RUFF_THREADS_ENV, invalid)
-		with pytest.raises(runner.QualityGateError, match=runner.RUFF_THREADS_ENV):
-			runner._ruff_environment({})
+		monkeypatch.setenv(runner_domain.RUFF_THREADS_ENV, invalid)
+		with pytest.raises(runner_domain.QualityGateError, match=runner_domain.RUFF_THREADS_ENV):
+			runner_process._ruff_environment({})
 
 
 def test_missing_external_tool_is_unchecked(
@@ -109,7 +120,7 @@ def test_missing_external_tool_is_unchecked(
 	(root / "app/main.py").write_text("VALUE = 1\n", encoding="utf-8")
 	missing_tool = root / "missing-ruff"
 	prepared = SimpleNamespace(
-		policy_root=runner.POLICY_DIR.parent.parent,
+		policy_root=runner_domain.POLICY_DIR.parent.parent,
 		release_manifest=ReleaseManifest(
 			"v2.0.0",
 			(ReleaseFile("quality_gate.whl", "a" * 64),),
@@ -118,33 +129,35 @@ def test_missing_external_tool_is_unchecked(
 		runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 	)
 
-	monkeypatch.setattr(runner, "prepare", lambda *args, **kwargs: prepared)
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(launcher, "prepare", lambda *args, **kwargs: prepared)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 
 	verdict = runner.check(root)
 
 	ruff = next(
 		result for result in verdict.results if result.check_id == "python.component_1.ruff"
 	)
-	assert ruff.status is runner.Status.UNCHECKED
-	assert verdict.exit_code == runner.EXIT_UNCHECKED
+	assert ruff.status is contracts.Status.UNCHECKED
+	assert verdict.exit_code == runner_domain.EXIT_UNCHECKED
 
 
 def test_format_uses_only_explicit_paths(monkeypatch: pytest.MonkeyPatch) -> None:
 	root = FIXTURES / "valid"
 	calls: list[list[str]] = []
 	environments: list[dict[str, str]] = []
-	monkeypatch.setenv(runner.RUFF_THREADS_ENV, "8")
+	monkeypatch.setenv(runner_domain.RUFF_THREADS_ENV, "8")
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 		),
 	)
 	monkeypatch.setattr(
-		runner, "temporary_directory", lambda root: nullcontext("test-temporary-directory")
+		probe_environment,
+		"temporary_directory",
+		lambda root: nullcontext("test-temporary-directory"),
 	)
 
 	def record_run(
@@ -153,9 +166,9 @@ def test_format_uses_only_explicit_paths(monkeypatch: pytest.MonkeyPatch) -> Non
 		calls.append(command)
 		environments.append(environment)
 
-	monkeypatch.setattr(runner, "run", record_run)
+	monkeypatch.setattr(runner_process, "run", record_run)
 
-	runner.format_paths(root, ("app",))
+	runner_python_checks.format_paths(root, ("app",))
 
 	assert len(calls) == 1
 	assert calls[0][calls[0].index("format") + 1] == "--config"
@@ -166,13 +179,13 @@ def test_format_uses_only_explicit_paths(monkeypatch: pytest.MonkeyPatch) -> Non
 
 def test_policy_access_error_is_unchecked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 
 	def fail_prepare(*args: object, **kwargs: object) -> None:
 		raise PermissionError("cache is inaccessible")
 
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		fail_prepare,
 	)
@@ -180,11 +193,11 @@ def test_policy_access_error_is_unchecked(tmp_path: Path, monkeypatch: pytest.Mo
 	verdict = runner.check(root)
 
 	policy = next(result for result in verdict.results if result.check_id == "runtime.policy")
-	assert policy.status is runner.Status.UNCHECKED
+	assert policy.status is contracts.Status.UNCHECKED
 	documents = next(
 		result for result in verdict.results if result.check_id == "manifest.documents"
 	)
-	assert documents.status is runner.Status.PASSED
+	assert documents.status is contracts.Status.PASSED
 	python_checks = [
 		result
 		for result in verdict.results
@@ -196,14 +209,14 @@ def test_policy_access_error_is_unchecked(tmp_path: Path, monkeypatch: pytest.Mo
 		for result in verdict.results
 		if result.check_id == "python.component_1.environment_examples"
 	)
-	assert environment.status is runner.Status.NOT_APPLICABLE
+	assert environment.status is contracts.Status.NOT_APPLICABLE
 	assert python_checks
-	assert all(result.status is runner.Status.UNCHECKED for result in python_checks)
+	assert all(result.status is contracts.Status.UNCHECKED for result in python_checks)
 	assert all(
 		result.telemetry is not None and result.telemetry.disposition == "not-run"
 		for result in python_checks
 	)
-	assert verdict.exit_code == runner.EXIT_UNCHECKED
+	assert verdict.exit_code == runner_domain.EXIT_UNCHECKED
 
 
 def test_workspace_failure_reports_only_the_unavailable_workspace(
@@ -212,15 +225,15 @@ def test_workspace_failure_reports_only_the_unavailable_workspace(
 	root = FIXTURES / "valid"
 
 	def fail_workspace(_root: Path, **_kwargs: object) -> object:
-		raise runner.TemporaryWorkspaceError("repository temp directory is unavailable")
+		raise temp_workspace.TemporaryWorkspaceError("repository temp directory is unavailable")
 
-	monkeypatch.setattr(runner, "temporary_workspace", fail_workspace)
+	monkeypatch.setattr(temp_workspace, "temporary_workspace", fail_workspace)
 
 	verdict = runner._run_snapshot(root)
 
-	assert verdict.exit_code == runner.EXIT_UNCHECKED
+	assert verdict.exit_code == runner_domain.EXIT_UNCHECKED
 	assert [result.check_id for result in verdict.results] == ["temporary.workspace"]
-	assert verdict.results[0].status is runner.Status.UNCHECKED
+	assert verdict.results[0].status is contracts.Status.UNCHECKED
 
 
 def test_test_free_component_has_no_gate_test_result(
@@ -228,18 +241,20 @@ def test_test_free_component_has_no_gate_test_result(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	root = shutil.copytree(FIXTURES / "valid", tmp_path / "repository")
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 		),
 	)
-	monkeypatch.setattr(runner, "run", lambda *args, **kwargs: None)
+	monkeypatch.setattr(runner_process, "run", lambda *args, **kwargs: None)
 	monkeypatch.setattr(
-		runner, "temporary_directory", lambda root: nullcontext("test-temporary-directory")
+		probe_environment,
+		"temporary_directory",
+		lambda root: nullcontext("test-temporary-directory"),
 	)
 
 	verdict = runner.check(root)
@@ -252,19 +267,21 @@ def test_missing_test_path_is_unchecked_without_hiding_other_checks(
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	root = shutil.copytree(FIXTURES / "missing-test-path", tmp_path / "repository")
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 		),
 	)
-	monkeypatch.setattr(runner, "run", lambda *args, **kwargs: None)
+	monkeypatch.setattr(runner_process, "run", lambda *args, **kwargs: None)
 	monkeypatch.setattr(
-		runner, "temporary_directory", lambda root: nullcontext("test-temporary-directory")
+		probe_environment,
+		"temporary_directory",
+		lambda root: nullcontext("test-temporary-directory"),
 	)
 
 	verdict = runner.check(root)
@@ -272,7 +289,7 @@ def test_missing_test_path_is_unchecked_without_hiding_other_checks(
 	missing = next(
 		result for result in verdict.results if result.check_id == "python.component_1.test_path_1"
 	)
-	assert missing.status is runner.Status.UNCHECKED
+	assert missing.status is contracts.Status.UNCHECKED
 	assert missing.telemetry is not None
 	assert missing.telemetry.scope == "missing-tests"
 	assert missing.telemetry.disposition == "executed"
@@ -285,21 +302,23 @@ def test_component_runtime_failure_does_not_hide_other_components(
 	capsys: pytest.CaptureFixture[str],
 ) -> None:
 	root = shutil.copytree(FIXTURES / "multi-component", tmp_path / "repository")
-	monkeypatch.setattr(runner, "candidate_snapshot", _fake_candidate_snapshot)
+	monkeypatch.setattr(snapshot, "candidate_snapshot", _fake_candidate_snapshot)
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(
 				SimpleNamespace(python=None, current=False, reason="runtime is missing"),
 				SimpleNamespace(python=Path(sys.executable), current=True),
 			),
 		),
 	)
-	monkeypatch.setattr(runner, "run", lambda *args, **kwargs: None)
+	monkeypatch.setattr(runner_process, "run", lambda *args, **kwargs: None)
 	monkeypatch.setattr(
-		runner, "temporary_directory", lambda root: nullcontext("test-temporary-directory")
+		probe_environment,
+		"temporary_directory",
+		lambda root: nullcontext("test-temporary-directory"),
 	)
 
 	verdict = runner.check(root, profile=True)
@@ -307,11 +326,12 @@ def test_component_runtime_failure_does_not_hide_other_components(
 	assert verdict.exit_code == UNCHECKED_EXIT
 	assert "component runtime is unavailable" in capsys.readouterr().out
 	assert any(
-		result.check_id == "python.component_1.runtime" and result.status is runner.Status.UNCHECKED
+		result.check_id == "python.component_1.runtime"
+		and result.status is contracts.Status.UNCHECKED
 		for result in verdict.results
 	)
 	assert any(
-		result.check_id == "python.component_2.ruff" and result.status is runner.Status.PASSED
+		result.check_id == "python.component_2.ruff" and result.status is contracts.Status.PASSED
 		for result in verdict.results
 	)
 
@@ -347,7 +367,7 @@ __all__ = [
 def test_ruff_batch_deadline_retains_completed_failure(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	from quality_gate.operation import GateOperation, OperationTimeoutError
+	from quality_gate.process.operation import GateOperation, OperationTimeoutError
 
 	calls = 0
 
@@ -358,10 +378,12 @@ def test_ruff_batch_deadline_retains_completed_failure(
 		assert timeout > 0
 		calls += 1
 		if calls == 1:
-			raise runner.QualityGateError("late.py: F821", check_id="runtime.command", exit_code=1)
+			raise runner_domain.QualityGateError(
+				"late.py: F821", check_id="runtime.command", exit_code=1
+			)
 		raise OperationTimeoutError("controlled overall deadline")
 
-	monkeypatch.setattr(runner, "run", controlled_process)
+	monkeypatch.setattr(runner_process, "run", controlled_process)
 	command = [
 		"ruff",
 		"check",
@@ -371,12 +393,12 @@ def test_ruff_batch_deadline_retains_completed_failure(
 	]
 	with GateOperation(tmp_path, "check") as operation:
 		with pytest.raises(OperationTimeoutError, match="controlled overall deadline"):
-			runner._execute_commands(
+			runner_python_tools._execute_commands(
 				tmp_path,
 				{"RUFF_CACHE_DIR": str(tmp_path)},
 				[("python.component_1.ruff", command, 30)],
 				30,
 				time.monotonic() + 30,
 			)
-		assert operation.results[0].status is runner.Status.FAILED
+		assert operation.results[0].status is contracts.Status.FAILED
 		assert "F821" in repr(operation.results[0].findings)

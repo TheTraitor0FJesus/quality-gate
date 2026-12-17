@@ -150,7 +150,7 @@ starts in the entry function. The host measures outer launch-to-delivery time.
 ## Materialization and compatibility
 
 The current engine's exact accepted policy set is defined by
-[SUPPORTED_POLICIES](../quality_gate/edit_protocol.py). An accepted version still
+[SUPPORTED_POLICIES](../quality_gate/core/edit_protocol.py). An accepted version still
 requires a verified immutable release in the cache. Older installed engines retain
 their own compatibility sets; a source change does not update them. See
 [engine selection](concepts.md#engine-and-policy-selection).

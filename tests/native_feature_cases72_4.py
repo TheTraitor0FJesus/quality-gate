@@ -148,6 +148,8 @@ from native_feature_support72 import (
 	time as time,
 )
 
+from quality_gate.execution import runner_process
+
 
 def _stub_fixture_policy(tmp_path: Path, base_prepared: PreparedEnvironment) -> PreparedEnvironment:
 	source_policy_dir = base_prepared.policy_root / "quality_gate" / "policy"
@@ -288,8 +290,8 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 	if os.environ.get("QUALITY_GATE_NATIVE_CACHE_INTEGRATION") != "1":
 		pytest.skip("set QUALITY_GATE_NATIVE_CACHE_INTEGRATION=1 for pinned-tool evidence")
 	base_prepared, python = _invalidation_environment(tmp_path)
-	recorder = _NativeToolRunRecorder(runner.run)
-	monkeypatch.setattr(runner, "run", recorder)
+	recorder = _NativeToolRunRecorder(runner_process.run)
+	monkeypatch.setattr(runner_process, "run", recorder)
 	module_source = (
 		"from typing import assert_type\n"
 		"from support import VALUE\n\n"

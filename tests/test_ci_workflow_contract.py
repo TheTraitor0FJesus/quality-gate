@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contracts import parse_manifest
-from quality_gate.release_contract import QUALITY_ONLY_ENGINE_MAJOR, supports_unified_inventory
+from quality_gate.core.contracts import parse_manifest
+from quality_gate.core.release_contract import QUALITY_ONLY_ENGINE_MAJOR, supports_unified_inventory
 
 EXPECTED_UPDATE_RULES = 2
 
@@ -73,7 +73,7 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert "github.workflow_sha" not in workflow
 	assert "repository: ${{ job.workflow_repository }}" in workflow
 	assert "ref: ${{ job.workflow_sha }}" in workflow
-	assert "quality_gate/ci_release.py" in workflow
+	assert "quality_gate/ci/ci_release.py" in workflow
 	assert "quality-gate setup" in workflow
 	assert "quality-gate check" in workflow
 	assert '--base "$QUALITY_GATE_BASE"' in workflow
@@ -85,7 +85,7 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert "--max-filesize 104857600" in workflow
 	assert 'QUALITY_GATE_ASSET_NAME="quality-gate-${QUALITY_GATE_RELEASE}-Linux.zip"' in workflow
 	assert '"${QUALITY_GATE_RELEASE_URL}/${QUALITY_GATE_ASSET_NAME}"' in workflow
-	assert 'QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci_release.py' in workflow
+	assert 'QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci/ci_release.py' in workflow
 	assert "manifest_python.outputs.versions" in workflow
 	assert 'default: "3.12"' not in workflow
 	_assert_provider_policy_contract(REPOSITORY)

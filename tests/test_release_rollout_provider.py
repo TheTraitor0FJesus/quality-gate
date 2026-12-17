@@ -12,7 +12,7 @@ from test_release_rollout import (
 )
 
 from quality_gate import release_rollout
-from quality_gate.publication import parse_decision
+from quality_gate.publishing.publication import parse_decision
 from quality_gate.release_rollout import (
 	WAIVER_MARKER,
 	RolloutError,

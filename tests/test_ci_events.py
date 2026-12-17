@@ -18,7 +18,7 @@ from test_ci_plan import (
 	_commit,
 )
 
-from quality_gate.ci_plan import Context, decide, select
+from quality_gate.ci.ci_plan import Context, decide, select
 
 
 def _run(head: str) -> dict[str, Any]:
@@ -46,7 +46,7 @@ def test_markdown_merge_needs_both_verified_exceptions(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, squash: bool
 ) -> None:
 	from quality_gate.ci_check import execute
-	from quality_gate.contracts import Status
+	from quality_gate.core.contracts import Status
 
 	root, guide, base = _baseline(tmp_path, migrated=False)
 	guide.write_text("# app guide", encoding="utf-8")
@@ -186,8 +186,8 @@ def test_exact_groups_do_not_depend_on_changed_content_limits(tmp_path: Path, co
 def test_installed_dependencies_and_named_caller_with_other_jobs(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	from quality_gate.ci_inputs import installed_key
-	from quality_gate.launcher import prepare
+	from quality_gate.ci.ci_inputs import installed_key
+	from quality_gate.environments.launcher import prepare
 
 	root, _, _ = _baseline(tmp_path, migrated=False)
 	caller = root / WORKFLOW

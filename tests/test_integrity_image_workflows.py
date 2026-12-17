@@ -16,7 +16,7 @@ from test_integrity import (
 	_shared_image_release,
 )
 
-from quality_gate.integrity import workflow_result
+from quality_gate.checks.integrity import workflow_result
 
 
 def test_workflow_hygiene_accepts_quality_gate_and_tracker_deployment(tmp_path: Path) -> None:

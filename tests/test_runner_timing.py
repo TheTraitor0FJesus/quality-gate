@@ -14,14 +14,16 @@ from runner_operation_fixtures import (
 )
 from test_runner import FIXTURES
 
-from quality_gate import runner
-from quality_gate.launcher import PreparedEnvironment
+from quality_gate.core import contracts
+from quality_gate.environments.launcher import PreparedEnvironment
+from quality_gate.execution import runner_dependencies, runner_domain
+from quality_gate.process import operation
 
 
 def test_deptry_timing_scope_uses_repository_relative_dependency_paths(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	component = runner.PythonComponent(
+	component = runner_domain.PythonComponent(
 		path=tmp_path / "quality_gate",
 		tests=None,
 		requirements=None,
@@ -36,21 +38,21 @@ def test_deptry_timing_scope_uses_repository_relative_dependency_paths(
 		_check: object,
 		*,
 		process_required: bool = False,
-	) -> runner.CheckResult:
+	) -> contracts.CheckResult:
 		observed["check_id"] = check_id
 		observed["scope"] = scope
 		assert process_required
-		return runner.CheckResult(
+		return contracts.CheckResult(
 			check_id,
-			runner.Status.NOT_APPLICABLE,
+			contracts.Status.NOT_APPLICABLE,
 			"captured telemetry scope",
 			recovery_action="none required for this fixture",
 		)
 
-	monkeypatch.setattr(runner, "observe_check", capture)
-	result = runner._dependency_hygiene_result(
+	monkeypatch.setattr(operation, "observe_check", capture)
+	result = runner_dependencies._dependency_hygiene_result(
 		tmp_path,
-		runner.load_manifest(FIXTURES / "valid"),
+		contracts.load_manifest(FIXTURES / "valid"),
 		component,
 		cast(PreparedEnvironment, SimpleNamespace()),
 		1,
@@ -68,8 +70,8 @@ def test_deptry_timing_scope_uses_repository_relative_dependency_paths(
 
 def test_unmeasured_deptry_scope_uses_repository_relative_dependency_paths() -> None:
 	root = FIXTURES / "valid"
-	results = runner._OperationResults(root)
-	manifest = runner.load_manifest(root)
+	results = runner_domain._OperationResults(root)
+	manifest = contracts.load_manifest(root)
 	component = replace(manifest.python[0], dependency_inputs=("pyproject.toml",))
 	results.manifest = replace(manifest, python=(component,))
 

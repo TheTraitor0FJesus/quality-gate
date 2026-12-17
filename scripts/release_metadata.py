@@ -266,7 +266,7 @@ def validate_version_projections(root: Path | str) -> VersionProjection:
 		)
 	if "QUALITY_GATE_RELEASE" not in workflow or "quality-gate sync" not in workflow:
 		raise ReleaseError("reusable workflow does not project the policy release dynamically")
-	from quality_gate.release_contract import supports_unified_inventory
+	from quality_gate.core.release_contract import supports_unified_inventory
 
 	if not supports_unified_inventory(f"v{version}"):
 		raise ReleaseError("distribution inventory does not support the authoritative version")

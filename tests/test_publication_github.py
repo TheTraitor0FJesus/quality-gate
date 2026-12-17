@@ -10,8 +10,8 @@ from typing import cast
 
 import pytest
 
-from quality_gate import publication_command, publication_process
-from quality_gate.publication_github import BoundedCommand
+from quality_gate.publishing import publication_command, publication_process
+from quality_gate.publishing.publication_github import BoundedCommand
 
 
 class Command:

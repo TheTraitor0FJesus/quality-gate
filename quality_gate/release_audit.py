@@ -49,7 +49,7 @@ def release_cache_environment(
 	cache_parent: Path | str | None = None,
 ) -> Iterator[tuple[Path, dict[str, str]]]:
 	"""Share one external cache outside the source checkout."""
-	from .temp_workspace import SYSTEM_TEMP_DIRECTORY
+	from .process.temp_workspace import SYSTEM_TEMP_DIRECTORY
 
 	parent = SYSTEM_TEMP_DIRECTORY if cache_parent is None else Path(cache_parent).expanduser()
 	try:
@@ -92,10 +92,10 @@ def audit_script(entry: str) -> str:
 		"audit_output = _AuditOutputMarker()\n"
 		"diagnostic_path = Path(sys.argv[3])\n"
 		"try:\n"
-		"    from quality_gate import runner as gate_runner\n"
+		"    from quality_gate.execution import runner_python_tools as gate_runner\n"
 		"    from quality_gate.release_audit import enable_mypy_traceback_diagnostics\n"
 		"    enable_mypy_traceback_diagnostics(gate_runner)\n"
-		f"    from quality_gate.runner import {entry}\n"
+		f"    from quality_gate.execution.runner import {entry}\n"
 		"    with redirect_stdout(audit_output):\n"
 		f"        verdict = {entry}(\n"
 		"            Path(sys.argv[1]),\n"
@@ -123,11 +123,11 @@ def runtime_tooling_script() -> str:
 	return (
 		"import subprocess, sys\n"
 		"from pathlib import Path\n"
-		"from quality_gate.launcher import prepare_bootstrap\n"
+		"from quality_gate.environments.launcher import prepare_bootstrap\n"
 		"environment = prepare_bootstrap(Path(sys.argv[1]), policy_release=sys.argv[2], "
 		"cache_dir=Path(sys.argv[3]))\n"
 		"versions = {tool.name: tool.version for tool in environment.release_manifest.tools}\n"
-		"from quality_gate.runtime import runtime_users\n"
+		"from quality_gate.environments.runtime import runtime_users\n"
 		"with runtime_users(environment.runtimes):\n"
 		"    for runtime in environment.runtimes:\n"
 		"        if not runtime.intact() or runtime.python is None:\n"

@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 from test_cli_python_contract import EXIT_UNCHECKED, _invoke
 
-from quality_gate import runner
+from quality_gate.environments import admission
+from quality_gate.execution import runner
 
 
 def test_profile_reports_wait_when_admission_times_out(
@@ -17,13 +18,13 @@ def test_profile_reports_wait_when_admission_times_out(
 		def __enter__(self) -> None:
 			nonlocal now
 			now += 2.5
-			raise runner.AdmissionError("admission timed out", "retry when a slot is available")
+			raise admission.AdmissionError("admission timed out", "retry when a slot is available")
 
 		def __exit__(self, *_exc: object) -> None:
 			pass
 
-	monkeypatch.setattr(runner, "running_in_ci", lambda: False)
-	monkeypatch.setattr(runner, "gate_admission", UnavailableAdmission)
+	monkeypatch.setattr(admission, "running_in_ci", lambda: False)
+	monkeypatch.setattr(admission, "gate_admission", UnavailableAdmission)
 	monkeypatch.setattr(runner.time, "monotonic", lambda: now)
 	exit_code, output = _invoke(tmp_path, monkeypatch, capsys, profile=True)
 

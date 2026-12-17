@@ -11,8 +11,8 @@ import pytest
 from publication_flow_fixture import BASE, BODY, CONFIG, NOTES, PR_HEAD, PROVIDER, SOURCE, GitHub
 from test_publication_flow import _event, _publisher
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import Publisher
 
 
 @pytest.mark.parametrize(
