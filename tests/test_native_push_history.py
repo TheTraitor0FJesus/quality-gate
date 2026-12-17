@@ -195,7 +195,9 @@ def test_first_push_blocks_secret_removed_from_tip(
 	assert secret not in output
 
 
-@pytest.mark.parametrize("case", ["linear", "force", "overlap", "annotated-tag"])
+@pytest.mark.parametrize(
+	"case", ["linear", "force", "overlap", "distinct-configs", "annotated-tag"]
+)
 def test_push_scans_each_ref_history_with_released_scanner(
 	tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
@@ -258,6 +260,8 @@ def test_push_scans_each_ref_history_with_released_scanner(
 		remote = "0" * 40
 	payload = f"{local_ref} {head} refs/heads/feature {remote}\n"
 	if case == "overlap":
+		payload += f"refs/heads/other {head} refs/heads/other {head}\n"
+	if case == "distinct-configs":
 		(tmp_path / ".gitleaks.toml").write_text(
 			'[extend]\nuseDefault = true\n[allowlist]\npaths = ["example.txt"]\n',
 			encoding="utf-8",

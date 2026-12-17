@@ -381,3 +381,7 @@ def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(
 	assert result.status is Status.FAILED
 	assert result.findings[0].path == f"{merge}:key.txt:1"
 	assert fingerprint_secret(f"access={secret}") in result.findings[0].message
+	(tmp_path / ".git/shallow").write_text(f"{base}\n", encoding="ascii")
+	result = secret_history_result(tmp_path, manifest, prepared, base=base)
+	assert result.status is Status.UNCHECKED
+	assert result.summary == "base-to-head history is unavailable or ambiguous"

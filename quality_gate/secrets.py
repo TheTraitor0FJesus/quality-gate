@@ -6,7 +6,6 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -229,12 +228,14 @@ def _history_scan(
 	log_opts: str,
 	deadline: float,
 ) -> tuple[int, bytes]:
+	from .runner import temporary_directory
+
 	# Gitleaks also reads the source directory's ignore file. Keep both source and
 	# cwd private; Git alone sees the original refs and object database.
 	git_dir = os.fsdecode(
 		git_output(repository, deadline, "rev-parse", "--absolute-git-dir")
 	).removesuffix("\n")
-	with tempfile.TemporaryDirectory() as directory:
+	with temporary_directory(repository) as directory:
 		source = Path(directory)
 		configuration.materialize(source)
 		command = scanner_command(scanner, source, mode="git")
