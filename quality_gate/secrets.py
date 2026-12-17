@@ -13,9 +13,16 @@ from typing import Protocol
 
 from .contracts import CheckResult, Finding, Manifest, Status, fingerprint_secret
 from .distribution import ReleaseManifest
+from .edit_inputs import Configuration
 from .edit_process import run_process
 from .edit_protocol import FIRST_PRINTABLE_CHARACTER, MAX_TOOL_BYTES, EditError
 from .operation import current_operation, run_probe
+from .secret_configuration import (
+	ScannerConfiguration,
+	git_configuration,
+	git_output,
+	scanner_environment,
+)
 
 _SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
 _HISTORY_OPTIONS = "--root -m --no-ext-diff --no-textconv"
@@ -64,15 +71,22 @@ def _scanner_path(prepared: PreparedScanner) -> Path | None:
 	return path if path.is_file() else None
 
 
-def _run_scanner(command: list[str], root: Path, *, timeout: float) -> tuple[int, bytes]:
+def _run_scanner(
+	command: list[str], root: Path, *, timeout: float, git_dir: str | None = None
+) -> tuple[int, bytes]:
 	"""Keep the unredacted fingerprint source only in bounded process memory."""
 	try:
+		environment = scanner_environment()
+		if git_dir is not None:
+			environment.update(GIT_DIR=git_dir, GIT_WORK_TREE=str(root))
+		if timeout <= 0:
+			raise EditError("deadline")
 		operation = current_operation()
 		if operation is None:
 			code, report, diagnostics = run_process(
 				command,
 				root=root,
-				environment=_scanner_environment(),
+				environment=environment,
 				deadline=time.monotonic() + timeout,
 				own_tree=True,
 			)
@@ -80,20 +94,13 @@ def _run_scanner(command: list[str], root: Path, *, timeout: float) -> tuple[int
 			code, report, diagnostics = operation.run_process(
 				command,
 				root=root,
-				environment=_scanner_environment(),
+				environment=environment,
 				timeout_seconds=timeout,
 				limit=MAX_TOOL_BYTES,
 			)
 		return (-1, b"") if diagnostics else (code, report)
 	except (OSError, EditError):
 		return -1, b""
-
-
-def _scanner_environment() -> dict[str, str]:
-	allowed = {"LANG", "LC_ALL", "PATH"}
-	environment = {key: value for key, value in os.environ.items() if key in allowed}
-	environment.update({"GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"})
-	return environment
 
 
 def _safe_location(value: object, root: Path) -> str:
@@ -214,28 +221,62 @@ def _apply_waivers(
 	)
 
 
+def _history_scan(
+	scanner: Path,
+	repository: Path,
+	configuration: ScannerConfiguration,
+	log_opts: str,
+	deadline: float,
+) -> tuple[int, bytes]:
+	from .runner import temporary_directory
+
+	# Gitleaks also reads the source directory's ignore file. Keep both source and
+	# cwd private; Git alone sees the original refs and object database.
+	git_dir = os.fsdecode(
+		git_output(repository, deadline, "rev-parse", "--absolute-git-dir")
+	).removesuffix("\n")
+	with temporary_directory(repository) as directory:
+		source = Path(directory)
+		configuration.materialize(source)
+		command = scanner_command(scanner, source, mode="git")
+		command.extend(["--log-opts", log_opts])
+		return _run_scanner(command, source, timeout=deadline - time.monotonic(), git_dir=git_dir)
+
+
 def _scan(
 	root: Path,
 	manifest: Manifest,
 	prepared: PreparedScanner,
 	*,
 	check_id: str,
-	mode: str,
+	candidate: Path | None = None,
+	configuration: ScannerConfiguration | None = None,
 	log_opts: str | None = None,
-	include_commit: bool = False,
 	timeout: float | None = None,
 ) -> CheckResult:
 	scanner = _scanner_path(prepared)
 	if scanner is None:
 		return _unchecked(check_id, "pinned Gitleaks tool is unavailable")
-	command = scanner_command(scanner, root, mode=mode)
-	if log_opts is not None:
-		command.extend(["--log-opts", log_opts])
-	returncode, report = _run_scanner(
-		command, root, timeout=timeout or manifest.repository.command_timeout_seconds
-	)
+	deadline = time.monotonic() + (timeout or manifest.repository.command_timeout_seconds)
 	try:
-		findings = parse_secret_report(report, root, include_commit=include_commit)
+		if log_opts is None:
+			inputs = Configuration(root.resolve(strict=True))
+			ScannerConfiguration.capture(inputs)
+			command = scanner_command(scanner, root)
+			returncode, report = _run_scanner(command, root, timeout=deadline - time.monotonic())
+			inputs.assert_current()
+		else:
+			if configuration is None:
+				configuration = (
+					ScannerConfiguration.capture(Configuration(candidate.resolve(strict=True)))
+					if candidate is not None
+					else git_configuration(root, deadline)
+				)
+			returncode, report = _history_scan(scanner, root, configuration, log_opts, deadline)
+	except (EditError, OSError, ValueError):
+		return _unchecked(check_id, "Gitleaks configuration or history is unavailable")
+	try:
+		findings = parse_secret_report(report, root, include_commit=log_opts is not None)
 	except ValueError:
 		return _unchecked(check_id, "Gitleaks report is unavailable or malformed")
 	if returncode < 0:
@@ -253,7 +294,13 @@ def _scan(
 
 
 def secret_push_commit_result(
-	repository: Path, manifest: Manifest, prepared: PreparedScanner, commit: str, *, timeout: float
+	repository: Path,
+	manifest: Manifest,
+	prepared: PreparedScanner,
+	commit: str,
+	*,
+	configuration: ScannerConfiguration,
+	timeout: float,
 ) -> CheckResult:
 	"""Scan every parent patch of one validated outgoing commit, including roots."""
 	if not re.fullmatch(r"[0-9a-f]{40}", commit) or timeout <= 0:
@@ -263,9 +310,8 @@ def secret_push_commit_result(
 		manifest,
 		prepared,
 		check_id="secrets.history",
-		mode="git",
+		configuration=configuration,
 		log_opts=f"{_HISTORY_OPTIONS} --no-walk=unsorted {commit}",
-		include_commit=True,
 		timeout=timeout,
 	)
 
@@ -296,7 +342,7 @@ def secret_candidate_result(
 	root: Path, manifest: Manifest, prepared: PreparedScanner
 ) -> CheckResult:
 	"""Scan the exact materialized candidate tree."""
-	return _scan(root, manifest, prepared, mode="dir", check_id="secrets.candidate")
+	return _scan(root, manifest, prepared, check_id="secrets.candidate")
 
 
 def _resolve_commit(repository: Path, reference: str, timeout: int) -> str | None:
@@ -317,6 +363,7 @@ def _resolve_commit(repository: Path, reference: str, timeout: int) -> str | Non
 					f"{candidate}^{{commit}}",
 				],
 				cwd=repository,
+				environment=scanner_environment(),
 				timeout=timeout,
 			)
 		except (OSError, subprocess.TimeoutExpired):
@@ -342,6 +389,7 @@ def _is_shallow(repository: Path, timeout: int) -> bool:
 		result = run_probe(
 			["git", "-C", str(repository), "rev-parse", "--is-shallow-repository"],
 			cwd=repository,
+			environment=scanner_environment(),
 			timeout=timeout,
 		)
 	except (OSError, subprocess.TimeoutExpired):
@@ -366,6 +414,7 @@ def secret_history_result(
 	*,
 	base: str | None = None,
 	head: str = "HEAD",
+	candidate: Path | None = None,
 ) -> CheckResult:
 	"""Scan the commits in one verified base-to-head range."""
 	if not base:
@@ -377,21 +426,28 @@ def secret_history_result(
 		)
 	base_commit = _resolve_commit(repository, base, manifest.repository.command_timeout_seconds)
 	head_commit = _resolve_commit(repository, head, manifest.repository.command_timeout_seconds)
-	if not base_commit or not head_commit:
+	if (
+		not base_commit
+		or not head_commit
+		or _is_shallow(repository, manifest.repository.command_timeout_seconds)
+	):
 		return _unchecked("secrets.history", "base-to-head history is unavailable or ambiguous")
 	return _scan(
 		repository,
 		manifest,
 		prepared,
-		mode="git",
+		candidate=candidate,
 		log_opts=f"{_HISTORY_OPTIONS} {base_commit}..{head_commit}",
 		check_id="secrets.history",
-		include_commit=True,
 	)
 
 
 def secret_audit_result(
-	repository: Path, manifest: Manifest, prepared: PreparedScanner
+	repository: Path,
+	manifest: Manifest,
+	prepared: PreparedScanner,
+	*,
+	candidate: Path | None = None,
 ) -> CheckResult:
 	"""Scan all reachable Git history for a migration baseline."""
 	if _is_shallow(repository, manifest.repository.command_timeout_seconds):
@@ -400,8 +456,7 @@ def secret_audit_result(
 		repository,
 		manifest,
 		prepared,
-		mode="git",
+		candidate=candidate,
 		log_opts=f"{_HISTORY_OPTIONS} --all",
 		check_id="secrets.audit",
-		include_commit=True,
 	)

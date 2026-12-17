@@ -6,7 +6,6 @@ import json
 import os
 import re
 import time
-import tomllib
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -18,6 +17,7 @@ from .edit_inputs import Configuration, SourceFile, read_bounded, regular_path, 
 from .edit_policy import select_release, sha256
 from .edit_process import run_process
 from .edit_protocol import MAX_FILE_BYTES, MAX_FINDINGS, RECOVERY, EditError, encode
+from .secret_configuration import ScannerConfiguration, scanner_environment
 from .secrets import parse_secret_report, scanner_command
 
 CHECK_ID = "secrets.candidate"
@@ -71,29 +71,7 @@ def _materialize(
 		path.parent.mkdir(parents=True, exist_ok=True)
 		path.write_bytes(source.content)
 	paths = {source.path for source in files}
-	for name in (".gitleaks.toml", ".gitleaksignore"):
-		content = configuration.capture(name)
-		if content is None:
-			continue
-		if name == ".gitleaks.toml":
-			try:
-				parsed = tomllib.loads(content.decode("utf-8"))
-				# Gitleaks' Viper keys are case-insensitive. External extension can
-				# read outside the captured tree or use the network, so fail closed.
-				extensions = [value for key, value in parsed.items() if key.casefold() == "extend"]
-				if any(
-					not isinstance(extension, dict)
-					or any(
-						key.casefold() in {"path", "url"} and value
-						for key, value in extension.items()
-					)
-					for extension in extensions
-				):
-					raise EditError("configuration")
-			except (ValueError, UnicodeError) as error:
-				raise EditError("configuration") from error
-		(candidate / name).write_bytes(content)
-		paths.add(name)
+	paths.update(ScannerConfiguration.capture(configuration).materialize(candidate))
 	return paths
 
 
@@ -227,8 +205,7 @@ def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[s
 		"writes_may_have_occurred": False,
 	}
 	if not files:
-		configuration.capture(".gitleaks.toml")
-		configuration.capture(".gitleaksignore")
+		ScannerConfiguration.capture(configuration)
 		configuration.assert_current()
 		result["inputs"] = configuration.as_list()
 		return result
@@ -246,11 +223,7 @@ def execute(request: dict[str, Any], deadline: float, workspace: Path) -> dict[s
 	code, report, diagnostics = run_process(
 		scanner_command(scanner, candidate, coverage=True),
 		root=candidate,
-		environment={
-			key: value
-			for key, value in os.environ.items()
-			if key.upper() in {"PATH", "LANG", "LC_ALL"}
-		}
+		environment=scanner_environment()
 		| {
 			"HOME": str(workspace),
 			"TEMP": str(workspace),

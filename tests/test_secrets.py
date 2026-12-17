@@ -202,6 +202,9 @@ def test_history_requires_an_unambiguous_base(tmp_path: Path) -> None:
 def test_history_finding_contains_commit_location_without_secret(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+	from cli_feature_support72 import _git
+
+	assert _git(tmp_path, "init").returncode == 0
 	secret = "history-secret-value"
 	report = [
 		{
@@ -261,6 +264,9 @@ def test_malformed_scanner_report_is_unchecked(
 def test_audit_finding_uses_commit_location_and_hash(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+	from cli_feature_support72 import _git
+
+	assert _git(tmp_path, "init").returncode == 0
 	secret = "audit-synthetic-credential-value"
 	commit = "a" * 40
 	report = [
@@ -321,18 +327,14 @@ def test_audit_requires_complete_history(tmp_path: Path, monkeypatch: pytest.Mon
 	assert result.summary == "complete Git history is unavailable"
 
 
-def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(tmp_path: Path) -> None:
-	from cli_feature_support72 import REPOSITORY, _git
-
-	from quality_gate.launcher import prepare_policy
+def _merge_history(tmp_path: Path) -> tuple[str, str, str]:
+	from cli_feature_support72 import _git
 
 	def git(*args: str) -> str:
 		result = _git(tmp_path, "-c", "user.name=Test", "-c", "user.email=t@example.org", *args)
 		assert result.returncode == 0, result.stderr
 		return result.stdout.strip()
 
-	prepared = prepare_policy(REPOSITORY, load_manifest(REPOSITORY))
-	manifest = _manifest(tmp_path)
 	git("init")
 	git("commit", "--allow-empty", "-m", "root")
 	base = git("rev-parse", "HEAD")
@@ -348,9 +350,54 @@ def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(tmp_p
 	merge = git("rev-parse", "HEAD")
 	git("rm", "key.txt")
 	git("commit", "-m", "remove")
+	return base, merge, secret
+
+
+def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	from cli_feature_support72 import REPOSITORY, _git
+
+	from quality_gate.launcher import prepare_policy
+
+	prepared = prepare_policy(REPOSITORY, load_manifest(REPOSITORY))
+	manifest = _manifest(tmp_path)
+	base, merge, secret = _merge_history(tmp_path)
+	ignore = tmp_path / ".gitleaksignore"
+	ignore.write_text(f"{merge}:key.txt:github-pat:1\n", encoding="utf-8")
+	index = tmp_path / ".git/index"
+	candidate = tmp_path / "snapshot"
+	candidate.mkdir()
+	monkeypatch.setenv("GITLEAKS_CONFIG", str(tmp_path / "missing.toml"))
+	monkeypatch.setenv("GITLEAKS_CONFIG_TOML", "[invalid")
+	before = index.read_bytes(), ignore.read_bytes()
 	for result in (
-		secret_history_result(tmp_path, manifest, prepared, base=base),
+		secret_history_result(tmp_path, manifest, prepared, base=base, candidate=candidate),
 		secret_audit_result(tmp_path, manifest, prepared),
 	):
 		assert result.status is Status.FAILED, result
 		assert merge in str(result.findings) and secret not in str(result.findings)
+	assert (index.read_bytes(), ignore.read_bytes()) == before
+	alternate = tmp_path / ".git/alternate-index"
+	alternate.write_bytes(index.read_bytes())
+	assert _git(tmp_path, "add", ".gitleaksignore").returncode == 0
+	ignore.unlink()
+	assert secret_audit_result(tmp_path, manifest, prepared).status is Status.PASSED
+	with monkeypatch.context() as environment:
+		environment.setenv("GIT_INDEX_FILE", str(alternate))
+		assert secret_audit_result(tmp_path, manifest, prepared).status is Status.FAILED
+		environment.setenv("GIT_INDEX_FILE", str(tmp_path / ".git/missing-index"))
+		unavailable = secret_audit_result(tmp_path, manifest, prepared)
+		assert unavailable.status is Status.UNCHECKED
+		assert "configuration" in unavailable.summary
+	(candidate / ".gitleaks.toml").write_text(
+		'[[rules]]\nid = "fixture"\nregex = "access=ghp_[A-Za-z0-9]+"\n', encoding="utf-8"
+	)
+	result = secret_audit_result(tmp_path, manifest, prepared, candidate=candidate)
+	assert result.status is Status.FAILED
+	assert result.findings[0].path == f"{merge}:key.txt:1"
+	assert fingerprint_secret(f"access={secret}") in result.findings[0].message
+	(tmp_path / ".git/shallow").write_text(f"{base}\n", encoding="ascii")
+	result = secret_history_result(tmp_path, manifest, prepared, base=base)
+	assert result.status is Status.UNCHECKED
+	assert result.summary == "base-to-head history is unavailable or ambiguous"

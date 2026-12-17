@@ -85,7 +85,9 @@ deletion of the remote default branch when Git can prove its name. For each othe
 scans locally available outgoing commits with the selected release's Gitleaks scanner. A first
 push scans all reachable history; an update with a known remote object scans commits reachable
 from the local object but not that remote object. Multiple updates retain the union of their
-individual ranges. Deletions add no history. Annotated tags must peel to commits. Missing objects,
+individual ranges. Each range uses the [scanner inputs](concepts.md#candidates-and-working-tree-feedback)
+from its peeled local tip. A shared commit must pass under every distinct applicable
+configuration. Deletions add no history. Annotated tags must peel to commits. Missing objects,
 shallow history, scanner errors, and timeouts return `PUSH UNCHECKED`. Fetch or repair the
 required history and restore the pinned release before retrying; the hook does not fetch or install.
 Findings show locations and fingerprints, never credential values. History waivers retain the

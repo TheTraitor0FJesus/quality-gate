@@ -176,7 +176,9 @@ def _append_snapshot_secret_checks(
 			_runner.observe_check(
 				"secrets.audit",
 				"all reachable Git history",
-				lambda: _runner.secret_audit_result(repository_root or root, manifest, prepared),
+				lambda: _runner.secret_audit_result(
+					repository_root or root, manifest, prepared, candidate=root
+				),
 				process_required=True,
 			)
 		)
@@ -189,6 +191,7 @@ def _append_snapshot_secret_checks(
 				repository_root or root,
 				manifest,
 				prepared,
+				candidate=root,
 				base=history_base,
 				head=history_head,
 			),
