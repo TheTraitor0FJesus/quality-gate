@@ -26,7 +26,7 @@ outgoing tip. [Edit secret checks](edit-secrets.md) capture current working-tree
 inputs instead. All routes require bounded regular files. Without a project
 configuration Gitleaks uses its built-in rules. Inline rules, `extend.useDefault`,
 native allowlists and ignores remain distinct from exact Gate waivers. Invalid or
-ambiguous configuration and external `extend.path` or `extend.url` (in any case)
+ambiguous configuration (including duplicate project rule IDs) and external `extend.path` or `extend.url` (in any case)
 make verification unchecked, never a fallback to defaults.
 
 The [edit interfaces](cli.md#working-tree-interfaces) describe those boundaries.

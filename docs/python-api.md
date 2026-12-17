@@ -131,7 +131,8 @@ cannot establish a clean result. Secret waivers bind exact location and fingerpr
 
 For both history and audit, pass the materialized candidate directory as `candidate`
 to select its [root scanner inputs](concepts.md#candidates-and-working-tree-feedback).
-If omitted, the repository index supplies those inputs, not the checkout or `head`.
+If omitted, the selected index (including `GIT_INDEX_FILE` when set) supplies
+those inputs, not the checkout or `head`.
 This selection never changes which commits are scanned.
 
 ## secret_audit_result

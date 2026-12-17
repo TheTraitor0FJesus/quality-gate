@@ -244,6 +244,7 @@ def test_repeated_matches_have_normal_candidate_locations(
 		'[ExTeNd]\nPaTh = "external.toml"',
 		'[extend]\nuseDefault = true\nUrL = ""',
 		"[extend]\nuseDefault = true\n[EXTEND]\nuseDefault = true",
+		'[[rules]]\nid = "same"\nregex = "first"\n[[rules]]\nid = "same"\nregex = "second"',
 		"[extend",
 		"",
 	],

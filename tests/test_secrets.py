@@ -371,9 +371,14 @@ def test_merge_resolution_removed_before_tip_is_scanned_in_range_and_audit(
 		assert result.status is Status.FAILED, result
 		assert merge in str(result.findings) and secret not in str(result.findings)
 	assert (index.read_bytes(), ignore.read_bytes()) == before
+	alternate = tmp_path / ".git/alternate-index"
+	alternate.write_bytes(index.read_bytes())
 	git("add", ".gitleaksignore")
 	ignore.unlink()
 	assert secret_audit_result(tmp_path, manifest, prepared).status is Status.PASSED
+	with monkeypatch.context() as environment:
+		environment.setenv("GIT_INDEX_FILE", str(alternate))
+		assert secret_audit_result(tmp_path, manifest, prepared).status is Status.FAILED
 	(candidate / ".gitleaks.toml").write_text(
 		'[[rules]]\nid = "fixture"\nregex = "access=ghp_[A-Za-z0-9]+"\n', encoding="utf-8"
 	)

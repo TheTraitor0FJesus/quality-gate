@@ -48,9 +48,16 @@ def _validate_config(content: bytes) -> None:
 		or not isinstance(defaults, bool)
 		or not isinstance(rules, list)
 		or not (defaults or rules)
-		or any(not isinstance(rule, dict) for rule in rules)
 	):
 		raise EditError("configuration")
+	rule_ids: set[str] = set()
+	for rule in rules:
+		if not isinstance(rule, dict):
+			raise EditError("configuration")
+		rule_id = next((value for key, value in rule.items() if key.casefold() == "id"), None)
+		if not isinstance(rule_id, str) or not rule_id.strip() or rule_id in rule_ids:
+			raise EditError("configuration")
+		rule_ids.add(rule_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +100,10 @@ def scanner_environment() -> dict[str, str]:
 
 def git_output(repository: Path, deadline: float, *args: str) -> bytes:
 	environment = scanner_environment()
+	if args[0] == "ls-files" and (index := os.environ.get("GIT_INDEX_FILE")):
+		if not (repository / index).is_file():
+			raise EditError("configuration")
+		environment["GIT_INDEX_FILE"] = index
 	command = ["git", *args]
 	operation = current_operation()
 	if operation is None:
