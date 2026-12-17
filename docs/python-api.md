@@ -125,12 +125,18 @@ not prepare the scanner. See [secrets.py](../quality_gate/secrets.py).
 
 ## secret_history_result
 
-`secret_history_result(repository, manifest, prepared, *, base=None, head="HEAD")`
+`secret_history_result(repository, manifest, prepared, *, base=None, head="HEAD", candidate=None)`
 returns a `CheckResult` for the selected history range. Missing or incomplete history
 cannot establish a clean result. Secret waivers bind exact location and fingerprint.
 
+For both history and audit, pass the materialized candidate directory as `candidate`
+to select its [root scanner inputs](concepts.md#candidates-and-working-tree-feedback).
+If omitted, the selected index (including `GIT_INDEX_FILE` when set) supplies
+those inputs, not the checkout or `head`.
+This selection never changes which commits are scanned.
+
 ## secret_audit_result
 
-`secret_audit_result(repository, manifest, prepared) -> CheckResult` scans full reachable
+`secret_audit_result(repository, manifest, prepared, *, candidate=None) -> CheckResult` scans full reachable
 history using the prepared scanner. Scanner diagnostics must retain the existing
 redaction boundary; see [secret interface](edit-secrets.md) for related semantics.

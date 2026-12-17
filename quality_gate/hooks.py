@@ -19,6 +19,7 @@ from .distribution import DistributionError, PolicyCache, verify_release
 from .edit_process import run_process
 from .edit_protocol import EditError
 from .operation import OPERATION_CLEANUP_SECONDS
+from .secret_configuration import ScannerConfiguration, git_configuration, scanner_environment
 from .secrets import secret_push_commit_result
 
 _LOGGER = logging.getLogger(__name__)
@@ -175,9 +176,14 @@ def _scan_push_updates(repository: Path, updates: list[PushRef], zero: str) -> i
 	if release.version != manifest.policy_release:
 		raise ValueError("release mismatch")
 	prepared = SimpleNamespace(policy_root=policy_root, release_manifest=release)
-	for commit in sorted(commits):
+	for commit, configuration in commits:
 		result = secret_push_commit_result(
-			repository, manifest, prepared, commit, timeout=deadline - time.monotonic()
+			repository,
+			manifest,
+			prepared,
+			commit,
+			configuration=configuration,
+			timeout=deadline - time.monotonic(),
 		)
 		if result.status is Status.FAILED:
 			sys.stderr.write("PUSH BLOCKED: credentials detected in outgoing history.\n")
@@ -191,9 +197,8 @@ def _scan_push_updates(repository: Path, updates: list[PushRef], zero: str) -> i
 
 def _outgoing_commits(
 	repository: Path, updates: list[PushRef], zero: str, deadline: float
-) -> set[str]:
-	environment = os.environ.copy()
-	environment.update({"GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"})
+) -> set[tuple[str, ScannerConfiguration]]:
+	environment = scanner_environment()
 
 	def git(*args: str) -> str:
 		code, output, _ = run_process(
@@ -218,7 +223,7 @@ def _outgoing_commits(
 	)
 	if config_code not in {0, 1} or config_output:
 		raise ValueError("partial clone history")
-	commits: set[str] = set()
+	commits: set[tuple[str, ScannerConfiguration]] = set()
 	for item in updates:
 		local = git("rev-parse", "--verify", f"{item.local_oid}^{{commit}}")
 		negative = (
@@ -227,7 +232,9 @@ def _outgoing_commits(
 			else ["^" + git("rev-parse", "--verify", f"{item.remote_oid}^{{commit}}")]
 		)
 		git("rev-list", "--objects", "--no-object-names", "--missing=error", local, *negative)
-		commits.update(git("rev-list", local, *negative).splitlines())
+		configuration = git_configuration(repository, deadline, tip=local)
+		for commit in git("rev-list", local, *negative).splitlines():
+			commits.add((commit, configuration))
 	return commits
 
 

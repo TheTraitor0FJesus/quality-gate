@@ -195,7 +195,9 @@ def test_first_push_blocks_secret_removed_from_tip(
 	assert secret not in output
 
 
-@pytest.mark.parametrize("case", ["linear", "force", "overlap", "annotated-tag"])
+@pytest.mark.parametrize(
+	"case", ["linear", "force", "overlap", "distinct-configs", "annotated-tag"]
+)
 def test_push_scans_each_ref_history_with_released_scanner(
 	tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
@@ -259,6 +261,18 @@ def test_push_scans_each_ref_history_with_released_scanner(
 	payload = f"{local_ref} {head} refs/heads/feature {remote}\n"
 	if case == "overlap":
 		payload += f"refs/heads/other {head} refs/heads/other {head}\n"
+	if case == "distinct-configs":
+		(tmp_path / ".gitleaks.toml").write_text(
+			'[extend]\nuseDefault = true\n[allowlist]\npaths = ["example.txt"]\n',
+			encoding="utf-8",
+		)
+		_git(tmp_path, "add", ".gitleaks.toml")
+		_git(tmp_path, *commit_args, "allow on one branch only")
+		other = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+		allowed = f"refs/heads/other {other} refs/heads/other {base}\n"
+		(tmp_path / ".gitleaks.toml").unlink()
+		assert pre_push(tmp_path, "origin", allowed) == 0
+		payload = allowed + payload
 	assert pre_push(tmp_path, "origin", payload) == 1
 	output = capsys.readouterr().err
 	assert "fingerprint:" in output
