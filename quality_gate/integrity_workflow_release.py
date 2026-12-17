@@ -5,18 +5,14 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .contracts import Finding
 from .integrity_workflow_common import _workflow_finding
-from .integrity_workflow_parser import (
-	_JOB_LEVEL,
-	_PROPERTY_LEVEL,
-	_needs_tokens,
-	_unquote_scalar,
-	_Workflow,
-	_WorkflowJob,
-)
 from .publication_config import validate_config
+
+if TYPE_CHECKING:
+	from .integrity_workflow_parser import _Workflow, _WorkflowJob
 
 _QUALITY_GATE_PROVIDER = "TheTraitor0FJesus/quality-gate"
 _RELEASE_READ_PERMISSIONS = {
@@ -29,10 +25,6 @@ _RELEASE_READ_PERMISSIONS = {
 
 def _permission_map(job: _WorkflowJob) -> dict[str | None, str]:
 	return {scope: value.casefold() for scope, value in job.permissions}
-
-
-def _input_map(job: _WorkflowJob) -> dict[str, str]:
-	return dict(job.inputs)
 
 
 _RELEASE_PR_INPUT = "${{ format('{0}', github.event.pull_request.number || inputs.pr_number) }}"
@@ -90,67 +82,15 @@ def _full_shared_reference(job: _WorkflowJob, filename: str) -> str | None:
 	return match.group(1) if match else None
 
 
-def _pull_request_section(on_text: str) -> list[str] | None:
-	lines = on_text.splitlines()
-	start = next(
-		(index for index, line in enumerate(lines) if re.fullmatch(r"  pull_request:\s*", line)),
-		None,
-	)
-	if start is None:
-		return None
-	section: list[str] = []
-	for line in lines[start + 1 :]:
-		indent = len(line) - len(line.lstrip(" "))
-		if line and indent <= _JOB_LEVEL:
-			break
-		section.append(line)
-	return section
-
-
-def _listed_pull_request_branches(section: list[str], branch_index: int) -> tuple[str, ...] | None:
-	branches: list[str] = []
-	for line in section[branch_index + 1 :]:
-		indent = len(line) - len(line.lstrip(" "))
-		if line and indent <= _PROPERTY_LEVEL:
-			break
-		if not line:
-			continue
-		match = re.fullmatch(r"\s{6}-\s*['\"]?([^'\"\s]+)['\"]?\s*", line)
-		if match is None:
-			return None
-		branches.append(match.group(1))
-	return tuple(branches)
-
-
-def _pull_request_branches(on_text: str) -> tuple[str, ...] | None:
-	section = _pull_request_section(on_text)
-	if section is None:
-		return None
-	if any(re.match(r"^    branches-ignore\s*:", line) for line in section):
-		return None
-	indices = [index for index, line in enumerate(section) if re.match(r"^    branches\s*:", line)]
-	if len(indices) != 1:
-		return None
-	branch_line = section[indices[0]]
-	inline = re.fullmatch(r"\s*branches\s*:\s*\[(.*)\]\s*", branch_line)
-	if inline:
-		return tuple(_unquote_scalar(value.strip()) for value in inline.group(1).split(","))
-	if re.fullmatch(r"\s*branches\s*:\s*", branch_line) is None:
-		return None
-	return _listed_pull_request_branches(section, indices[0])
-
-
-def _has_default_pull_request_filter(on_text: str) -> bool:
-	return _pull_request_branches(on_text) in {("main",), ("master",)}
-
-
 def _release_route_trigger_is_approved(workflow: _Workflow) -> bool:
+	pr = workflow.filters.get("pull_request")
 	return (
 		workflow.path == ".github/workflows/release.yml"
 		and workflow.events == {"pull_request", "workflow_dispatch"}
-		and re.search(r"(?m)^    types: \[closed\]$", workflow.on_text) is not None
-		and _has_default_pull_request_filter(workflow.on_text)
-		and not any(event in workflow.events for event in ("pull_request_target", "workflow_run"))
+		and pr is not None
+		and pr.get("types") == ["closed"]
+		and "branches-ignore" not in pr
+		and pr.get("branches") in (["main"], ["master"])
 	)
 
 
@@ -161,8 +101,8 @@ def _release_route_jobs(
 	prepare = jobs.get("prepare")
 	publish = jobs.get("publish")
 	writer = jobs.get("write-image")
-	publish_needs = _needs_tokens(publish) if publish is not None else None
-	writer_needs = _needs_tokens(writer) if writer is not None else None
+	publish_needs = publish.needs if publish is not None else None
+	writer_needs = writer.needs if writer is not None else None
 	if (
 		prepare is None
 		or publish is None
@@ -296,7 +236,7 @@ def _image_producer_findings(root: Path, workflow: _Workflow) -> list[Finding]:
 	image_producers = _configured_image_producers(root, workflow)
 	if image_producers is None:
 		return [_image_producer_configuration_finding(workflow)]
-	writer_needs = _needs_tokens(writer)
+	writer_needs = writer.needs
 	return [
 		finding
 		for producer in image_producers
@@ -309,9 +249,9 @@ def _provider_release_route_is_approved(
 ) -> bool:
 	return (
 		prepare.uses == "./.github/workflows/release-prepare.yml"
-		and _input_map(prepare) == _RELEASE_PR_INPUTS
+		and prepare.inputs == _RELEASE_PR_INPUTS
 		and publish.uses == "./.github/workflows/release-publish.yml"
-		and _input_map(publish) == _PREPARED_CANDIDATE_INPUTS
+		and publish.inputs == _PREPARED_CANDIDATE_INPUTS
 		and writer is None
 	)
 
@@ -319,9 +259,9 @@ def _provider_release_route_is_approved(
 def _consumer_release_route_is_approved(
 	prepare: _WorkflowJob, publish: _WorkflowJob, writer: _WorkflowJob | None
 ) -> bool:
-	if _input_map(prepare) != _RELEASE_PR_INPUTS:
+	if prepare.inputs != _RELEASE_PR_INPUTS:
 		return False
-	if _input_map(publish) != _PREPARED_CANDIDATE_INPUTS:
+	if publish.inputs != _PREPARED_CANDIDATE_INPUTS:
 		return False
 	prepare_sha = _full_shared_reference(prepare, "release-prepare.yml")
 	publish_sha = _full_shared_reference(publish, "release-publish.yml")
@@ -329,7 +269,7 @@ def _consumer_release_route_is_approved(
 		return False
 	if writer is not None and (
 		_full_shared_reference(writer, "image-writer.yml") != prepare_sha
-		or _input_map(writer) != _PREPARED_CANDIDATE_INPUTS
+		or writer.inputs != _PREPARED_CANDIDATE_INPUTS
 	):
 		return False
 	return True
@@ -390,7 +330,7 @@ def _release_writer_permission_findings(
 			)
 		)
 		permissions = _permission_map(job) if job is not None else {}
-		needs = _needs_tokens(job) if job is not None else None
+		needs = job.needs if job is not None else None
 		expected = {**_RELEASE_READ_PERMISSIONS, scope: "write"}
 		if (
 			not valid_reference

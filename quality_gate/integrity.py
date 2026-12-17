@@ -11,7 +11,6 @@ from .contracts import CheckResult, Finding, Manifest, Status
 from .integrity_documents import required_documents_result as required_documents_result
 from .integrity_origin import _is_quality_gate_origin
 from .integrity_workflow_common import _workflow_finding
-from .integrity_workflow_parser import _parse_workflow, _Workflow
 from .integrity_workflows import (
 	_DEPENDABOT_AUTO_MERGE_WORKFLOW_PATH,
 	_workflow_findings,
@@ -112,6 +111,8 @@ def workflow_result(
 	*,
 	repository_root: Path | None = None,
 ) -> CheckResult:
+	from .integrity_workflow_parser import _parse_workflow, _Workflow
+
 	workflow_paths = _workflow_paths(root)
 	if not workflow_paths:
 		return _unchecked(
@@ -145,9 +146,8 @@ def workflow_result(
 
 	if adaptive_policy(manifest.policy_release):
 		for workflow in workflows:
-			if (
-				"pull_request" not in workflow.events
-				or "quality.yml@" not in workflow.source.casefold()
+			if "pull_request" not in workflow.events or not any(
+				job.calls_quality for job in workflow.jobs
 			):
 				continue
 			try:
