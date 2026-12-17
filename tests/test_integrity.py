@@ -17,6 +17,10 @@ from quality_gate.integrity import (
 	git_integrity_results,
 	workflow_result,
 )
+from quality_gate.release_contract import (
+	QUALITY_ONLY_ENGINE_MAJOR,
+	UNIFIED_RELEASE_PACKAGE_VERSIONS,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VALID_WORKFLOW = """name: Quality gate
@@ -479,7 +483,8 @@ def test_provider_only_workflow_exception_does_not_inherit_parent_repository_ori
 
 def test_provider_self_policy_needs_no_waivers() -> None:
 	manifest = load_manifest(Path(__file__).resolve().parents[1])
-	assert manifest.policy_release == "v5.2.0"
+	assert manifest.policy_release in UNIFIED_RELEASE_PACKAGE_VERSIONS
+	assert int(manifest.policy_release[1:].split(".")[0]) >= QUALITY_ONLY_ENGINE_MAJOR
 	assert not manifest.waivers
 
 

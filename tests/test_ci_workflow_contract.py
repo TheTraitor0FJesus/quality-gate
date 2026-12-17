@@ -6,6 +6,11 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
+from quality_gate.contracts import parse_manifest
+from quality_gate.release_contract import QUALITY_ONLY_ENGINE_MAJOR, supports_unified_inventory
+
 EXPECTED_UPDATE_RULES = 2
 
 
@@ -14,6 +19,16 @@ WORKFLOW = REPOSITORY / ".github" / "workflows" / "quality.yml"
 DEPENDABOT = REPOSITORY / ".github" / "dependabot.yml"
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 EXPECTED_CI_CHECK_INVOCATIONS = 2
+
+
+def _assert_provider_policy_contract(root: Path) -> None:
+	manifest = parse_manifest((root / "quality-gate.toml").read_text(encoding="utf-8"))
+	selected = manifest.policy_release
+	assert supports_unified_inventory(selected)
+	assert int(selected[1:].split(".")[0]) >= QUALITY_ONLY_ENGINE_MAJOR
+	template = tomllib.loads((root / "templates/quality-gate.toml").read_text(encoding="utf-8"))
+	version = tomllib.loads((root / ".release/version.toml").read_text(encoding="utf-8"))
+	assert template["quality"]["policy_release"] == f"v{version['version']}"
 
 
 def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -> None:
@@ -25,10 +40,6 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 		+ (REPOSITORY / ".github/actions/prepare/action.yml").read_text(encoding="utf-8")
 	)
 	references = re.findall(r"^ +uses: +([^ ]+)", workflow, re.MULTILINE)
-	manifest = tomllib.loads((REPOSITORY / "quality-gate.toml").read_text(encoding="utf-8"))
-	template = tomllib.loads(
-		(REPOSITORY / "templates" / "quality-gate.toml").read_text(encoding="utf-8")
-	)
 	publisher = tomllib.loads(
 		(REPOSITORY / ".release" / "publisher.toml").read_text(encoding="utf-8")
 	)
@@ -77,11 +88,30 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert 'QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci_release.py' in workflow
 	assert "manifest_python.outputs.versions" in workflow
 	assert 'default: "3.12"' not in workflow
-	assert manifest["quality"]["policy_release"] == "v5.2.0"
-	version = tomllib.loads((REPOSITORY / ".release" / "version.toml").read_text(encoding="utf-8"))
-	assert template["quality"]["policy_release"] == f"v{version['version']}"
+	_assert_provider_policy_contract(REPOSITORY)
 	assert all(item["path"] != "quality-gate.toml" for item in publisher["projections"])
 	assert any(item["path"] == "templates/quality-gate.toml" for item in publisher["projections"])
+
+
+def test_selected_policy_inventory_is_independent_of_product_version(tmp_path: Path) -> None:
+	text = (REPOSITORY / "quality-gate.toml").read_text(encoding="utf-8")
+	current = parse_manifest(text).policy_release
+	text = text.replace(f'policy_release = "{current}"', 'policy_release = "v5.2.0"')
+	(tmp_path / "quality-gate.toml").write_text(text, encoding="utf-8")
+	(tmp_path / ".release").mkdir()
+	(tmp_path / ".release/version.toml").write_text('version = "5.3.0"\n', encoding="utf-8")
+	(tmp_path / "templates").mkdir()
+	template = (REPOSITORY / "templates/quality-gate.toml").read_text(encoding="utf-8")
+	old = tomllib.loads(template)["quality"]["policy_release"]
+	(tmp_path / "templates/quality-gate.toml").write_text(
+		template.replace(f'policy_release = "{old}"', 'policy_release = "v5.3.0"'), encoding="utf-8"
+	)
+	_assert_provider_policy_contract(tmp_path)
+	(tmp_path / "quality-gate.toml").write_text(
+		text.replace('policy_release = "v5.2.0"', 'policy_release = "v99.0.0"'), encoding="utf-8"
+	)
+	with pytest.raises(AssertionError):
+		_assert_provider_policy_contract(tmp_path)
 
 
 def test_workflow_bootstraps_before_reading_a_multicomponent_manifest(tmp_path: Path) -> None:

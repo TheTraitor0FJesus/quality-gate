@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 from typing import cast
 
 import pytest
@@ -20,27 +19,45 @@ from quality_gate.release_rollout import (
 )
 
 
-def test_published_provider_activates_the_policy_and_valid_assertions_in_no_release_pr() -> None:
+def test_provider_activation_does_not_require_python_test_files() -> None:
+	client = _provider_client()
+	base_tree = client.trees[client.commits[client.refs["main"]]]
+	for path in list(base_tree):
+		if path.startswith("tests/") and path.endswith(".py"):
+			base_tree.pop(path)
+
+	result = release_rollout.activate_provider(client, PROVIDER, "4.2.1", PROVIDER_SHA)
+
+	assert result == "created pull request #1"
+	assert 'policy_release = "v4.2.1"' in _branch_files(client)["quality-gate.toml"]
+
+
+def test_published_provider_activates_only_the_manifest_in_no_release_pr() -> None:
 	client = _provider_client()
 	default_sha = client.refs["main"]
+	base = client.trees[client.commits[default_sha]].copy()
 
 	result = release_rollout.activate_provider(client, PROVIDER, "4.2.1", PROVIDER_SHA)
 
 	assert result == "created pull request #1"
 	files = _branch_files(client)
+	assert set(files) == set(base)
 	assert 'policy_release = "v4.2.1"' in files["quality-gate.toml"]
-	for path in ("tests/test_ci_workflow_contract.py", "tests/test_integrity.py"):
-		ast.parse(files[path])
-		assert '== "v4.2.1"' in files[path]
+	assert {path for path in files if files[path] != client.blobs[base[path]]} == {
+		"quality-gate.toml"
+	}
 	assert WAIVER_MARKER not in files["quality-gate.toml"]
 	assert 'target = ".github/workflows/release.yml"' not in files["quality-gate.toml"]
+	assert 'target = ".github/workflows/permanent.yml"' in files["quality-gate.toml"]
 	assert files[".release/version.toml"] == 'version = "4.3.0"\n'
+	assert files[".release/notes.md"] == "Release notes remain unchanged.\n"
+	assert files["templates/quality-gate.toml"] == 'policy_release = "v4.3.0"\n'
 	assert "No release" in parse_decision(cast(str, client.pull_requests[0]["body"]))
 	assert client.refs["main"] == default_sha
 	assert not any("heads/main" in path for _, path, _ in client.mutations)
 
 
-def test_existing_rollout_branch_with_legacy_workflow_path_is_validated() -> None:
+def test_existing_rollout_branch_preserves_legacy_test_edits() -> None:
 	client = _provider_client()
 	release_rollout.activate_provider(client, PROVIDER, "4.2.1", PROVIDER_SHA)
 	branch = str(client.pull_requests[0]["head"])
@@ -50,13 +67,17 @@ def test_existing_rollout_branch_with_legacy_workflow_path_is_validated() -> Non
 	legacy_blob = client._id()
 	client.blobs[legacy_blob] = 'assert manifest["quality"]["policy_release"] == "v4.2.1"\n'
 	branch_tree[legacy_path] = legacy_blob
+	user_blob = client._id()
+	client.blobs[user_blob] = "user work\n"
+	branch_tree["user.txt"] = user_blob
 
 	result = release_rollout.activate_provider(client, PROVIDER, "4.2.2", NEXT_PROVIDER_SHA)
 
 	assert result == "updated pull request #1"
 	files = _branch_files(client)
 	assert "tests/test_ci_workflow_contract.py" not in files
-	assert 'assert manifest["quality"]["policy_release"] == "v4.2.2"' in files[legacy_path]
+	assert files[legacy_path] == 'assert manifest["quality"]["policy_release"] == "v4.2.1"\n'
+	assert files["user.txt"] == "user work\n"
 
 
 def test_delivery_repeats_without_writes_and_newer_release_refreshes_one_provider_pr() -> None:
