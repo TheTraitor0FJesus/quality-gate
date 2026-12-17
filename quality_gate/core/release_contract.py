@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-UNIFIED_RELEASE = "v5.2.0"
-UNIFIED_RELEASE_PACKAGE_VERSION = "5.2.0"
+UNIFIED_RELEASE = "v6.0.0"
+UNIFIED_RELEASE_PACKAGE_VERSION = "6.0.0"
 QUALITY_ONLY_ENGINE_MAJOR = 5
 ADAPTIVE_CALLER_PATH = ".github/workflows/quality-gate.yml"
 UNIFIED_RELEASE_PACKAGE_VERSIONS = {
@@ -39,6 +39,7 @@ UNIFIED_RELEASE_PACKAGE_VERSIONS = {
 	"v5.0.1": "5.0.1",
 	"v5.1.0": "5.1.0",
 	"v5.2.0": "5.2.0",
+	"v6.0.0": "6.0.0",
 }
 WHEEL_IDENTITY_PARTS = 3
 UNIFIED_RELEASE_TOOLS = {

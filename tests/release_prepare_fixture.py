@@ -83,6 +83,10 @@ key = "__version__"
 	(root / "version.py").write_bytes(
 		b'__version__ = "5.2.0" # keep\nraise RuntimeError("never execute")\n'
 	)
+	return initialized_repository(root)
+
+
+def initialized_repository(root: Path) -> Path:
 	_git(root, "init", "-q", "-b", "main")
 	_git(root, "add", ".")
 	_git(

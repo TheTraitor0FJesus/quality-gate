@@ -371,16 +371,21 @@ def test_tampered_recovery_plan_does_not_apply_arbitrary_content(
 
 
 @pytest.mark.parametrize(
-	"increment,version", [("patch", "5.2.1"), ("minor", "5.3.0"), ("major", "6.0.0")]
+	"increment,version", [("patch", "6.0.1"), ("minor", "6.1.0"), ("major", "7.0.0")]
 )
 def test_installed_provider_preparation_registers_the_candidate_and_retains_historical_policies(
-	consumer: Path, installed_cli: tuple[Path, dict[str, str]], increment: str, version: str
+	tmp_path: Path, installed_cli: tuple[Path, dict[str, str]], increment: str, version: str
 ) -> None:
 	import ast
 	import tomllib
 
+	from release_prepare_fixture import initialized_repository
+
+	consumer = tmp_path / "provider"
 	provider = Path(__file__).resolve().parents[1]
 	paths = [
+		".release/version.toml",
+		".release/notes.md",
 		".release/publisher.toml",
 		".release/preparation.toml",
 		"quality_gate/core/release_contract.py",
@@ -395,8 +400,9 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 		target = consumer / relative
 		target.parent.mkdir(parents=True, exist_ok=True)
 		shutil.copyfile(provider / relative, target)
+	initialized_repository(consumer)
 	policy = (consumer / "quality-gate.toml").read_bytes()
-	assert f"5.2.0 -> {version}" in _installed_prepare(consumer, increment, installed_cli).stdout
+	assert f"6.0.0 -> {version}" in _installed_prepare(consumer, increment, installed_cli).stdout
 	assert (consumer / "quality-gate.toml").read_bytes() == policy
 	assert (
 		tomllib.loads((consumer / "templates/quality-gate.toml").read_text(encoding="utf-8"))[
@@ -422,7 +428,7 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 	assert values["UNIFIED_RELEASE_PACKAGE_VERSIONS"]["v" + version] == version
 	for relative, name, required in [
 		("quality_gate/core/edit_protocol.py", "SUPPORTED_POLICIES", "v" + version),
-		("tests/edit_check_support78.py", "RELEASED_EDIT_POLICIES", "v5.2.0"),
+		("tests/edit_check_support78.py", "RELEASED_EDIT_POLICIES", "v6.0.0"),
 	]:
 		tree = ast.parse((consumer / relative).read_bytes())
 		node = next(
