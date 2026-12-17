@@ -74,6 +74,8 @@ def test_scripts_and_unrelated_scalars_are_not_references(tmp_path: Path) -> Non
 		("timeout-minutes: 10", "timeout-minutes: '10'", "timeout-minutes"),
 		("cancel-in-progress: true", "cancel-in-progress: 'true'", "cancel-in-progress"),
 		("  push:", "  push:\n    'branches': [feature]", "default branch"),
+		("  push:", "  push: {branches: [main, '!main', develop]}", "default branch"),
+		("  push:", "  push:\n    branches: [main, '!m*']", "default branch"),
 		("    steps:", "    permissions: {'contents': 'write'}\n    steps:", "write-capable"),
 	],
 )
@@ -135,3 +137,12 @@ def test_managed_caller_requires_two_space_job_ids(tmp_path: Path) -> None:
 	result = workflow_result(tmp_path, _manifest(tmp_path))
 	assert result.status.value == "unchecked"
 	assert "caller layout" in result.findings[0].message
+
+
+@pytest.mark.parametrize("branches", ["[main, '!develop']", "[main, '!m*', main]"])
+def test_push_keeps_provable_default_branch_coverage(tmp_path: Path, branches: str) -> None:
+	path = _repository_workflows(tmp_path) / "quality.yml"
+	source = VALID_WORKFLOW.replace("  push:", f"  push:\n    branches: {branches}")
+	path.write_text(source, encoding="utf-8")
+	result = workflow_result(tmp_path, _manifest(tmp_path))
+	assert result.status.value == "passed", result.findings

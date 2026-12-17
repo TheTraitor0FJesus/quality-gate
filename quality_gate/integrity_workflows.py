@@ -395,7 +395,18 @@ def _has_default_push_trigger(workflow: _Workflow) -> bool:
 		return False
 	branches = push.get("branches")
 	if isinstance(branches, list):
-		return bool(_DEFAULT_BRANCHES.intersection(branches))
+		covered: set[str] = set()
+		for pattern in branches:
+			if pattern in _DEFAULT_BRANCHES:
+				covered.add(pattern)
+			elif pattern.startswith("!"):
+				exclusion = pattern[1:]
+				if re.fullmatch(r"[a-zA-Z0-9_./-]+", exclusion):
+					covered.discard(exclusion)
+				else:
+					# A later literal inclusion can restore coverage after an unknown glob.
+					covered.clear()
+		return bool(covered)
 	return not {"tags", "tags-ignore"}.intersection(push)
 
 
