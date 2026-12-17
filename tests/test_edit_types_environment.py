@@ -17,23 +17,23 @@ from test_edit_types import (
 )
 from test_typing_optout import manifest_text
 
-from quality_gate.contracts import PythonComponent, ValidationError, parse_manifest
-from quality_gate.edit_inputs import SourceFile
-from quality_gate.edit_protocol import EditError
-from quality_gate.edit_type_configuration import TypingConfiguration
-from quality_gate.edit_type_environment import (
+from quality_gate.core.contracts import PythonComponent, ValidationError, parse_manifest
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.editing.edit_type_configuration import TypingConfiguration
+from quality_gate.editing.edit_type_environment import (
 	_MANAGED_RUNTIME_PTH_SHA256,
 	TypingEnvironment,
 	_validate_site,
 )
-from quality_gate.edit_type_imports import (
+from quality_gate.editing.edit_type_imports import (
 	_import_context,
 	_local_stub_roots,
 	_local_typed_dependency,
 	_typed_dependency,
 )
-from quality_gate.edit_type_inputs import inventory
-from quality_gate.edit_types import _mypy_environment, _TypingInvocation
+from quality_gate.editing.edit_types import _mypy_environment, _TypingInvocation
+from quality_gate.environments.edit_inputs import SourceFile
+from quality_gate.environments.edit_type_inputs import inventory
 
 pytest_plugins = ("test_edit_types",)
 

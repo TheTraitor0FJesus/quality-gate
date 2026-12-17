@@ -14,12 +14,12 @@ from test_temp_workspace import (
 )
 
 import quality_gate.edit_cli as edit_cli
-import quality_gate.temp_workspace as temp_workspace
-import quality_gate.workspace_keys as workspace_keys
-import quality_gate.workspace_quarantine as workspace_quarantine
-import quality_gate.workspace_tree as workspace_tree
-from quality_gate.edit_protocol import EXIT_UNCHECKED
-from quality_gate.temp_workspace import TemporaryWorkspaceError, temporary_workspace
+import quality_gate.process.temp_workspace as temp_workspace
+import quality_gate.process.workspace_keys as workspace_keys
+import quality_gate.process.workspace_quarantine as workspace_quarantine
+import quality_gate.process.workspace_tree as workspace_tree
+from quality_gate.core.edit_protocol import EXIT_UNCHECKED
+from quality_gate.process.temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
 
 def test_removal_rescans_tree_after_repeated_nonempty_errors(

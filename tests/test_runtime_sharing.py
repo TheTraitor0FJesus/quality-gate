@@ -13,9 +13,9 @@ from test_pytest_ci import _candidate
 from test_runtime_cli import short_runtime_cache as short_runtime_cache
 from test_runtime_coverage import _coverage_wheel
 
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import DistributionError, ExternalTool, ReleaseManifest
-from quality_gate.runtime import (
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.distribution import DistributionError, ExternalTool, ReleaseManifest
+from quality_gate.environments.runtime import (
 	RuntimeManager,
 	RuntimeUnavailable,
 	runtime_fingerprint,

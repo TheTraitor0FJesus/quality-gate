@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 from test_runtime_cli import _manifest, _policy_release
 
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import DistributionError, PolicyCache
-from quality_gate.launcher import prepare
-from quality_gate.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.distribution import DistributionError, PolicyCache
+from quality_gate.environments.launcher import prepare
+from quality_gate.environments.runtime import RuntimeManager, RuntimeUnavailable, runtime_identity
 
 INTERRUPTED_INSTALL = 17
 INTERRUPTED_CLEANUP = 19
@@ -94,8 +94,8 @@ def test_interrupted_install_is_not_ready_and_next_setup_recovers(tmp_path: Path
 	script = """
 import os, sys
 from pathlib import Path
-from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 root = Path(sys.argv[1])
 manifest = load_manifest(root)
 RuntimeManager().ensure(root, manifest, manifest.python[0], install=lambda *_: os._exit(17))
@@ -116,8 +116,8 @@ def test_setup_recovers_interruption_before_ownership(tmp_path: Path) -> None:
 	script = """
 import os, sys
 from pathlib import Path
-from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 def interrupt(event, args):
     if event == 'os.setxattr' and b'"epochs":[]' in args[2]:
         os._exit(17)
@@ -167,8 +167,8 @@ os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 	script = """
 import sys
 from pathlib import Path
-from quality_gate.contracts import load_manifest
-from quality_gate.runtime import RuntimeManager
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.runtime import RuntimeManager
 root = Path(sys.argv[1])
 manifest = load_manifest(root)
 RuntimeManager().ensure(root, manifest, manifest.python[0], python_executable=root / 'installer')
@@ -206,7 +206,7 @@ RuntimeManager().ensure(root, manifest, manifest.python[0], python_executable=ro
 
 
 def test_gate_holds_runtime_until_cleanup(tmp_path: Path) -> None:
-	from quality_gate.operation import GateOperation
+	from quality_gate.process.operation import GateOperation
 
 	_manifest(tmp_path)
 	manifest = load_manifest(tmp_path)
@@ -293,7 +293,7 @@ def test_killed_cleanup_resumes_without_touching_siblings(
 	script = """
 import os, sys
 from pathlib import Path
-from quality_gate.launcher import prepare
+from quality_gate.environments.launcher import prepare
 def interrupt(event, args):
     if event == 'os.rmdir' and args[0] == sys.argv[2]:
         os._exit(19)

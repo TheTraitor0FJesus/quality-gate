@@ -19,21 +19,22 @@ from typing import Any, BinaryIO, Literal, cast
 
 import pytest
 
-import quality_gate.native_cache as native_cache_module
-from quality_gate import operation as operation_module
-from quality_gate import runner
-from quality_gate.contracts import CheckResult, Status
-from quality_gate.edit_protocol import EditError
-from quality_gate.evidence_identity import EngineIdentity
-from quality_gate.file_lock import open_locked_file
-from quality_gate.launcher import PreparedEnvironment, prepare
-from quality_gate.native_cache import (
+import quality_gate.process.native_cache as native_cache_module
+from quality_gate.core.contracts import CheckResult, Status
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.core.evidence_identity import EngineIdentity
+from quality_gate.environments import probe_environment
+from quality_gate.environments.launcher import PreparedEnvironment, prepare
+from quality_gate.execution import runner, runner_domain, runner_process, runner_python_tools
+from quality_gate.process import operation as operation_module
+from quality_gate.process.file_lock import open_locked_file
+from quality_gate.process.native_cache import (
 	NativeToolCache,
 	NativeToolCacheIdentity,
 	NativeToolCacheSelection,
 	native_tool_source_workspace,
 )
-from quality_gate.operation import GateOperation, OperationTimeoutError, observe_check
+from quality_gate.process.operation import GateOperation, OperationTimeoutError, observe_check
 
 MEASUREMENT_WARM_RUNS = 5
 
@@ -94,7 +95,7 @@ class _NativeToolRunRecorder:
 		try:
 			output = self.delegate(command, root, environment, timeout=timeout)
 			return output
-		except runner.QualityGateError:
+		except runner_domain.QualityGateError:
 			status = "failed"
 			raise
 		finally:
@@ -133,7 +134,7 @@ def _native_tool_command_templates(
 		(
 			"python.component_1.ruff",
 			[
-				*runner._tool_command(prepared, python, "ruff"),
+				*runner_process._tool_command(prepared, python, "ruff"),
 				"check",
 				"--config",
 				str(prepared.policy_root / "quality_gate" / "policy" / "ruff.toml"),
@@ -145,7 +146,7 @@ def _native_tool_command_templates(
 		(
 			"python.component_1.mypy",
 			[
-				*runner._tool_command(prepared, python, "mypy"),
+				*runner_process._tool_command(prepared, python, "mypy"),
 				"--config-file",
 				str(prepared.policy_root / "quality_gate" / "policy" / "mypy.ini"),
 				"src",
@@ -190,10 +191,10 @@ def _execute_measured_snapshot(
 		path.write_text(content, encoding="utf-8")
 		mtime_ns = (mtime_overrides_ns or {}).get(relative_path, MEASUREMENT_SOURCE_MTIME_NS)
 		os.utime(path, ns=(mtime_ns, mtime_ns))
-	component = runner.PythonComponent(source_root, None, None, True)
-	executed, errors, _outputs = runner._execute_commands(
+	component = runner_domain.PythonComponent(source_root, None, None, True)
+	executed, errors, _outputs = runner_python_tools._execute_commands(
 		snapshot_root,
-		runner._safe_environment(str(tmp_path / f"private-{name}")),
+		probe_environment._safe_environment(str(tmp_path / f"private-{name}")),
 		[(check_id, list(command), 30) for check_id, command in commands],
 		30,
 		time.monotonic() + 90,
@@ -212,7 +213,7 @@ def _execute_measured_snapshot(
 	]
 
 
-def _tool_finding_text(error: runner.QualityGateError) -> str:
+def _tool_finding_text(error: runner_domain.QualityGateError) -> str:
 	"""Return tool output without the invocation wrapper or temporary config path."""
 	message = str(error)
 	tool_output = message.partition("\n\n")[2]

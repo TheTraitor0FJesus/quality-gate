@@ -3,7 +3,7 @@
 The repository-root `quality-gate.toml` selects the shared contract. See
 [engine and policy selection](concepts.md#engine-and-policy-selection) for its role.
 The [template](../templates/quality-gate.toml) gives the supported declaration shape;
-[contracts.py](../quality_gate/contracts.py) and its input validators enforce it.
+[contracts.py](../quality_gate/core/contracts.py) and its input validators enforce it.
 Paths are repository-relative unless a field below states otherwise. Unknown fields
 and unsupported policy-gated fields are rejected. Validate after editing.
 
@@ -90,7 +90,7 @@ Each top-level `[[waivers]]` table identifies `kind`, exact `check_id`, exact `t
 `fingerprint`. Kinds are `standard` and `secret`. Dates bound the
 exception's validity. Wildcard exemptions and unavailable-verification waivers are
 not supported. See [verification meaning](concepts.md#readiness-and-verification)
-and the [validator](../quality_gate/contracts.py) for exact kind/check compatibility.
+and the [validator](../quality_gate/core/contracts.py) for exact kind/check compatibility.
 
 ## documentation
 

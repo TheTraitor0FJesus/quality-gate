@@ -9,8 +9,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from .publication import PublicationError
-from .publication_github import BoundedCommand
+from .publishing.publication import PublicationError
+from .publishing.publication_github import BoundedCommand
 from .release_rollout import GitHub, RolloutError, UpdateFunction, _mapping_file, _tree_entries
 
 

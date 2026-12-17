@@ -8,7 +8,11 @@ from typing import cast
 
 import pytest
 
-from quality_gate.product_verification import VerificationError, aggregate, aggregate_directory
+from quality_gate.publishing.product_verification import (
+	VerificationError,
+	aggregate,
+	aggregate_directory,
+)
 
 
 def _object_fields(value: object) -> dict[str, object]:
@@ -190,7 +194,7 @@ def _proof(platform: str) -> dict[str, object]:
 	ids=["job-start", "during-job", "job-end"],
 )
 def test_transport_accepts_read_only_fork_run(created_at: str) -> None:
-	from quality_gate.product_verification import verify_transport
+	from quality_gate.publishing.product_verification import verify_transport
 
 	results = [_result("linux"), _result("linux-container")]
 	for result in results:
@@ -221,7 +225,7 @@ def test_transport_accepts_read_only_fork_run(created_at: str) -> None:
 	ids=["before-job", "after-job", "missing-timezone", "malformed"],
 )
 def test_transport_rejects_artifact_outside_job_time_contract(created_at: str) -> None:
-	from quality_gate.product_verification import verify_transport
+	from quality_gate.publishing.product_verification import verify_transport
 
 	results = [_result("linux"), _result("linux-container")]
 	for result in results:
@@ -241,7 +245,7 @@ def test_transport_rejects_artifact_outside_job_time_contract(created_at: str) -
 
 @pytest.mark.parametrize("mutation", ["missing", "failed", "wrong-head", "duplicate", "receipt"])
 def test_transport_rejects_incomplete_or_conflicting_proof(mutation: str) -> None:
-	from quality_gate.product_verification import verify_transport
+	from quality_gate.publishing.product_verification import verify_transport
 
 	results = [_result("linux"), _result("linux-container")]
 	for result in results:
@@ -270,7 +274,7 @@ def test_transport_rejects_incomplete_or_conflicting_proof(mutation: str) -> Non
 
 @pytest.mark.parametrize(("field", "value"), [("step_number", 3), ("job_id", 142)])
 def test_transport_rejects_valid_receipt_from_another_step_or_job(field: str, value: int) -> None:
-	from quality_gate.product_verification import verify_transport
+	from quality_gate.publishing.product_verification import verify_transport
 
 	results = [_result("linux"), _result("linux-container")]
 	for result in results:

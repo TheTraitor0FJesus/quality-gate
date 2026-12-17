@@ -11,13 +11,15 @@ import pytest
 from edit_check_support78 import edit_cache as edit_cache
 from edit_check_support78 import invoke, managed, request
 
-from quality_gate import runner, runner_ruff
-from quality_gate.contracts import CheckResult, Status
-from quality_gate.distribution import PolicyCache, verify_release
-from quality_gate.edit_policy import ruff_artifact, tool_path
-from quality_gate.launcher import prepare
-from quality_gate.operation import GateOperation
-from quality_gate.reporting import render
+from quality_gate.core import contracts
+from quality_gate.core.contracts import CheckResult, Status
+from quality_gate.core.reporting import render
+from quality_gate.environments import launcher
+from quality_gate.environments.distribution import PolicyCache, verify_release
+from quality_gate.environments.edit_policy import ruff_artifact, tool_path
+from quality_gate.environments.launcher import prepare
+from quality_gate.execution import runner, runner_process, runner_ruff
+from quality_gate.process.operation import GateOperation
 
 
 class _ProcessOptions(TypedDict, total=False):
@@ -38,9 +40,9 @@ def _use_native_ruff(edit_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 	artifact = ruff_artifact(policy_root, verify_release(policy_root))
 	native = tool_path(PolicyCache(edit_cache), artifact.sha256)
 	assert native.is_file()
-	ordinary_tool = runner._tool_command
+	ordinary_tool = runner_process._tool_command
 	monkeypatch.setattr(
-		runner,
+		runner_process,
 		"_tool_command",
 		lambda prepared, python, name: (
 			[str(native)] if name == "ruff" else ordinary_tool(prepared, python, name)
@@ -103,7 +105,7 @@ def test_staged_gate_runs_full_ruff_when_file_evidence_is_unavailable(
 	cache_home = str(tmp_path.parent / f"{tmp_path.name}-user-cache")
 	monkeypatch.setenv("XDG_CACHE_HOME", cache_home)
 	monkeypatch.setattr(
-		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
+		launcher, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
 	)
 	commands: list[list[str]] = []
 	run = _record_boundary(boundary, commands)
@@ -164,7 +166,7 @@ def _assert_reused_format(
 	assert "original_elapsed_ms=" in format_line and "original_operation=" in format_line
 
 
-def _assert_executed_evidence(verdict: runner.Verdict, paths: list[str]) -> None:
+def _assert_executed_evidence(verdict: contracts.Verdict, paths: list[str]) -> None:
 	ruff = next(item for item in verdict.results if item.check_id == "python.component_1.ruff")
 	assert ruff.status == Status.FAILED, ruff
 	assert "9 per-file results reused, 1 executed" in ruff.summary, ruff.findings
@@ -235,7 +237,7 @@ def test_edit_evidence_is_reused_by_staged_gate(
 	monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
 	original_prepare = prepare
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda root, **kwargs: original_prepare(root, cache_dir=edit_cache, **kwargs),
 	)
@@ -304,7 +306,7 @@ def test_staged_gate_uses_selected_noqa_rules_without_extra_ruff_launches(
 	cache_home = str(tmp_path.parent / f"{tmp_path.name}-user-cache")
 	monkeypatch.setenv("XDG_CACHE_HOME", cache_home)
 	monkeypatch.setattr(
-		runner, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
+		launcher, "prepare", lambda root, **options: prepare(root, cache_dir=edit_cache, **options)
 	)
 	_use_native_ruff(edit_cache, monkeypatch)
 	real_run = GateOperation.run_process

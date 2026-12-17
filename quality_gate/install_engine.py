@@ -8,12 +8,23 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from .distribution import DistributionError, PolicyCache, ReleaseManifest, verify_release
+from .environments.distribution import (
+	DistributionError,
+	PolicyCache,
+	ReleaseManifest,
+	verify_release,
+)
+from .environments.runtime_storage import (
+	RuntimeTransaction,
+	_contents,
+	_safe_path,
+	lease,
+	published,
+)
 from .install_release import Publication, exact, local_tag, resolve
-from .operation_support import run_installer
-from .release_write import held_directory, read_at, replace
-from .runtime_storage import RuntimeTransaction, _contents, _safe_path, lease, published
-from .workspace_keys import _signed_record, _valid_signed_record
+from .process.operation_support import run_installer
+from .process.workspace_keys import _signed_record, _valid_signed_record
+from .publishing.release_write import held_directory, read_at, replace
 
 LIMIT = 16384
 PROBE = """

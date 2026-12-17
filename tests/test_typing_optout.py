@@ -7,10 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate import runner
-from quality_gate.contracts import ValidationError, parse_manifest
-from quality_gate.runner import load_components
-from quality_gate.runtime import runtime_identity
+from quality_gate.core import contracts
+from quality_gate.core.contracts import ValidationError, parse_manifest
+from quality_gate.environments import admission, launcher
+from quality_gate.environments.runtime import runtime_identity
+from quality_gate.execution import runner, runner_domain, runner_process
+from quality_gate.execution.runner_domain import load_components
+from quality_gate.process import snapshot
 
 
 def manifest_text(version: str = "v3.1.0", flag: str = "false") -> str:
@@ -59,20 +62,20 @@ def test_old_manifest_default_preserves_runtime_fingerprint_contract(tmp_path: P
 def test_full_gate_reports_optout_and_keeps_other_python_checks(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
 	(tmp_path / "app").mkdir()
 	(tmp_path / "app/source.py").write_text('value: int = "typing failure"\n', encoding="utf-8")
 	(tmp_path / "quality-gate.toml").write_text(manifest_text(), encoding="utf-8")
 	monkeypatch.setattr(
-		runner,
+		snapshot,
 		"candidate_snapshot",
 		lambda root, **_kwargs: nullcontext(SimpleNamespace(root=root)),
 	)
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *args, **kwargs: SimpleNamespace(
-			policy_root=runner.POLICY_DIR.parent.parent,
+			policy_root=runner_domain.POLICY_DIR.parent.parent,
 			runtimes=(SimpleNamespace(python=Path(sys.executable), current=True),),
 		),
 	)
@@ -83,9 +86,9 @@ def test_full_gate_reports_optout_and_keeps_other_python_checks(
 	) -> None:
 		commands.append(command)
 
-	monkeypatch.setattr(runner, "run", execute)
+	monkeypatch.setattr(runner_process, "run", execute)
 	verdict = runner.check(tmp_path)
 	mypy = [result for result in verdict.results if result.check_id == "python.component_1.mypy"]
-	assert len(mypy) == 1 and mypy[0].status is runner.Status.NOT_APPLICABLE
+	assert len(mypy) == 1 and mypy[0].status is contracts.Status.NOT_APPLICABLE
 	assert any("ruff" in command for command in commands)
 	assert all("mypy" not in command for command in commands)

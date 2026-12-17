@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from test_edit_check import process_alive
 
-from quality_gate.edit_process import run_process
-from quality_gate.edit_protocol import EditError
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.process.edit_process import run_process
 
 
 def test_process_alive_distinguishes_live_and_zombie_processes() -> None:

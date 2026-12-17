@@ -255,7 +255,7 @@ def _publication(archive: Path, monkeypatch: pytest.MonkeyPatch, damage: str = "
 	import urllib.request
 
 	from quality_gate.install_release import API, PROVIDER
-	from quality_gate.publication_flow_support import RECEIPT_MARKER
+	from quality_gate.publishing.publication_flow_support import RECEIPT_MARKER
 
 	digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 	config = b"""schema = 1
@@ -336,7 +336,7 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 	from release_test_support import make_artifact
 
 	from quality_gate import install
-	from quality_gate.distribution import PolicyCache
+	from quality_gate.environments.distribution import PolicyCache
 
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 	monkeypatch.chdir(tmp_path)
@@ -394,7 +394,7 @@ def test_publication_must_match_before_execution(
 ) -> None:
 	import zipfile
 
-	from quality_gate.ci_release import CiReleaseError
+	from quality_gate.ci.ci_release import CiReleaseError
 	from quality_gate.install_release import resolve
 
 	archive = tmp_path / "asset.zip"

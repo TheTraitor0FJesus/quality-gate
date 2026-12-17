@@ -18,12 +18,12 @@ from test_edit_check import (
 	request,
 )
 
-from quality_gate.contracts import load_manifest
-from quality_gate.edit_check import Invocation
-from quality_gate.edit_check import execute as execute_edit_check
-from quality_gate.edit_protocol import SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES
-from quality_gate.edit_protocol import EditError, decode_request
-from quality_gate.runtime import RuntimeManager, runtime_identity
+from quality_gate.core.contracts import load_manifest
+from quality_gate.core.edit_protocol import SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES
+from quality_gate.core.edit_protocol import EditError, decode_request
+from quality_gate.editing.edit_check import Invocation
+from quality_gate.editing.edit_check import execute as execute_edit_check
+from quality_gate.environments.runtime import RuntimeManager, runtime_identity
 
 pytest_plugins = ("test_edit_check",)
 

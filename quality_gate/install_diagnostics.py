@@ -8,9 +8,14 @@ from pathlib import Path
 if __package__ in {None, ""}:
 	__package__ = "quality_gate"
 
-from .contracts import Manifest, PythonComponent, ValidationError, load_manifest
-from .runtime import RuntimeIdentity, RuntimeManager, RuntimeUnavailable, runtime_identity
-from .snapshot import candidate_snapshot
+from .core.contracts import Manifest, PythonComponent, ValidationError, load_manifest
+from .environments.runtime import (
+	RuntimeIdentity,
+	RuntimeManager,
+	RuntimeUnavailable,
+	runtime_identity,
+)
+from .process.snapshot import candidate_snapshot
 
 
 def _inputs(required: RuntimeIdentity, actual: RuntimeIdentity) -> str:

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.edit_protocol import EditError
-from quality_gate.edit_type_inputs import environment_tree, inventory, request_files
+from quality_gate.core.edit_protocol import EditError
+from quality_gate.environments.edit_type_inputs import environment_tree, inventory, request_files
 
 ENVIRONMENT_FILES_WITH_BASE = 2
 DIRECTORIES_OVER_SOURCE_CAP = 1025

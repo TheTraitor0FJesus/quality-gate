@@ -11,18 +11,18 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from .publication import PublicationError
-from .publication_artifacts import ArtifactReader, load_json_record
-from .publication_evidence import record
-from .publication_flow import Context, Publisher, canonical, sha
-from .publication_github import (
+from .process.temp_workspace import TemporaryWorkspaceError, temporary_workspace
+from .publishing.publication import PublicationError
+from .publishing.publication_artifacts import ArtifactReader, load_json_record
+from .publishing.publication_evidence import record
+from .publishing.publication_flow import Context, Publisher, canonical, sha
+from .publishing.publication_github import (
 	JSON_LIMIT,
 	MAX_IMAGE_WRITER_TIMEOUT_SECONDS,
 	BoundedCommand,
 	GitHubCLI,
 	registry_configuration,
 )
-from .temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
 
 def _configured_timeout(timeouts: Mapping[str, object], name: str) -> float:

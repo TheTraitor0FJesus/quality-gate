@@ -2,8 +2,8 @@
 
 import pytest
 
-from quality_gate import admission
-from quality_gate.admission import AdmissionConfigurationError
+from quality_gate.environments import admission
+from quality_gate.environments.admission import AdmissionConfigurationError
 
 DEFAULT_QUEUE_WAIT_SECONDS = 120
 MAX_QUEUE_WAIT_SECONDS = 240

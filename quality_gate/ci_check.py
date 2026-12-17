@@ -10,10 +10,10 @@ if __package__ in {None, ""}:
 	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 	__package__ = "quality_gate"
 
-from .adaptive import candidate_inputs
-from .ci_plan import Plan, verified_plan
-from .contracts import Verdict, load_manifest
-from .runner import bootstrap_check, check
+from .ci.ci_plan import Plan, verified_plan
+from .core.contracts import Verdict, load_manifest
+from .execution.runner import bootstrap_check, check
+from .process.adaptive import candidate_inputs
 
 
 def execute(root: Path, sha: str, base: str, plan: Plan, policy: str | None = None) -> Verdict:

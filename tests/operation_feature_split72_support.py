@@ -15,13 +15,15 @@ from types import SimpleNamespace
 import pytest
 from test_edit_check import process_alive
 
-import quality_gate.temp_workspace as temp_workspace
-from quality_gate import launcher, operation, runner
-from quality_gate import secrets as secrets_module
-from quality_gate.contracts import CheckResult, Finding, Status, load_manifest
-from quality_gate.operation import GateOperation
-from quality_gate.runtime import RuntimeInspection
-from quality_gate.temp_workspace import TemporaryWorkspaceError, temporary_workspace
+import quality_gate.process.temp_workspace as temp_workspace
+from quality_gate.checks import secrets as secrets_module
+from quality_gate.core.contracts import CheckResult, Finding, Status, load_manifest
+from quality_gate.environments import launcher
+from quality_gate.environments.runtime import RuntimeInspection
+from quality_gate.execution import runner
+from quality_gate.process import operation
+from quality_gate.process.operation import GateOperation
+from quality_gate.process.temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
 EXIT_UNCHECKED = 2
 

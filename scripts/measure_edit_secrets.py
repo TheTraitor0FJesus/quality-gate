@@ -12,8 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from quality_gate.distribution import default_cache_root, verify_release
-from quality_gate.edit_protocol import MAX_DEADLINE_MS
+from quality_gate.core.edit_protocol import MAX_DEADLINE_MS
+from quality_gate.environments.distribution import default_cache_root, verify_release
 
 SAMPLES = 30
 SINGLE_BYTES = 8192

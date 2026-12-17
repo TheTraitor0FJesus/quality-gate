@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import snapshot as snapshot_module
+from quality_gate.process import snapshot as snapshot_module
 
 SnapshotError = snapshot_module.SnapshotError
 

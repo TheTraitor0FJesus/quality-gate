@@ -20,8 +20,8 @@ from test_publication_flow import (
 	_ready,
 )
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import RECEIPT_MARKER, Context, Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import RECEIPT_MARKER, Context, Publisher
 
 
 def test_historical_403_reuses_original_image_writer_on_publisher_only_rerun(

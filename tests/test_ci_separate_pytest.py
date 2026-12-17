@@ -150,8 +150,8 @@ def test_bootstrap_cli_keeps_snapshot_cleanup_under_gate_ownership(
 ) -> None:
 	from cli_feature_support72 import _disposable_repository, _git
 
-	from quality_gate.contracts import load_manifest
-	from quality_gate.distribution import PolicyCache, verify_release
+	from quality_gate.core.contracts import load_manifest
+	from quality_gate.environments.distribution import PolicyCache, verify_release
 	from scripts import release_adapter
 
 	configured = os.environ.get("QUALITY_GATE_POLICY_ROOT")
@@ -267,8 +267,8 @@ def test_consumer_cannot_shadow_provider(tmp_path: Path, command: str) -> None:
 
 @pytest.mark.parametrize("original", ["provider", "template", "legacy", "absent"])
 def test_concurrency_isolates_metadata_and_each_push(original: str) -> None:
-	from quality_gate.consumer_workflow import update_document
-	from quality_gate.workflow_yaml import workflow_document
+	from quality_gate.checks.consumer_workflow import update_document
+	from quality_gate.core.workflow_yaml import workflow_document
 
 	path = ".github/workflows/quality.yml" if original == "provider" else "templates/quality.yml"
 	source = (ROOT / path).read_text(encoding="utf-8")
@@ -301,7 +301,7 @@ def test_adaptive_caller_rejects_lost_event_guarantees(tmp_path: Path, change: s
 
 	from test_integrity import _manifest
 
-	from quality_gate.integrity import workflow_result
+	from quality_gate.checks.integrity import workflow_result
 
 	source = (
 		(ROOT / "templates/quality.yml")
@@ -316,7 +316,7 @@ def test_adaptive_caller_rejects_lost_event_guarantees(tmp_path: Path, change: s
 	if change == "edited":
 		source = source.replace(", edited", "")
 	elif change in {"paths", "paths-ignore"}:
-		from quality_gate.consumer_workflow import update_document
+		from quality_gate.checks.consumer_workflow import update_document
 
 		source = source.replace("  push:", f"  push:\n    {change}: ['docs/**']")
 		with pytest.raises(ValueError, match="push path filters"):
@@ -333,7 +333,7 @@ def test_push_history_requires_known_tips_even_for_divergent_history(tmp_path: P
 	from cli_feature_support72 import _git
 	from test_ci_plan import _commit
 
-	from quality_gate.workflow_yaml import workflow_document
+	from quality_gate.core.workflow_yaml import workflow_document
 
 	workflow = workflow_document(
 		(ROOT / ".github/workflows/quality.yml").read_text(encoding="utf-8")
@@ -377,7 +377,7 @@ def test_push_history_requires_known_tips_even_for_divergent_history(tmp_path: P
 
 
 def test_fresh_fallback_executes_required_pytest_and_propagates_failures() -> None:
-	from quality_gate.workflow_yaml import workflow_document
+	from quality_gate.core.workflow_yaml import workflow_document
 
 	jobs = workflow_document((ROOT / ".github/workflows/quality.yml").read_text(encoding="utf-8"))[
 		"jobs"
@@ -408,7 +408,7 @@ def test_adaptive_caller_filename_excludes_deployment_workflows(tmp_path: Path) 
 
 	from test_integrity import _manifest
 
-	from quality_gate.integrity import workflow_result
+	from quality_gate.checks.integrity import workflow_result
 
 	source = (
 		(ROOT / "templates/quality.yml")

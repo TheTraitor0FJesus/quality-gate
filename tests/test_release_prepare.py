@@ -178,7 +178,7 @@ def test_registration_without_a_separating_comma_cannot_write_an_invalid_candida
 def test_partial_write_has_explicit_resume_and_undo(
 	consumer: Path, monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
 ) -> None:
-	from quality_gate import release_prepare
+	from quality_gate.publishing import release_prepare
 
 	replace = release_prepare._replace
 
@@ -222,7 +222,7 @@ def test_recovery_preserves_concurrent_user_edits(
 def test_concurrent_edit_after_planning_prevents_all_version_writes(
 	consumer: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	from quality_gate import release_prepare
+	from quality_gate.publishing import release_prepare
 
 	write = release_prepare.write_at
 
@@ -309,7 +309,7 @@ def test_ancestor_replacement_at_the_write_cannot_modify_foreign_files(
 def test_concurrent_replacement_at_effect_preserves_foreign_data(
 	consumer: Path, monkeypatch: pytest.MonkeyPatch, operation: str, race: str
 ) -> None:
-	from quality_gate import release_prepare
+	from quality_gate.publishing import release_prepare
 
 	version = consumer / ".release/version.toml"
 	state = consumer / "temp"
@@ -383,8 +383,8 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 	paths = [
 		".release/publisher.toml",
 		".release/preparation.toml",
-		"quality_gate/release_contract.py",
-		"quality_gate/edit_protocol.py",
+		"quality_gate/core/release_contract.py",
+		"quality_gate/core/edit_protocol.py",
 		"tests/edit_check_support78.py",
 		"pyproject.toml",
 		"quality_gate/__init__.py",
@@ -404,7 +404,7 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 		]["policy_release"]
 		== "v" + version
 	)
-	contract = ast.parse((consumer / "quality_gate/release_contract.py").read_bytes())
+	contract = ast.parse((consumer / "quality_gate/core/release_contract.py").read_bytes())
 	values = {
 		n.targets[0].id: ast.literal_eval(n.value)
 		for n in contract.body
@@ -421,7 +421,7 @@ def test_installed_provider_preparation_registers_the_candidate_and_retains_hist
 	assert values["UNIFIED_RELEASE_PACKAGE_VERSION"] == version
 	assert values["UNIFIED_RELEASE_PACKAGE_VERSIONS"]["v" + version] == version
 	for relative, name, required in [
-		("quality_gate/edit_protocol.py", "SUPPORTED_POLICIES", "v" + version),
+		("quality_gate/core/edit_protocol.py", "SUPPORTED_POLICIES", "v" + version),
 		("tests/edit_check_support78.py", "RELEASED_EDIT_POLICIES", "v5.2.0"),
 	]:
 		tree = ast.parse((consumer / relative).read_bytes())
@@ -444,9 +444,9 @@ def test_installed_consumer_preparation_satisfies_normal_metadata_validation(
 ) -> None:
 	import tomllib
 
-	from quality_gate.publication import prepare_version
-	from quality_gate.publication_config import validate_config
-	from quality_gate.publication_flow_support import _authority, _projection
+	from quality_gate.publishing.publication import prepare_version
+	from quality_gate.publishing.publication_config import validate_config
+	from quality_gate.publishing.publication_flow_support import _authority, _projection
 
 	before = {
 		path: (consumer / path).read_bytes()

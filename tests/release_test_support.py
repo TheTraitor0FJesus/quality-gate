@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-from quality_gate.release_contract import (
+from quality_gate.core.release_contract import (
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	release_dependencies,
@@ -199,8 +199,8 @@ def make_artifact(
 				"    return True\n",
 			)
 			archive.writestr(
-				"quality_gate/launcher.py",
-				"from ._probe import record\n"
+				"quality_gate/environments/launcher.py",
+				"from .._probe import record\n"
 				"def prepare_bootstrap(root, *, policy_release, cache_dir, create_runtimes):\n"
 				"    if not create_runtimes:\n"
 				"        raise SystemExit(2)\n"
@@ -210,7 +210,7 @@ def make_artifact(
 				"import os\n"
 				"from pathlib import Path\n"
 				"from types import SimpleNamespace\n"
-				"from ._probe import record\n"
+				"from .._probe import record\n"
 				"def _component_commands(*args, **kwargs): return []\n"
 				"def _audit_result(root, policy_release, stage):\n"
 				"    cache_key = 'XDG_CACHE_HOME'\n"
@@ -242,12 +242,15 @@ def make_artifact(
 				runner_source = "from types import SimpleNamespace\n"
 			elif audit_init_failure is not None:
 				raise ValueError(f"unknown audit initialization failure: {audit_init_failure}")
-			archive.writestr("quality_gate/runner.py", runner_source)
+			archive.writestr("quality_gate/execution/runner.py", runner_source)
+			archive.writestr("quality_gate/execution/runner_python_tools.py", runner_source)
+			for subsystem in ("execution", "environments", "core"):
+				archive.writestr(f"quality_gate/{subsystem}/__init__.py", "")
 			for module_name in (
 				"release_audit.py",
 				"release_diagnostics.py",
 				"release_static_diagnostics.py",
-				"output_redaction.py",
+				"core/output_redaction.py",
 			):
 				archive.write(
 					Path(__file__).parents[1] / "quality_gate" / module_name,

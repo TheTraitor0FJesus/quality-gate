@@ -24,8 +24,8 @@ from test_publication_flow import (
 	_workflow_outputs,
 )
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import Context, Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import Context, Publisher
 
 pytest_plugins = ("test_publication_flow",)
 CANDIDATE_DIGEST = "54ad74996b6b97f33524a3bdc70f04ba18c0d19214b30ddc811288fe714317d7"

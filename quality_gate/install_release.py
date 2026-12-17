@@ -12,13 +12,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from .ci_release import MAX_ARCHIVE_BYTES, _trusted_asset_digest, verify_release_asset
-from .distribution import load_release_manifest, verify_release
-from .publication import VERSION
-from .publication_config import strings, validate_config
-from .publication_evidence import positive, record, records
-from .publication_flow_support import RECEIPT_MARKER
-from .release_contract import validate_compatible_inventory
+from .ci.ci_release import MAX_ARCHIVE_BYTES, _trusted_asset_digest, verify_release_asset
+from .core.release_contract import validate_compatible_inventory
+from .environments.distribution import load_release_manifest, verify_release
+from .publishing.publication import VERSION
+from .publishing.publication_config import strings, validate_config
+from .publishing.publication_evidence import positive, record, records
+from .publishing.publication_flow_support import RECEIPT_MARKER
 
 PROVIDER = "TheTraitor0FJesus/quality-gate"
 API = f"https://api.github.com/repos/{PROVIDER}"

@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate import runner
-from quality_gate.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.environments.distribution import ExternalTool, ReleaseFile, ReleaseManifest
+from quality_gate.execution import runner_domain, runner_web
 
 FIXTURES = Path(__file__).parent / "fixtures"
 EXPECTED_TIMEOUT_WAIT_CALLS = 2
@@ -52,7 +52,7 @@ root = "assets"
 def _web_policy(tmp_path: Path, *, binary: bytes | None = None) -> Path:
 	policy_root = tmp_path / "policy-root"
 	policy_dir = policy_root / "quality_gate" / "policy"
-	shutil.copytree(runner.POLICY_DIR, policy_dir, copy_function=shutil.copyfile)
+	shutil.copytree(runner_domain.POLICY_DIR, policy_dir, copy_function=shutil.copyfile)
 	if binary is not None:
 		inventory = tomllib.loads((policy_dir / "biome.toml").read_text())
 		platform = "linux-x64"
@@ -116,7 +116,7 @@ for path in asset_paths:
 		encoding="utf-8",
 	)
 	monkeypatch.setattr(
-		runner,
+		runner_web,
 		"_biome_command",
 		lambda _prepared: [sys.executable, str(script), "ci", "--config-path", str(config)],
 	)

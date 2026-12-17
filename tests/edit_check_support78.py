@@ -17,23 +17,23 @@ from typing import Any
 
 import pytest
 
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import (
-	DistributionError,
-	ExternalTool,
-	default_cache_root,
-	verify_release,
-)
-from quality_gate.edit_protocol import (
+from quality_gate.core.contracts import load_manifest
+from quality_gate.core.edit_protocol import (
 	SUPPORTED_POLICIES as EDIT_SUPPORTED_POLICIES,
 )
-from quality_gate.release_contract import (
+from quality_gate.core.release_contract import (
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	release_dependencies,
 	release_tools,
 )
-from quality_gate.runtime import RuntimeManager
+from quality_gate.environments.distribution import (
+	DistributionError,
+	ExternalTool,
+	default_cache_root,
+	verify_release,
+)
+from quality_gate.environments.runtime import RuntimeManager
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 EXIT_UNCHECKED = 2

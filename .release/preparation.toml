@@ -1,12 +1,12 @@
 schema = 1
 
 [[registrations]]
-path = "quality_gate/release_contract.py"
+path = "quality_gate/core/release_contract.py"
 key = "UNIFIED_RELEASE_PACKAGE_VERSIONS"
 kind = "version-map"
 
 [[registrations]]
-path = "quality_gate/edit_protocol.py"
+path = "quality_gate/core/edit_protocol.py"
 key = "SUPPORTED_POLICIES"
 kind = "candidate-policy"
 

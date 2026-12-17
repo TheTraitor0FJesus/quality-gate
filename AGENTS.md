@@ -7,7 +7,9 @@ Before acting, read the matching guidance:
 - From the repository root, read `quality-gate --help` before choosing a Gate command and its
   subcommand `--help` before first use. Prefer the CLI over manual installation. For interpreter selection, use
   `quality-gate --root <repository> runtimes --json`.
-- Unfamiliar code: [architecture](docs/architecture.md).
+- Unfamiliar code or cross-package changes: start with [owners and import directions](docs/architecture.md#subsystems).
+  Verify boundaries with [the architecture test](tests/test_architecture.py); use the owner’s
+  behavioral tests for changes within a package.
 - Cleanup, deadlines, telemetry, native hooks or caches: [internal contracts](docs/internal-contracts.md).
 - Manifest fields: [manifest reference](docs/manifest.md).
 - Python ownership or analyzer selection: [scope contract](docs/consumer-setup.md#account-for-python-analysis-files).

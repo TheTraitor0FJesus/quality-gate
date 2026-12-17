@@ -25,7 +25,9 @@ PROTECTED_AUTO_MERGE = REPOSITORY / "templates" / "dependabot-auto-merge.yml"
 def test_protected_auto_merge_requires_exact_provider_template(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_provider: bool, newline: str
 ) -> None:
-	monkeypatch.setattr("quality_gate.integrity._is_quality_gate_origin", lambda _root: is_provider)
+	monkeypatch.setattr(
+		"quality_gate.checks.integrity._is_quality_gate_origin", lambda _root: is_provider
+	)
 	source = PROTECTED_AUTO_MERGE.read_text(encoding="utf-8").replace("\n", newline)
 	result = _workflow_result(tmp_path, source, "dependabot-auto-merge.yml")
 	assert result.status.value == ("passed" if is_provider else "failed")
@@ -50,7 +52,7 @@ def test_protected_auto_merge_requires_exact_provider_template(
 def test_protected_auto_merge_rejects_weakened_template(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str, after: str
 ) -> None:
-	monkeypatch.setattr("quality_gate.integrity._is_quality_gate_origin", lambda _root: True)
+	monkeypatch.setattr("quality_gate.checks.integrity._is_quality_gate_origin", lambda _root: True)
 	source = PROTECTED_AUTO_MERGE.read_text(encoding="utf-8")
 	assert before in source
 	result = _workflow_result(

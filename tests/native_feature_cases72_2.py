@@ -151,6 +151,8 @@ from native_feature_support72 import (
 	time as time,
 )
 
+from quality_gate.process import cache_namespace
+
 EXPECTED_STAGE_READS = 4
 
 
@@ -265,7 +267,7 @@ def test_failed_initial_source_parent_setup_is_recoverable(
 				raise PermissionError("staging parent permissions are unavailable")
 			original_chmod(path, mode, *args, **kwargs)
 
-		monkeypatch.setattr(native_cache_module.os, "chmod", fail_stage_parent_chmod)
+		monkeypatch.setattr(cache_namespace.os, "chmod", fail_stage_parent_chmod)
 		with native_tool_source_workspace(selection, snapshot_root, private_cache) as (
 			effective,
 			workspace_root,
@@ -275,7 +277,7 @@ def test_failed_initial_source_parent_setup_is_recoverable(
 			assert workspace_root == snapshot_root
 		assert not stage_parent.exists()
 
-		monkeypatch.setattr(native_cache_module.os, "chmod", original_chmod)
+		monkeypatch.setattr(cache_namespace.os, "chmod", original_chmod)
 		with native_tool_source_workspace(selection, snapshot_root, private_cache) as (
 			effective,
 			workspace_root,
@@ -346,12 +348,12 @@ def test_cache_directory_symlink_falls_back_before_creation(
 	cache = NativeToolCache(tmp_path / "provider-cache")
 	identity = _identity()
 	blocked_path = cache._cache_root() / identity.tool
-	original_is_link = native_cache_module._is_link
+	original_is_link = cache_namespace._is_link
 
 	def detect_blocked_path(path: Path) -> bool:
 		return path == blocked_path or original_is_link(path)
 
-	monkeypatch.setattr(native_cache_module, "_is_link", detect_blocked_path)
+	monkeypatch.setattr(cache_namespace, "_is_link", detect_blocked_path)
 	with pytest.raises(native_cache_module.NativeToolCacheError, match="unsafe-cache-path"):
 		cache._ensure_directory(cache._repository_tool_root(identity))
 	assert not blocked_path.exists()
@@ -391,12 +393,12 @@ def test_cache_root_does_not_normalize_symlink_before_parent_component(
 	link = tmp_path / "cache-link"
 	cache_root = link / ".." / "provider-cache"
 	cache = NativeToolCache(cache_root)
-	original_is_link = native_cache_module._is_link
+	original_is_link = cache_namespace._is_link
 
 	def identify_link(path: Path) -> bool:
 		return path == link or original_is_link(path)
 
-	monkeypatch.setattr(native_cache_module, "_is_link", identify_link)
+	monkeypatch.setattr(cache_namespace, "_is_link", identify_link)
 
 	with cache.lease(_identity(), tmp_path / "private-cache") as selection:
 		assert selection.storage == "private"

@@ -14,8 +14,8 @@ from test_publication_flow import (
 	_ready,
 )
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import Context, Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import Context, Publisher
 
 
 def test_recovery_requires_original_envelope_and_preserves_its_identity() -> None:

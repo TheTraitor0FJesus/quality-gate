@@ -20,9 +20,14 @@ from cli_feature_support72 import (
 	_patch_runtime,
 )
 
-from quality_gate import runner
+from quality_gate.checks import secrets
 from quality_gate.cli import main
-from quality_gate.temp_workspace import TemporaryWorkspaceError
+from quality_gate.core import contracts
+from quality_gate.environments import admission, launcher
+from quality_gate.execution import runner_domain
+from quality_gate.process import temp_workspace
+from quality_gate.process.operation import current_operation
+from quality_gate.process.temp_workspace import TemporaryWorkspaceError
 
 
 def test_cli_ignores_development_imports_in_nested_test_directories(
@@ -191,7 +196,7 @@ def test_cli_blocks_and_accepts_the_staged_python_policy_candidate(
 	)
 	assert _git(root, "add", "app/app.py").returncode == 0
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *_args, **_kwargs: SimpleNamespace(
 			policy_root=REPOSITORY,
@@ -199,10 +204,10 @@ def test_cli_blocks_and_accepts_the_staged_python_policy_candidate(
 		),
 	)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_candidate_result",
-		lambda *_args, **_kwargs: runner.CheckResult(
-			"secrets.candidate", runner.Status.PASSED, "no credentials detected"
+		lambda *_args, **_kwargs: contracts.CheckResult(
+			"secrets.candidate", contracts.Status.PASSED, "no credentials detected"
 		),
 	)
 
@@ -262,7 +267,7 @@ def test_cli_reports_timeout_as_unchecked_without_a_failed_verdict(
 		_timeout: float,
 	) -> None:
 		if "ruff" in command:
-			raise runner.QualityGateError(
+			raise runner_domain.QualityGateError(
 				"ruff timed out after 1 seconds",
 				exit_code=EXIT_UNCHECKED,
 				recovery_action="inspect Ruff and retry within the time budget",
@@ -288,14 +293,14 @@ def test_cli_starts_operation_before_repository_discovery(
 
 	def fail_discovery(root: Path | None) -> Path:
 		assert root is None
-		operation = runner.current_operation()
+		operation = current_operation()
 		assert operation is not None
 		observed.append(operation)
 		raise TemporaryWorkspaceError("repository discovery unavailable")
 
 	monkeypatch.setattr(sys, "argv", ["quality-gate", command, "--verbose"])
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
-	monkeypatch.setattr(runner, "repository_root", fail_discovery)
+	monkeypatch.setattr(admission, "gate_admission", lambda: nullcontext())
+	monkeypatch.setattr(runner_domain, "repository_root", fail_discovery)
 	assert main() == EXIT_UNCHECKED
 	assert len(observed) == 1 and observed[0].finalized
 	assert "temporary.workspace: unchecked" in capsys.readouterr().out
@@ -313,7 +318,7 @@ def test_cli_renders_early_workspace_unavailability_as_unchecked(
 	def unavailable_workspace(_root: Path, **_kwargs: object) -> object:
 		raise TemporaryWorkspaceError("repository workspace unavailable")
 
-	monkeypatch.setattr(runner, "temporary_workspace", unavailable_workspace)
+	monkeypatch.setattr(temp_workspace, "temporary_workspace", unavailable_workspace)
 	monkeypatch.setattr(sys, "argv", ["quality-gate", "--root", str(root), command])
 
 	result = main()
@@ -372,7 +377,7 @@ def test_cli_keeps_paths_portable_and_output_compact_across_platforms(
 		_timeout: float,
 	) -> None:
 		if "ruff" in command:
-			raise runner.QualityGateError(
+			raise runner_domain.QualityGateError(
 				f"C:{separator}repo{separator}tests{separator}test_app.py:1: token=CLI_PATH_SECRET",
 				exit_code=EXIT_UNCHECKED,
 				recovery_action="restore the test suite",

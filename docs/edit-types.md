@@ -49,7 +49,7 @@ no project imports or plugins.
 
 ## Result
 
-The response fields are defined by [edit_types.py](../quality_gate/edit_types.py)
+The response fields are defined by [edit_types.py](../quality_gate/editing/edit_types.py)
 and the transport in [edit_cli.py](../quality_gate/edit_cli.py).
 
 | Field | Value and constraints |
@@ -84,7 +84,7 @@ Selection provenance includes `policy_release`, `release_sha256`, `policy_sha256
 `mypy_version`, `mypy_sha256`, `python`, `python_version`, `python_sha256`,
 `base_python`, `base_python_sha256`, `runtime_fingerprint`, `environment_sha256`
 and `environment`. Its producer is
-[edit_type_environment.py](../quality_gate/edit_type_environment.py).
+[edit_type_environment.py](../quality_gate/editing/edit_type_environment.py).
 
 `freshness_sha256` binds `root`, `root_identity`, `files`, `configuration`,
 `selections` and component records excluding only `analysis_ms`. Schema 2 also
@@ -106,5 +106,5 @@ only complete coverage with matching hashes and a consistent exit code.
 
 Limits are 64 KiB/request, ten files, 256 KiB/result, 1,024 sources, 16 MiB/source text
 and 200 diagnostics. Exceeding any bound is unchecked, without truncated evidence.
-The exact accepted policy set belongs to [edit_protocol.py](../quality_gate/edit_protocol.py).
+The exact accepted policy set belongs to [edit_protocol.py](../quality_gate/core/edit_protocol.py).
 See [consumer setup](consumer-setup.md) and [interface acceptance](release.md#working-tree-interface-verification).

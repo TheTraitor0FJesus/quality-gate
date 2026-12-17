@@ -14,10 +14,14 @@ from test_publication_github import (
 	Command,
 )
 
-from quality_gate.publication import PublicationError
 from quality_gate.publication_cli import _main as publisher_main
-from quality_gate.publication_command_policy import _operation
-from quality_gate.publication_github import EscapeSequenceError, GitHubCLI, registry_configuration
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_command_policy import _operation
+from quality_gate.publishing.publication_github import (
+	EscapeSequenceError,
+	GitHubCLI,
+	registry_configuration,
+)
 
 EXPECTED_CONFIG_MODE = 0o600
 EXPECTED_RETRY_ATTEMPTS = 2
@@ -142,7 +146,7 @@ def test_workflow_entrypoint_rejects_wrong_or_floating_helper_before_github(
 	for relative in [
 		"scripts/source_release.py",
 		".release/release-tools.toml",
-		*[str(path.relative_to(source)) for path in (source / "quality_gate").glob("*.py")],
+		*[str(path.relative_to(source)) for path in (source / "quality_gate").rglob("*.py")],
 	]:
 		target = root / relative
 		target.parent.mkdir(parents=True, exist_ok=True)
@@ -353,7 +357,7 @@ def test_artifact_download_does_not_retry_escape_guard() -> None:
 
 @pytest.mark.parametrize("oversized", [False, True])
 def test_evidence_file_read_has_an_ingestion_bound(tmp_path: Path, oversized: bool) -> None:
-	from quality_gate.publication_artifacts import load_json_record
+	from quality_gate.publishing.publication_artifacts import load_json_record
 
 	path = tmp_path / "event.json"
 	path.write_bytes(b'{"action":"edited"}' + b" " * (2 * 1024 * 1024 if oversized else 0))

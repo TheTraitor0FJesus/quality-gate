@@ -75,7 +75,7 @@ from distribution_runtime_feature_split72_support import (
 	zipfile as zipfile,
 )
 
-from quality_gate.file_lock import locked_file
+from quality_gate.process.file_lock import locked_file
 
 INSPECTION_BUDGET_SECONDS = 0.5
 MAX_INSPECTION_READS = 6

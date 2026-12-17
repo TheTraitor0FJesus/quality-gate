@@ -14,7 +14,7 @@ from typing import BinaryIO, cast
 
 import pytest
 
-from quality_gate.contracts import load_manifest
+from quality_gate.core.contracts import load_manifest
 from scripts import release_build
 
 EXPECTED_RUN_ID = 123

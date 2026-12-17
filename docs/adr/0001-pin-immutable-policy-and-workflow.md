@@ -23,6 +23,6 @@ This records the design introduced by
 and [pinned CI](https://github.com/TheTraitor0FJesus/quality-gate/commit/2fdd9df0223f9f6a4ce45a244e6642b80088ee25).
 It does not assert that every alternative above was discussed at that time.
 The current adoption contract lives in [consumer setup](../consumer-setup.md#update-or-roll-back-a-consumer).
-Implementation belongs to [distribution](../../quality_gate/distribution.py) and the
+Implementation belongs to [distribution](../../quality_gate/environments/distribution.py) and the
 [reusable workflow](../../.github/workflows/quality.yml), with regression coverage in
 [distribution tests](../../tests/test_distribution_runtime.py).

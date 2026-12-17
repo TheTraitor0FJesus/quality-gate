@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
-from quality_gate.contracts import Status, parse_manifest
-from quality_gate.distribution import default_cache_root, verify_release
-from quality_gate.secrets import secret_candidate_result
+from quality_gate.checks.secrets import secret_candidate_result
+from quality_gate.core.contracts import Status, parse_manifest
+from quality_gate.environments.distribution import default_cache_root, verify_release
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 SYNTHETIC = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
@@ -82,8 +82,8 @@ def invoke(request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
 def invoke_worker(request: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 	"""Exercise the public worker with real scanner IO; CLI transport has separate cases."""
-	from quality_gate.edit_worker import main
-	from quality_gate.temp_workspace import temporary_workspace
+	from quality_gate.editing.edit_worker import main
+	from quality_gate.process.temp_workspace import temporary_workspace
 
 	stdout = io.BytesIO()
 	with temporary_workspace(Path(request["root"])) as directory:
@@ -339,11 +339,14 @@ def test_selected_wheel_and_provider_preserve_their_fingerprint_contracts(
 	(tmp_path / "file.py").write_text(f"token = '{SYNTHETIC}'\n", encoding="utf-8")
 	(tmp_path / "quality-gate.toml").write_text(manifest_text(policy_root.name), encoding="utf-8")
 	wheel = next(item for item in verify_release(policy_root).files if item.kind == "artifact")
+	# Execute the imports shipped in the selected immutable wheel, not the checkout.
+	legacy = policy_root.name.startswith(("v2.", "v3.", "v4.", "v5."))
+	distribution = "distribution" if legacy else "environments.distribution"
 	script = (
 		"import sys,json; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
-		"from types import SimpleNamespace; from quality_gate.contracts import load_manifest; "
-		"from quality_gate.distribution import verify_release; "
-		"from quality_gate.secrets import secret_candidate_result; "
+		"from types import SimpleNamespace; "
+		"from quality_gate import load_manifest, secret_candidate_result; "
+		f"from quality_gate.{distribution} import verify_release; "
 		"root=Path(sys.argv[2]); policy=Path(sys.argv[3]); "
 		"result=secret_candidate_result(root,load_manifest(root),"
 		"SimpleNamespace(policy_root=policy,release_manifest=verify_release(policy))); "

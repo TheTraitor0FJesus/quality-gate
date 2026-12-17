@@ -15,11 +15,13 @@ from typing import Any, BinaryIO, Literal, cast
 import pytest
 from test_edit_check import prepare_edit_cache
 
-from quality_gate import edit_cli, edit_integrity, edit_worker, integrity
-from quality_gate.contracts import parse_manifest
-from quality_gate.edit_inputs import SourceFile
-from quality_gate.edit_protocol import EditError, encode
-from quality_gate.integrity import git_integrity_results
+from quality_gate import edit_cli
+from quality_gate.checks import integrity
+from quality_gate.checks.integrity import git_integrity_results
+from quality_gate.core.contracts import parse_manifest
+from quality_gate.core.edit_protocol import EditError, encode
+from quality_gate.editing import edit_integrity, edit_worker
+from quality_gate.environments.edit_inputs import SourceFile
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 CHECK_ID = "repository.git.conflict_markers"
@@ -328,7 +330,7 @@ def test_changes_after_analysis_are_discarded(
 		changed.write_bytes(b"changed after analysis\n")
 		return encoded
 
-	monkeypatch.setattr("quality_gate.edit_integrity.encode", mutate_after_result)
+	monkeypatch.setattr("quality_gate.editing.edit_integrity.encode", mutate_after_result)
 	with pytest.raises(EditError) as error:
 		edit_integrity.execute(payload, time.monotonic() + 5, tmp_path)
 

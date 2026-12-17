@@ -12,7 +12,7 @@ from test_integrity import (
 	_shared_image_release,
 )
 
-from quality_gate.integrity import workflow_result
+from quality_gate.checks.integrity import workflow_result
 
 
 @pytest.mark.parametrize(

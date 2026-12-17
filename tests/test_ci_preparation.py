@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import ci_preparation
+from quality_gate.ci import ci_preparation
 
 
 def test_key_partitions_only_material_inputs() -> None:

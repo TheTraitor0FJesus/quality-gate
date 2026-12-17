@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.evidence_identity import EngineIdentity, ruff_file_identity
+from quality_gate.core.evidence_identity import EngineIdentity, ruff_file_identity
 
 
 def _identity(policy_sha256: str, tool_version: str = "0.16.4") -> dict[str, object] | None:

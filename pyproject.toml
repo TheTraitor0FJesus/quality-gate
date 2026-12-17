@@ -27,8 +27,9 @@ optional_dependencies_dev_groups = ["test", "test-parallel", "tools"]
 quality-gate = "quality_gate.cli:main"
 quality-gate-edit = "quality_gate.edit_cli:main"
 
-[tool.setuptools]
-packages = ["quality_gate"]
+[tool.setuptools.packages.find]
+include = ["quality_gate", "quality_gate.*"]
+namespaces = false
 
 [tool.setuptools.package-data]
 quality_gate = ["policy/*.ini", "policy/*.json", "policy/*.toml"]

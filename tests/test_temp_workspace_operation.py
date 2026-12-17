@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from test_temp_workspace import _start_workspace_script, _wait_for_workspace_marker
 
-import quality_gate.temp_workspace as temp_workspace
-from quality_gate.edit_protocol import EXIT_UNCHECKED
-from quality_gate.operation import GateOperation
-from quality_gate.temp_workspace import (
+import quality_gate.process.temp_workspace as temp_workspace
+from quality_gate.core.edit_protocol import EXIT_UNCHECKED
+from quality_gate.process.operation import GateOperation
+from quality_gate.process.temp_workspace import (
 	TemporaryWorkspaceError,
 	cleanup_handed_off_workspace,
 	temporary_workspace,

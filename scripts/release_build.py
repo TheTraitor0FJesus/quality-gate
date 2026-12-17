@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import BinaryIO, cast
 
 sys.path.insert(0, str(Path.cwd()))
-from quality_gate.contracts import Manifest, load_manifest
-from quality_gate.publication_artifacts import load_json_record
-from quality_gate.temp_workspace import temporary_workspace
+from quality_gate.core.contracts import Manifest, load_manifest
+from quality_gate.process.temp_workspace import temporary_workspace
+from quality_gate.publishing.publication_artifacts import load_json_record
 from scripts.release_metadata import ArtifactIdentity, load_release_timeout
 
 

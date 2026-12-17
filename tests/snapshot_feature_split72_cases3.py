@@ -75,7 +75,9 @@ from snapshot_feature_split72_support import (
 	time as time,
 )
 
-from quality_gate import snapshot_batch
+from quality_gate.environments import admission
+from quality_gate.execution import runner, runner_domain
+from quality_gate.process import snapshot_batch
 
 SNAPSHOT_FAILURE_BUDGET_SECONDS = 4
 SNAPSHOT_CANCEL_BUDGET_SECONDS = 20
@@ -304,9 +306,8 @@ def test_snapshot_materialization_timeout_runs_owned_cleanup(
 ) -> None:
 	from contextlib import nullcontext
 
-	from quality_gate import runner
-	from quality_gate.operation import MAX_TOOL_BYTES, GateOperation
-	from quality_gate.snapshot_io import _WORKER
+	from quality_gate.process.operation import MAX_TOOL_BYTES, GateOperation
+	from quality_gate.process.snapshot_io import _WORKER
 
 	(tmp_path / "tracked.txt").write_bytes(b"staged\n")
 	_init_and_stage(tmp_path, "tracked.txt")
@@ -370,13 +371,13 @@ Path.mkdir = stall_mkdir
 			check_execution=check_execution,
 		)
 
-	monkeypatch.setattr(runner, "gate_admission", nullcontext)
+	monkeypatch.setattr(admission, "gate_admission", nullcontext)
 	monkeypatch.setattr(GateOperation, "run_process", stall_materialization)
 	started = time.monotonic()
 	verdict = runner.check(tmp_path)
 	assert time.monotonic() - started < SNAPSHOT_CANCEL_BUDGET_SECONDS
 	assert reached.read_bytes() == b"entered the blocking call"
-	assert verdict.exit_code == runner.EXIT_UNCHECKED
+	assert verdict.exit_code == runner_domain.EXIT_UNCHECKED
 	assert verdict.operation is not None and verdict.operation.timed_out
 	assert verdict.operation.current_stage == "candidate.snapshot"
 	assert not list((tmp_path / "temp").glob("qg-*"))

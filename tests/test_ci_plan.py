@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from cli_feature_support72 import REPOSITORY, _disposable_repository, _git
 
-from quality_gate.ci_plan import Context, decide, select
-from quality_gate.contracts import Verdict
+from quality_gate.ci.ci_plan import Context, decide, select
+from quality_gate.core.contracts import Verdict
 
 PIN = "a" * 40
 REPOSITORY_NAME = "example/project"
@@ -61,7 +61,7 @@ def _commit(root: Path) -> str:
 
 def _baseline(tmp_path: Path, *, migrated: bool) -> tuple[Path, Path, str]:
 	root = _disposable_repository(tmp_path, "python-tests")
-	from quality_gate.contracts import load_manifest
+	from quality_gate.core.contracts import load_manifest
 
 	manifest = root / "quality-gate.toml"
 	manifest.write_text(
@@ -72,7 +72,7 @@ def _baseline(tmp_path: Path, *, migrated: bool) -> tuple[Path, Path, str]:
 	)
 	template = (REPOSITORY / "templates/quality.yml").read_text(encoding="utf-8")
 	if migrated:
-		from quality_gate.consumer_workflow import update_document
+		from quality_gate.checks.consumer_workflow import update_document
 
 		previous = template.replace("  workflow_dispatch:\n", "").replace(
 			"<40-character-commit-sha>", "b" * 40
@@ -221,8 +221,8 @@ def test_language_inputs_retain_paths_modes_and_non_document_content(
 	path: str,
 	ordinary: bool,
 ) -> None:
-	from quality_gate.adaptive import candidate_inputs
-	from quality_gate.contracts import WebComponent, load_manifest
+	from quality_gate.core.contracts import WebComponent, load_manifest
+	from quality_gate.process.adaptive import candidate_inputs
 
 	root = _disposable_repository(tmp_path, "python-tests")
 	web = WebComponent("site", "web", ("src/*.js",), (), (), 10, 10, 10, 10)
@@ -298,8 +298,8 @@ def _verify_edit_route(
 ) -> None:
 	import json
 
-	from quality_gate import ci_plan
-	from quality_gate.workflow_yaml import workflow_document
+	from quality_gate.ci import ci_plan
+	from quality_gate.core.workflow_yaml import workflow_document
 
 	event = root.parent / "event.json"
 	output = root.parent / "outputs"
@@ -366,7 +366,7 @@ def test_verified_merge_inputs_cover_edits_and_squash_but_not_direct_code(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	from quality_gate import ci_plan
+	from quality_gate.ci import ci_plan
 
 	root, _, base = _baseline(tmp_path, migrated=True)
 	(root / "app/main.py").write_text("answer = 42\n", encoding="utf-8")

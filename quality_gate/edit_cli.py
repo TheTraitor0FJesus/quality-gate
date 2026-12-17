@@ -13,9 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .admission import child_ci_environment
-from .edit_process import run_process
-from .edit_protocol import (
+from .core.edit_protocol import (
 	BACKGROUND_SCHEMA,
 	DELIVERY_RESERVE_SECONDS,
 	EXIT_UNCHECKED,
@@ -28,7 +26,9 @@ from .edit_protocol import (
 	encode,
 	unchecked,
 )
-from .temp_workspace import temporary_workspace
+from .environments.admission import child_ci_environment
+from .process.edit_process import run_process
+from .process.temp_workspace import temporary_workspace
 
 
 def _request() -> bytes:
@@ -134,15 +134,15 @@ def _failure(
 	reason: str, *, secrets: bool, types: bool = False, integrity: bool = False
 ) -> dict[str, Any]:
 	if integrity:
-		from .edit_integrity import integrity_unchecked
+		from .editing.edit_integrity import integrity_unchecked
 
 		return integrity_unchecked(reason)
 	if types:
-		from .edit_types import typing_unchecked
+		from .editing.edit_types import typing_unchecked
 
 		return typing_unchecked(reason)
 	if secrets:
-		from .edit_secrets import secret_unchecked
+		from .editing.edit_secrets import secret_unchecked
 
 		return secret_unchecked(reason)
 	return unchecked(reason)
@@ -270,13 +270,13 @@ def _run_worker(
 		raise EditError("unsafe_path")
 	cancellation = None
 	if types and request["schema"] == BACKGROUND_SCHEMA:
-		from .edit_type_inputs import CancellationSignal
+		from .environments.edit_type_inputs import CancellationSignal
 
 		cancellation = CancellationSignal(request)
 	with temporary_workspace(root) as directory:
 		entry = (
 			f"import sys; sys.path.insert(0, {str(package_root)!r}); "
-			"from pathlib import Path; from quality_gate.edit_worker import main; "
+			"from pathlib import Path; from quality_gate.editing.edit_worker import main; "
 			f"main(Path({str(Path(directory).resolve())!r}), "
 			f"secrets={secrets!r}, types={types!r}, integrity={integrity!r})"
 		)

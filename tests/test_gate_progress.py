@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from test_pytest_ci import _candidate
 
-from quality_gate.contracts import CheckResult, Status
-from quality_gate.operation import GateOperation, observe_check
+from quality_gate.core.contracts import CheckResult, Status
+from quality_gate.process.operation import GateOperation, observe_check
 from quality_gate.pytest_ci import run_tests
 
 
@@ -41,7 +41,7 @@ def test_incomplete_plan_reports_cause_and_remaining_work_once(
 
 
 def test_long_operation_uses_observed_elapsed_time(capsys: pytest.CaptureFixture[str]) -> None:
-	from quality_gate.progress import Progress
+	from quality_gate.process.progress import Progress
 
 	progress = Progress()
 	progress.start("candidate.snapshot", 10)
@@ -67,8 +67,8 @@ def test_independent_execution_reports_failure_without_test_output(
 
 
 def test_every_planned_component_is_visible_once(capsys: pytest.CaptureFixture[str]) -> None:
-	from quality_gate.contracts import MAX_TELEMETRY_TEXT
-	from quality_gate.progress import Progress
+	from quality_gate.core.contracts import MAX_TELEMETRY_TEXT
+	from quality_gate.process.progress import Progress
 
 	plan = [f"python.component_{i}.mypy" for i in range(40)]
 	progress = Progress()

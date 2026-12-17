@@ -20,9 +20,9 @@ from test_edit_check import (
 )
 
 from quality_gate import __version__
-from quality_gate.distribution import PolicyCache
-from quality_gate.distribution import verify_release as verify_release_cache
-from quality_gate.edit_policy import ruff_artifact, tool_path
+from quality_gate.environments.distribution import PolicyCache
+from quality_gate.environments.distribution import verify_release as verify_release_cache
+from quality_gate.environments.edit_policy import ruff_artifact, tool_path
 
 pytest_plugins = ("test_edit_check",)
 

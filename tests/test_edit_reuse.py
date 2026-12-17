@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.edit_reuse import ResultReuse
-from quality_gate.verification_evidence import EngineIdentity, EvidenceProducer
+from quality_gate.editing.edit_reuse import ResultReuse
+from quality_gate.environments.verification_evidence import EngineIdentity, EvidenceProducer
 
 
 def _evidence() -> tuple[dict[str, object], EngineIdentity, EvidenceProducer]:

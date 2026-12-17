@@ -12,8 +12,8 @@ from test_publication_flow import (
 	_ready,
 )
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import Context, Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import Context, Publisher
 
 
 def test_post_merge_no_release_ignores_old_patch_notes() -> None:

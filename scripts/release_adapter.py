@@ -21,23 +21,23 @@ from urllib.request import Request, urlopen
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
 	sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from quality_gate.distribution import DistributionError
-from quality_gate.launcher import prepare_bootstrap
-from quality_gate.release import (
-	ReleaseControllerError,
-	verify_product_candidate,
-	verify_release_candidate,
-)
-from quality_gate.release_contract import (
+from quality_gate.core.release_contract import (
 	UNIFIED_RELEASE_PLATFORM_TOOL_PATHS,
 	UNIFIED_RELEASE_POLICY_FILES,
 	UNIFIED_RELEASE_TOOLS,
 	release_tools,
 	validate_release_inventory,
 )
-from quality_gate.runner import bootstrap_check as run_bootstrap_check
-from quality_gate.runtime import RuntimeUnavailable
-from quality_gate.temp_workspace import temporary_workspace
+from quality_gate.environments.distribution import DistributionError
+from quality_gate.environments.launcher import prepare_bootstrap
+from quality_gate.environments.runtime import RuntimeUnavailable
+from quality_gate.execution.runner import bootstrap_check as run_bootstrap_check
+from quality_gate.process.temp_workspace import temporary_workspace
+from quality_gate.release import (
+	ReleaseControllerError,
+	verify_product_candidate,
+	verify_release_candidate,
+)
 from scripts.release_metadata import (
 	ArtifactIdentity,
 	ReleaseError,

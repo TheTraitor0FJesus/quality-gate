@@ -3,8 +3,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from quality_gate.integrity_workflow_parser import _parse_workflow
-from quality_gate.workflow_yaml import workflow_document
+from quality_gate.checks.integrity_workflow_parser import _parse_workflow
+from quality_gate.core.workflow_yaml import workflow_document
 
 
 def test_release_body_edit_job_is_absent() -> None:

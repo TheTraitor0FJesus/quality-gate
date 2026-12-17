@@ -11,7 +11,7 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from test_runtime_cli import _environment, _manifest, _policy_release, _prepare_runtime
 
-from quality_gate.distribution import PolicyCache
+from quality_gate.environments.distribution import PolicyCache
 from quality_gate.release_audit import enable_mypy_traceback_diagnostics, runtime_tooling_script
 from quality_gate.release_diagnostics import (
 	MAX_AUDIT_FAILURE_DIAGNOSTIC_BYTES,
@@ -146,7 +146,7 @@ def test_audit_failure_diagnostic_reports_only_mypy_location(tmp_path: Path) -> 
 				findings=(
 					SimpleNamespace(
 						message=(
-							r"C:\workspace\quality_gate\edit_check.py:17:4: error: "
+							r"C:\workspace\quality_gate\editing\edit_check.py:17:4: error: "
 							+ f"{private_detail} [assignment]"
 						)
 					),
@@ -202,7 +202,7 @@ def test_audit_failure_diagnostic_reports_only_mypy_location(tmp_path: Path) -> 
 	diagnostic = audit_failure_diagnostic(evidence)
 
 	assert "python.component_1.mypy: failed (findings=3)" in diagnostic
-	assert "locations=quality_gate/edit_check.py:17" in diagnostic
+	assert "locations=quality_gate/editing/edit_check.py:17" in diagnostic
 	assert "quality_gate/release_diagnostics.py:23" in diagnostic
 	assert "python.component_1.ruff: failed (findings=1)" in diagnostic
 	assert "locations=quality_gate/release_diagnostics.py:29" in diagnostic
@@ -261,8 +261,8 @@ def test_mypy_source_error_in_native_cache_is_not_a_cache_failure(tmp_path: Path
 					SimpleNamespace(
 						message=(
 							"python.exe -m mypy --cache-dir C:\\qg\\mypy_cache "
-							"quality_gate/native_cache.py\n\n"
-							"quality_gate/native_cache.py:17: error: "
+							"quality_gate/process/native_cache.py\n\n"
+							"quality_gate/process/native_cache.py:17: error: "
 							"Incompatible types in assignment [assignment]"
 						),
 					),

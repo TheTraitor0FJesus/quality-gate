@@ -9,7 +9,7 @@ import json
 import zipfile
 from collections.abc import Mapping
 
-from quality_gate.publication import PublicationError
+from quality_gate.publishing.publication import PublicationError
 
 SOURCE = "a" * 40
 PR_HEAD = "e" * 40

@@ -47,7 +47,7 @@ v3.0.0. Published engine v4.1.0 retains the supported policy set and
 adds explicit writer and read-only validation phases while retaining the schema 1 request.
 The v4.0.0 engine and older releases reject the new `phase` field. The v4.1.0 release is
 published; host installation and acceptance remain separate. For the current exact accepted policy set, see
-[SUPPORTED_POLICIES](../quality_gate/edit_protocol.py). The host must record the
+[SUPPORTED_POLICIES](../quality_gate/core/edit_protocol.py). The host must record the
 engine wheel and release identities, retain and provision `edit-setup` for its baseline
 and managed pins, validate its result reader, and complete real event and latency
 acceptance. No policy pin migration is required, but the host must select the v4.1.0

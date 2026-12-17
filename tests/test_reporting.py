@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import runner
-from quality_gate.contracts import (
+from quality_gate.checks.integrity import git_conflict_markers
+from quality_gate.core.contracts import (
 	MAX_FINDINGS_PER_CHECK,
 	MAX_FINDINGS_TOTAL,
 	CheckResult,
@@ -17,8 +17,8 @@ from quality_gate.contracts import (
 	Status,
 	Verdict,
 )
-from quality_gate.integrity import git_conflict_markers
-from quality_gate.reporting import render
+from quality_gate.core.reporting import render
+from quality_gate.execution import runner
 
 UPSTREAM_MARKER_LIMIT = 1
 SINGLE_FINDING_COUNT = 1

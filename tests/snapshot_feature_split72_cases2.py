@@ -73,7 +73,7 @@ from snapshot_feature_split72_support import (
 	time as time,
 )
 
-from quality_gate import snapshot_batch
+from quality_gate.process import snapshot_batch
 
 
 def test_candidate_snapshot_preserves_construction_failure_if_registration_fails(

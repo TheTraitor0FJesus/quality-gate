@@ -12,9 +12,9 @@ from collections.abc import Callable, Mapping
 from typing import Protocol, cast
 from urllib.parse import quote, urlencode
 
-from .publication import MAX_VERSION_LENGTH, VERSION, PublicationError
-from .publication_flow import RECEIPT_MARKER
-from .publication_github import GitHubCLI
+from .publishing.publication import MAX_VERSION_LENGTH, VERSION, PublicationError
+from .publishing.publication_flow import RECEIPT_MARKER
+from .publishing.publication_github import GitHubCLI
 
 LOGGER = logging.getLogger(__name__)
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")

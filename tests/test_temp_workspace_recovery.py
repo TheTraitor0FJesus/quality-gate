@@ -17,9 +17,9 @@ from test_temp_workspace import (
 	_run_workspace_script,
 )
 
-import quality_gate.temp_workspace as temp_workspace
-import quality_gate.workspace_keys as workspace_keys
-from quality_gate.temp_workspace import temporary_workspace
+import quality_gate.process.temp_workspace as temp_workspace
+import quality_gate.process.workspace_keys as workspace_keys
+from quality_gate.process.temp_workspace import temporary_workspace
 
 
 def test_temporary_workspace_reclaims_owned_run_after_process_interruption(
@@ -35,7 +35,7 @@ def test_temporary_workspace_reclaims_owned_run_after_process_interruption(
 			"import sys",
 			"import time",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"root, ready = Path(sys.argv[1]), Path(sys.argv[2])",
 			"with temporary_workspace(root) as workspace:",
 			"    child = workspace / 'candidate'",
@@ -279,8 +279,8 @@ def test_interrupted_key_publication_allows_next_workspace(tmp_path: Path) -> No
 	script = "\n".join(
 		(
 			"import os",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			f"def stop(*args, **kwargs): os._exit({_INTERRUPTED_KEY_EXIT})",
 			"workspace_keys._rename_without_replacement = stop",
 			"workspace._ownership_key(create=True)",
@@ -300,7 +300,7 @@ def test_interrupted_key_publication_allows_next_workspace(tmp_path: Path) -> No
 	script = "\n".join(
 		(
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			f"with temporary_workspace(Path({str(repository)!r})) as work:",
 			"    (work / 'usable').write_bytes(b'ok')",
 		)
@@ -328,8 +328,8 @@ def test_interrupted_hard_link_key_publication_recovers_through_workspace(
 	script = "\n".join(
 		(
 			"import errno, os",
-			"import quality_gate.temp_workspace as workspace",
-			"import quality_gate.workspace_keys as workspace_keys",
+			"import quality_gate.process.temp_workspace as workspace",
+			"import quality_gate.process.workspace_keys as workspace_keys",
 			"def unsupported(*args, **kwargs):",
 			"    raise OSError(errno.ENOSYS, 'no no-replace rename')",
 			"workspace_keys._rename_without_replacement = unsupported",
@@ -369,7 +369,7 @@ def test_interrupted_hard_link_key_publication_recovers_through_workspace(
 		(
 			"import sys",
 			"from pathlib import Path",
-			"from quality_gate.temp_workspace import temporary_workspace",
+			"from quality_gate.process.temp_workspace import temporary_workspace",
 			"with temporary_workspace(Path(sys.argv[1])) as work:",
 			"    (work / 'fresh').write_bytes(b'usable')",
 			"    print(work, flush=True)",

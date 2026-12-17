@@ -26,7 +26,7 @@ from test_edit_secrets import (
 	policy_root as policy_root,
 )
 
-from quality_gate.distribution import verify_release
+from quality_gate.environments.distribution import verify_release
 
 
 @pytest.mark.parametrize("kind", ["fingerprint", "target", "expired", "legacy_digest"])
@@ -157,7 +157,7 @@ def test_corrupt_release_is_not_repaired_or_quarantined(tmp_path: Path, policy_r
 def test_native_ignore_identity_is_established_from_real_scanner(
 	tmp_path: Path, policy_root: Path
 ) -> None:
-	from quality_gate.secrets import scanner_command
+	from quality_gate.checks.secrets import scanner_command
 
 	(tmp_path / "src").mkdir()
 	(tmp_path / "src/file.py").write_text(f"token = '{SYNTHETIC}'\n", encoding="utf-8")
@@ -214,7 +214,7 @@ def _scanner_failure(fault: str, project: Path, output: bytes) -> tuple[int, byt
 def test_worker_failure_boundary_never_emits_scanner_source(
 	tmp_path: Path, policy_root: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-	from quality_gate.edit_worker import main
+	from quality_gate.editing.edit_worker import main
 
 	project = tmp_path / "project"
 	project.mkdir()
@@ -236,7 +236,7 @@ def test_worker_failure_boundary_never_emits_scanner_source(
 	def scanner(*args: object, **kwargs: object) -> tuple[int, bytes, bytes]:
 		return _scanner_failure(fault, project, output)
 
-	monkeypatch.setattr("quality_gate.edit_secrets.run_process", scanner)
+	monkeypatch.setattr("quality_gate.editing.edit_secrets.run_process", scanner)
 	stdout = io.BytesIO()
 	monkeypatch.setattr(
 		sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode()))

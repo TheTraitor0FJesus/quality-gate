@@ -148,6 +148,8 @@ from native_feature_support72 import (
 	time as time,
 )
 
+from quality_gate.process import cache_protocol, cache_source, cache_storage
+
 READ_ONLY_DIRECTORY_MODE = 0o500
 READ_ONLY_FILE_MODE = 0o400
 
@@ -324,19 +326,19 @@ def test_operation_cache_pruning_is_physically_bounded(
 		value = json.loads(marker.read_text(encoding="utf-8"))
 		value["last_used_ns"] = 1
 		marker.write_text(json.dumps(value), encoding="utf-8")
-	real_remove = native_cache_module.shutil.rmtree
+	real_remove = cache_storage.shutil.rmtree
 
 	def slow_remove(*args: Any, **kwargs: Any) -> None:
 		time.sleep(2)
 		real_remove(*args, **kwargs)
 
-	monkeypatch.setattr(native_cache_module.shutil, "rmtree", slow_remove)
+	monkeypatch.setattr(cache_storage.shutil, "rmtree", slow_remove)
 	body = (
-		getattr(native_cache_module, "_NATIVE_CACHE_BODY", None)
+		getattr(cache_protocol, "_NATIVE_CACHE_BODY", None)
 		or native_cache_module.__dict__["_SOURCE_PREPARE_BODY"]
 	)
 	monkeypatch.setattr(
-		native_cache_module,
+		cache_protocol,
 		"_NATIVE_CACHE_BODY",
 		"import time; time.sleep(2)\n" + body,
 		raising=False,
@@ -478,7 +480,7 @@ def test_stale_source_recovery_rechecks_stage_parent_identity_before_deletion(
 		(stage_parent / "c").mkdir()
 		(stage_parent / "c" / "foreign.txt").write_text("preserve", encoding="utf-8")
 
-	monkeypatch.setattr(native_cache_module, "_make_writable", replace_stage_parent)
+	monkeypatch.setattr(cache_source, "_make_writable", replace_stage_parent)
 	with cache.lease(identity, private_cache) as selection:
 		with native_tool_source_workspace(selection, snapshot_root, private_cache) as (
 			effective,

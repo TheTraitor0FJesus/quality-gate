@@ -17,8 +17,8 @@ from test_release_rollout import (
 
 from quality_gate import consumer_rollout
 from quality_gate.consumer_rollout import load_consumers, update_workflow_references
-from quality_gate.publication import PublicationError
-from quality_gate.publication_github import GitHubCLI
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_github import GitHubCLI
 from quality_gate.release_rollout import GitHub, RolloutError, _update_rollout
 
 

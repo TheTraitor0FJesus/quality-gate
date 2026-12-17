@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from publication_flow_fixture import BASE, CONFIG, PR_HEAD, PROVIDER, SOURCE, GitHub
 
-from quality_gate.publication import PublicationError
-from quality_gate.publication_flow import Context, Publisher
+from quality_gate.publishing.publication import PublicationError
+from quality_gate.publishing.publication_flow import Context, Publisher
 
 
 def _publisher(

@@ -1,6 +1,6 @@
 # Ruff stable-rule dispositions
 
-This inventory comes from the ruff rule --all --output-format json catalog shipped with Ruff 0.16.4, pinned by quality_gate/release_contract.py. It covers all 812 stable rule codes. The same catalog contains 139 preview and 18 removed rules; lint.preview = false keeps preview rules disabled.
+This inventory comes from the ruff rule --all --output-format json catalog shipped with Ruff 0.16.4, pinned by quality_gate/core/release_contract.py. It covers all 812 stable rule codes. The same catalog contains 139 preview and 18 removed rules; lint.preview = false keeps preview rules disabled.
 
 quality_gate/policy/ruff.toml is authoritative for enabled rules. Its global `select` lists exact stable rule IDs; it uses no family prefixes that could enable an unreviewed rule after a pin update. Enabled means the stable code is selected globally; Excluded means it is not selected. Per-file ignores remain separate and are limited to the four test-only Bandit exceptions in that policy.
 

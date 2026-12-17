@@ -19,13 +19,13 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .contracts import ValidationError, redact
-from .distribution import DistributionError
-from .edit_process import run_process
-from .edit_protocol import EditError
-from .launcher import PreparedEnvironment, prepare, prepare_bootstrap
-from .progress import Progress, report
-from .runtime import RuntimeUnavailable, runtime_users
+from .core.contracts import ValidationError, redact
+from .core.edit_protocol import EditError
+from .environments.distribution import DistributionError
+from .environments.launcher import PreparedEnvironment, prepare, prepare_bootstrap
+from .environments.runtime import RuntimeUnavailable, runtime_users
+from .process.edit_process import run_process
+from .process.progress import Progress, report
 
 MAX_JUNIT_BYTES = 16 * 1024 * 1024
 MAX_OUTPUT_BYTES = 4 * 1024 * 1024

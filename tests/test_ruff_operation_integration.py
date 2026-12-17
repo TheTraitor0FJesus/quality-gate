@@ -9,8 +9,9 @@ from typing import ClassVar, cast
 
 import pytest
 
-from quality_gate import operation, runner, runner_python_checks, runner_ruff
-from quality_gate.contracts import CheckResult, Status
+from quality_gate.core.contracts import CheckResult, Status
+from quality_gate.execution import runner_domain, runner_python_checks, runner_ruff
+from quality_gate.process import operation
 
 
 def test_format_timeout_keeps_completed_ruff_failure(
@@ -35,7 +36,7 @@ def test_format_timeout_keeps_completed_ruff_failure(
 	component = SimpleNamespace(timeout_seconds=30)
 	manifest = SimpleNamespace(repository=SimpleNamespace(command_timeout_seconds=30))
 	context = cast(
-		runner._PythonCheckContext,
+		runner_python_checks._PythonCheckContext,
 		SimpleNamespace(
 			root=tmp_path,
 			component=component,
@@ -45,7 +46,7 @@ def test_format_timeout_keeps_completed_ruff_failure(
 			deadline=time.monotonic() + 30,
 		),
 	)
-	results = runner._OperationResults(tmp_path)
+	results = runner_domain._OperationResults(tmp_path)
 	gate = operation.GateOperation(tmp_path, "check", timeout_seconds=30)
 	token = operation._active.set(gate)
 	commands = [
@@ -69,7 +70,7 @@ def test_unavailable_evidence_keeps_full_feature_commands(
 ) -> None:
 	monkeypatch.setattr(runner_ruff, "prepare_ruff_evidence", lambda *args: None)
 	context = cast(
-		runner._PythonCheckContext,
+		runner_python_checks._PythonCheckContext,
 		SimpleNamespace(
 			root=tmp_path,
 			component=SimpleNamespace(timeout_seconds=30),
@@ -79,7 +80,7 @@ def test_unavailable_evidence_keeps_full_feature_commands(
 			deadline=time.monotonic() + 30,
 		),
 	)
-	results = runner._OperationResults(tmp_path)
+	results = runner_domain._OperationResults(tmp_path)
 	gate = operation.GateOperation(tmp_path, "check", timeout_seconds=30)
 	token = operation._active.set(gate)
 	commands = [

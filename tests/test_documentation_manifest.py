@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from quality_gate.contracts import ValidationError, parse_manifest
+from quality_gate.core.contracts import ValidationError, parse_manifest
 
 
 def _manifest(policy_release: str = "v5.2.0") -> str:

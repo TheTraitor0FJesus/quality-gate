@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.distribution import PolicyCache, verify_release
+from quality_gate.environments.distribution import PolicyCache, verify_release
 from quality_gate.hooks import pre_push
 
 UNCHECKED_EXIT = 2

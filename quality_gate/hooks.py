@@ -13,14 +13,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-from .admission import AdmissionError, queue_timeout_seconds, running_in_ci
-from .contracts import Status, ValidationError, load_manifest, parse_manifest
-from .distribution import DistributionError, PolicyCache, verify_release
-from .edit_process import run_process
-from .edit_protocol import EditError
-from .operation import OPERATION_CLEANUP_SECONDS
-from .secret_configuration import ScannerConfiguration, git_configuration, scanner_environment
-from .secrets import secret_push_commit_result
+from .checks.secret_configuration import (
+	ScannerConfiguration,
+	git_configuration,
+	scanner_environment,
+)
+from .checks.secrets import secret_push_commit_result
+from .core.contracts import Status, ValidationError, load_manifest, parse_manifest
+from .core.edit_protocol import EditError
+from .environments.admission import AdmissionError, queue_timeout_seconds, running_in_ci
+from .environments.distribution import DistributionError, PolicyCache, verify_release
+from .process.edit_process import run_process
+from .process.operation import OPERATION_CLEANUP_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
 PUSH_FIELD_COUNT = 4

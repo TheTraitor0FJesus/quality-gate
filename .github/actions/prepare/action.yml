@@ -108,7 +108,7 @@ runs:
           exit 2
         fi
         artifact_api="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts"
-        cache_tool=.quality-gate-ci/quality_gate/ci_preparation.py
+        cache_tool=.quality-gate-ci/quality_gate/ci/ci_preparation.py
         key=""
         cache=disabled
         if [[ "$policy_bootstrap" == true ]]; then
@@ -140,7 +140,7 @@ runs:
           fi
         fi
         export QUALITY_GATE_ARCHIVE="$inputs/policy.zip"
-        QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci_release.py \
+        QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci/ci_release.py \
           --metadata "$QUALITY_GATE_RELEASE_METADATA" \
           --archive "$QUALITY_GATE_ARCHIVE" \
           --target "$QUALITY_GATE_RELEASE_DIR" \

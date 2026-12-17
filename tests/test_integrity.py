@@ -8,19 +8,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from quality_gate import integrity, runner
-from quality_gate.cli import main
-from quality_gate.contracts import Manifest, load_manifest
-from quality_gate.integrity import (
+from quality_gate.checks import integrity, secrets
+from quality_gate.checks.integrity import (
 	documentation_component_result,
 	documentation_link_result,
 	git_integrity_results,
 	workflow_result,
 )
-from quality_gate.release_contract import (
+from quality_gate.cli import main
+from quality_gate.core import contracts
+from quality_gate.core.contracts import Manifest, load_manifest
+from quality_gate.core.release_contract import (
 	QUALITY_ONLY_ENGINE_MAJOR,
 	UNIFIED_RELEASE_PACKAGE_VERSIONS,
 )
+from quality_gate.environments import launcher
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VALID_WORKFLOW = """name: Quality gate
@@ -475,7 +477,7 @@ def test_provider_only_workflow_exception_does_not_inherit_parent_repository_ori
 			stdout=b"git@github.com:TheTraitor0FJesus/quality-gate.git",
 		)
 
-	monkeypatch.setattr("quality_gate.integrity_origin.run_probe", git_output)
+	monkeypatch.setattr("quality_gate.checks.integrity_origin.run_probe", git_output)
 
 	assert integrity._is_quality_gate_origin(repository_root)
 	assert not integrity._is_quality_gate_origin(nested_temp)
@@ -603,7 +605,7 @@ def test_cli_checks_the_staged_repository_candidate(
 	_git(root, "add", ".")
 	(root / "conflict.py").write_text("resolved = True\n", encoding="utf-8")
 	monkeypatch.setattr(
-		runner,
+		launcher,
 		"prepare",
 		lambda *_args, **_kwargs: SimpleNamespace(
 			policy_root=FIXTURES,
@@ -612,18 +614,18 @@ def test_cli_checks_the_staged_repository_candidate(
 		),
 	)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_candidate_result",
-		lambda *_args, **_kwargs: runner.CheckResult(
-			"secrets.candidate", runner.Status.PASSED, "no credentials detected"
+		lambda *_args, **_kwargs: contracts.CheckResult(
+			"secrets.candidate", contracts.Status.PASSED, "no credentials detected"
 		),
 	)
 	monkeypatch.setattr(
-		runner,
+		secrets,
 		"secret_history_result",
-		lambda *_args, **_kwargs: runner.CheckResult(
+		lambda *_args, **_kwargs: contracts.CheckResult(
 			"secrets.history",
-			runner.Status.NOT_APPLICABLE,
+			contracts.Status.NOT_APPLICABLE,
 			"base-to-head history scan is not requested",
 			recovery_action="provide a verified CI base reference when range scanning applies",
 		),

@@ -12,8 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from .publication import PublicationError
-from .publication_github import GitHubCLI
+from .publishing.publication import PublicationError
+from .publishing.publication_github import GitHubCLI
 from .release_rollout import (
 	LOGGER,
 	GitHub,
@@ -108,7 +108,7 @@ def load_consumers(path: Path) -> tuple[str, tuple[Consumer, ...]]:
 
 def update_workflow_references(content: str, provider: str, provider_sha: str, version: str) -> str:
 	"""Pin and migrate a complete workflow before any external writes."""
-	from .consumer_workflow import update_document
+	from .checks.consumer_workflow import update_document
 
 	try:
 		return update_document(content, provider, _sha(provider_sha), _version(version))
@@ -126,7 +126,7 @@ def _consumer_workflow_updates(
 	*,
 	historical: bool = False,
 ) -> tuple[dict[str, str], int]:
-	from .consumer_workflow import migrate_document
+	from .checks.consumer_workflow import migrate_document
 
 	paths = {
 		path

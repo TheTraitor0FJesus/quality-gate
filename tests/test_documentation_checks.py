@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate.contract_models import (
+from quality_gate.checks.documentation_examples import documentation_examples_result
+from quality_gate.checks.documentation_publication import documentation_publication_result
+from quality_gate.checks.documentation_reference import documentation_reference_result
+from quality_gate.core.contract_models import (
 	DocumentationAnchorRenderer,
 	DocumentationContract,
 	DocumentationExamples,
@@ -16,11 +19,8 @@ from quality_gate.contract_models import (
 	DocumentationPublication,
 	DocumentationSurface,
 )
-from quality_gate.documentation_examples import documentation_examples_result
-from quality_gate.documentation_publication import documentation_publication_result
-from quality_gate.documentation_reference import documentation_reference_result
-from quality_gate.operation import GateOperation, observe_check
-from quality_gate.temp_workspace import temporary_workspace
+from quality_gate.process.operation import GateOperation, observe_check
+from quality_gate.process.temp_workspace import temporary_workspace
 
 
 def test_reference_tool_execution_is_reported_by_the_operation(tmp_path: Path) -> None:
@@ -537,7 +537,7 @@ def test_reference_mentions_require_string_href(
 ) -> None:
 	from markdown_it.token import Token
 
-	from quality_gate import documentation_reference
+	from quality_gate.checks import documentation_reference
 
 	(tmp_path / "reference.md").write_text("## Thing\n", encoding="utf-8")
 	block = Token("inline", "", 0, map=[0, 1])
@@ -564,7 +564,7 @@ def test_links_accept_only_string_attributes(
 ) -> None:
 	from markdown_it.token import Token
 
-	from quality_gate import documentation_links
+	from quality_gate.checks import documentation_links
 
 	attribute = "href" if kind == "link_open" else "src"
 	block = Token("inline", "", 0, map=[0, 1])

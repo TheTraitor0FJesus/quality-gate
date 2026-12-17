@@ -7,10 +7,10 @@ from typing import BinaryIO
 import pytest
 from test_publication_writer import SOURCE, TARGET, _archive
 
-from quality_gate import publication_command, publication_github, publication_process
-from quality_gate.publication import MissingResourceError, PublicationError
-from quality_gate.publication_github import BoundedCommand
-from quality_gate.publication_writer import preflight_image_archive
+from quality_gate.publishing import publication_command, publication_github, publication_process
+from quality_gate.publishing.publication import MissingResourceError, PublicationError
+from quality_gate.publishing.publication_github import BoundedCommand
+from quality_gate.publishing.publication_writer import preflight_image_archive
 
 
 @pytest.mark.parametrize(

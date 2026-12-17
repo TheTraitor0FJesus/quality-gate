@@ -14,19 +14,19 @@ from pathlib import Path
 
 import pytest
 
-import quality_gate.distribution as distribution
+import quality_gate.environments.distribution as distribution
 from quality_gate.cli import main
-from quality_gate.contracts import load_manifest
-from quality_gate.distribution import DistributionError, PolicyCache
-from quality_gate.launcher import prepare_bootstrap
-from quality_gate.operation import GateOperation
-from quality_gate.runner import EXIT_UNCHECKED
-from quality_gate.runtime import (
+from quality_gate.core.contracts import load_manifest
+from quality_gate.environments.distribution import DistributionError, PolicyCache
+from quality_gate.environments.launcher import prepare_bootstrap
+from quality_gate.environments.runtime import (
 	RuntimeManager,
 	RuntimeUnavailable,
 	runtime_fingerprint,
 	runtime_identity,
 )
+from quality_gate.execution.runner_domain import EXIT_UNCHECKED
+from quality_gate.process.operation import GateOperation
 
 
 @pytest.fixture
