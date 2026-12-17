@@ -54,7 +54,9 @@ product builds. `scripts/release_build.py` coordinates the supported platform;
 construction and isolated installation/runtime validation; `scripts/release_metadata.py` owns
 product metadata and release timeouts. The adapter calls `quality_gate.release` to check the source
 and built artifact. The product job runs the complete repository test suite against
-the candidate release.
+the candidate release. On manual recovery the workflow runs its own build coordinator and
+verification adapter from the workflow SHA, outside the product checkout. Package construction,
+version projections and the test snapshot still use the original merged source SHA.
 
 Read [read-only product verification](product-verification.md) before wiring PR product checks.
 Content and transport verification have separate evidence requirements.
@@ -70,8 +72,13 @@ PR check does not replace this merged-source verification. The build rejects a m
 the Python domain or an applicable component covering the complete `tests` directory before it
 starts building. Narrowing the manifest cannot silently remove release regression coverage.
 
-After artifact verification, the build still syncs the candidate and the source manifest's pinned
-published policy into a separate cache. It runs `setup` and `doctor` for that manifest before writing
+When the source pin differs from the candidate, the build syncs the published pin before verification.
+The controller verifies and imports that pin into the isolated cache for tests that use the source
+manifest. Setup, audit and the suite launcher still select the candidate explicitly. Direct adapter
+invocations require the published pin in the caller's cache.
+
+After artifact verification, the build syncs the candidate into the separate readiness cache.
+It runs `setup` and `doctor` for the source manifest before writing
 publication evidence. This checks pinned-policy and runtime readiness without running a second full
 suite in the build interpreter. The old direct run used the build interpreter's release-tool lock;
 it was a different environment from the candidate's bundled tools. The readiness check does not
@@ -80,7 +87,7 @@ claim a second full regression pass under that interpreter or the older policy.
 | Obligation | Required verification |
 | --- | --- |
 | Archive integrity, candidate version, installed engine and complete tests | Adapter `runtime-check`, installed-artifact audit and independent full pytest |
-| Source manifest's published policy and component runtime availability | Candidate and pinned-policy sync, `setup`, then `doctor` |
+| Source manifest's published policy and component runtime availability | Pinned-policy and candidate sync, `setup`, then `doctor` |
 | Exact merged source and supported execution platform | Required Linux product job |
 | Publication evidence after successful required commands | Release build failure propagation and final evidence write |
 

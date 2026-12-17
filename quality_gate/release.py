@@ -453,6 +453,9 @@ def _verify_candidate(
 						release_environment,
 					):
 						cache = PolicyCache(cache_root / "quality-gate")
+						pin = manifest.policy_release
+						if pin != release_version:
+							cache.sync(PolicyCache().releases / pin, version=pin)
 						checked = cache.sync(artifact_path, version=release_version)
 						_execute_artifact_gate(
 							actual_root,

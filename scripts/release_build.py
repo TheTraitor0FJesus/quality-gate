@@ -150,6 +150,35 @@ def _readiness_environment(cache: Path, version: object) -> dict[str, str]:
 	return test_environment
 
 
+def _sync_source_policy(
+	root: Path, cache: Path, pinned_release: str, candidate_release: str, timeout: float
+) -> None:
+	if pinned_release != candidate_release:
+		repository = os.environ["GITHUB_REPOSITORY"]
+		asset_name = f"quality-gate-{pinned_release}-Linux.zip"
+		asset_url = (
+			f"https://github.com/{repository}/releases/download/{pinned_release}/{asset_name}"
+		)
+		_run_stage(
+			"pinned-policy-sync",
+			[
+				sys.executable,
+				"-m",
+				"quality_gate",
+				"--root",
+				str(root),
+				"sync",
+				"--url",
+				asset_url,
+				"--version",
+				pinned_release,
+				"--cache-dir",
+				str(cache),
+			],
+			timeout=timeout,
+		)
+
+
 def _run_release_build(*, pull_request: bool = False) -> None:
 
 	candidate, candidate_bytes = _original_candidate(pull_request)
@@ -207,9 +236,13 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		or Path(artifact_identity.path).name != artifact_identity.name
 	):
 		raise SystemExit("release: artifact source, platform or name mismatch")
+	cache = Path(os.environ["RUNNER_TEMP"]) / "quality-gate-cache" / "quality-gate"
+	_sync_source_policy(
+		root, cache, manifest.policy_release, f"v{identity['version']}", subprocess_timeout
+	)
 	verify_command = [
 		sys.executable,
-		"scripts/release_adapter.py",
+		str(Path(__file__).with_name("release_adapter.py")),
 		"verify-pr" if pull_request else "runtime-check",
 		"--source-sha",
 		os.environ["SOURCE_SHA"],
@@ -218,12 +251,14 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 	]
 	if pull_request:
 		verify_command.extend(["--sha256", cast(str, identity["sha256"])])
+	else:
+		verify_command.extend(["--source-root", str(root)])
 	_run_stage(
 		"artifact-verification",
 		verify_command,
+		env={**os.environ, "XDG_CACHE_HOME": str(cache.parent)},
 		timeout=subprocess_timeout,
 	)
-	cache = Path(os.environ["RUNNER_TEMP"]) / "quality-gate-cache" / "quality-gate"
 	_run_stage(
 		"candidate-policy-sync",
 		[
@@ -242,32 +277,6 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 		],
 		timeout=subprocess_timeout,
 	)
-	pinned_release = manifest.policy_release
-	candidate_release = f"v{identity['version']}"
-	if pinned_release != candidate_release:
-		repository = os.environ["GITHUB_REPOSITORY"]
-		asset_name = f"quality-gate-{pinned_release}-Linux.zip"
-		asset_url = (
-			f"https://github.com/{repository}/releases/download/{pinned_release}/{asset_name}"
-		)
-		_run_stage(
-			"pinned-policy-sync",
-			[
-				sys.executable,
-				"-m",
-				"quality_gate",
-				"--root",
-				str(root),
-				"sync",
-				"--url",
-				asset_url,
-				"--version",
-				pinned_release,
-				"--cache-dir",
-				str(cache),
-			],
-			timeout=subprocess_timeout,
-		)
 	_run_stage(
 		"pinned-policy-setup",
 		[
