@@ -9,13 +9,14 @@ from pathlib import Path
 
 from ruamel.yaml.comments import CommentedMap
 
-from .workflow_yaml import permission_mapping, workflow_document
+from .workflow_yaml import permission_mapping, validate_reference_keys, workflow_document
 
 _JOB_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 _QUALITY_CALL = re.compile(
 	r"(?:TheTraitor0FJesus/quality-gate/|\./)\.github/workflows/quality\.yml(?:@[^\s]+)?",
 	re.IGNORECASE,
 )
+_JOB_ID_COLUMN = 2
 _JOB_FIELD_COLUMN = 4
 _Permissions = tuple[tuple[str | None, str], ...]
 
@@ -136,6 +137,7 @@ def _dependencies(job: Mapping[str, object]) -> frozenset[str] | None:
 
 
 def _reference(parent: Mapping[str, object]) -> str | None:
+	validate_reference_keys(parent)
 	value = _string(parent, "uses")
 	if value is not None and ("${{" in value or any(char.isspace() for char in value)):
 		raise ValueError("workflow uses requires a static reference")
@@ -204,6 +206,8 @@ def _caller_layout(document: Mapping[str, object], jobs: Mapping[str, object]) -
 		or (isinstance(on, Mapping) and _flow(on.get("push")))
 	):
 		raise ValueError("workflow trigger or concurrency layout is unsupported by integrity")
+	if isinstance(jobs, CommentedMap) and jobs.lc.col != _JOB_ID_COLUMN:
+		raise ValueError("workflow caller layout is unsupported by integrity")
 	_caller_permissions(document, 2)
 	for value in jobs.values():
 		job = _mapping(value, "job")

@@ -11,7 +11,12 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 from .integrity_workflow_parser import parse_workflow_source
 from .release_contract import ADAPTIVE_CALLER_PATH, QUALITY_ONLY_ENGINE_MAJOR
-from .workflow_yaml import dump_workflow, permission_mapping, workflow_document
+from .workflow_yaml import (
+	dump_workflow,
+	permission_mapping,
+	validate_reference_keys,
+	workflow_document,
+)
 
 _EVENT_GROUP = (
 	"-${{ (github.event_name != 'pull_request' || (github.event.action == 'edited' && "
@@ -151,6 +156,7 @@ def _references(
 	for job_id, job in jobs.items():
 		if not isinstance(job, MutableMapping):
 			raise ValueError("workflow job must be a mapping")
+		validate_reference_keys(job)
 		uses = job.get("uses")
 		if not isinstance(uses, str):
 			if "uses" in job:

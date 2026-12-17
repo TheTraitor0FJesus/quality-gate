@@ -70,6 +70,7 @@ def test_scripts_and_unrelated_scalars_are_not_references(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
 	("original", "replacement", "reason"),
 	[
+		("    steps:", "    Steps:", "steps"),
 		("timeout-minutes: 10", "timeout-minutes: '10'", "timeout-minutes"),
 		("cancel-in-progress: true", "cancel-in-progress: 'true'", "cancel-in-progress"),
 		("  push:", "  push:\n    'branches': [feature]", "default branch"),
@@ -104,3 +105,33 @@ def test_release_requires_actual_pr_filter_and_direct_dependencies(
 		"write-capable" in finding.message or "needs" in finding.message
 		for finding in result.findings
 	)
+
+
+@pytest.mark.parametrize(
+	"extra",
+	[
+		"      - Uses: actions/checkout@main\n",
+		"        Uses: actions/checkout@main\n",
+		"  other:\n    timeout-minutes: 10\n    USES: owner/repo/.github/workflows/ci.yml@main\n",
+	],
+)
+def test_noncanonical_reference_keys_are_not_ignored(tmp_path: Path, extra: str) -> None:
+	path = _repository_workflows(tmp_path) / "quality.yml"
+	path.write_text(VALID_WORKFLOW + extra, encoding="utf-8")
+	result = workflow_result(tmp_path, _manifest(tmp_path))
+	assert result.status.value == "unchecked"
+	assert "uses" in result.findings[0].message
+
+
+def test_managed_caller_requires_two_space_job_ids(tmp_path: Path) -> None:
+	path = _repository_workflows(tmp_path) / "quality.yml"
+	path.write_text(
+		"on:\n  pull_request:\n  push:\n"
+		"permissions: {contents: read, pull-requests: read}\n"
+		"concurrency:\n  group: quality\n  cancel-in-progress: true\n"
+		"jobs:\n quality-gate:\n    uses: ./.github/workflows/quality.yml\n",
+		encoding="utf-8",
+	)
+	result = workflow_result(tmp_path, _manifest(tmp_path))
+	assert result.status.value == "unchecked"
+	assert "caller layout" in result.findings[0].message
