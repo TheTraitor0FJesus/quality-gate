@@ -18,6 +18,17 @@ does not change those indexed bytes. Working-tree edit interfaces instead verify
 explicit current files and raw-byte hashes. Their feedback helps an editing session,
 but cannot establish a full staged Gate result.
 
+The candidate scan and its requested Git range or audit use the same staged root
+`.gitleaks.toml` and `.gitleaksignore`, including their absence. Git supplies the
+history, not a second configuration from the checkout or each historical commit.
+[Native pre-push](internal-contracts.md#native-hooks) selects these inputs per
+outgoing tip. [Edit secret checks](edit-secrets.md) capture current working-tree
+inputs instead. All routes require bounded regular files. Without a project
+configuration Gitleaks uses its built-in rules. Inline rules, `extend.useDefault`,
+native allowlists and ignores remain distinct from exact Gate waivers. Invalid or
+ambiguous configuration (including duplicate project rule IDs) and external `extend.path` or `extend.url` (in any case)
+make verification unchecked, never a fallback to defaults.
+
 The [edit interfaces](cli.md#working-tree-interfaces) describe those boundaries.
 Changing checked content invalidates evidence for that content.
 

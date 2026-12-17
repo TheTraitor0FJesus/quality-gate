@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .contracts import Finding
 from .integrity_workflow_common import _workflow_finding
-from .integrity_workflow_parser import _unquote_scalar, _Workflow
 from .integrity_workflow_release import (
 	_approved_release_writer_route,
 	_image_producer_findings,
@@ -16,6 +16,9 @@ from .integrity_workflow_release import (
 	_provider_internal_write_workflow,
 	_release_writer_permission_findings,
 )
+
+if TYPE_CHECKING:
+	from .integrity_workflow_parser import _Workflow
 
 _SHA = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
 _DEFAULT_BRANCHES = {"main", "master"}
@@ -49,11 +52,7 @@ def _dependabot_app_findings(workflow: _Workflow, is_quality_gate_provider: bool
 def _single_workflow_findings(workflow: _Workflow, is_quality_gate_provider: bool) -> list[Finding]:
 	findings = _workflow_reference_findings(workflow)
 	for job in workflow.jobs:
-		if job.uses and re.fullmatch(
-			r"(?:TheTraitor0FJesus/quality-gate/|\./)\.github/workflows/quality\.yml(?:@[a-z0-9]+)?",
-			job.uses,
-			re.IGNORECASE,
-		):
+		if job.calls_quality:
 			permissions = dict(
 				job.permissions if job.permissions_declared else workflow.permissions
 			)
@@ -80,7 +79,7 @@ def _single_workflow_findings(workflow: _Workflow, is_quality_gate_provider: boo
 				"declare concurrency.cancel-in-progress explicitly",
 			)
 		)
-	elif is_pull_request and workflow.concurrency_cancel != "true":
+	elif is_pull_request and not workflow.concurrency_cancel:
 		findings.append(
 			_workflow_finding(
 				workflow.path,
@@ -89,9 +88,7 @@ def _single_workflow_findings(workflow: _Workflow, is_quality_gate_provider: boo
 			)
 		)
 	for job in workflow.jobs:
-		if not job.is_reusable and (
-			job.timeout is None or not job.timeout.isdigit() or int(job.timeout) <= 0
-		):
+		if not job.is_reusable and (job.timeout is None or job.timeout <= 0):
 			findings.append(
 				_workflow_finding(
 					workflow.path,
@@ -368,12 +365,13 @@ def _workflow_findings(
 				"declare the pull_request trigger on the Quality Gate workflow",
 			)
 		)
-	if len(quality_jobs) == 1 and not _has_default_push_trigger(quality_jobs[0][1].on_text):
+	if len(quality_jobs) == 1 and not _has_default_push_trigger(quality_jobs[0][1]):
 		findings.append(
 			_workflow_finding(
 				quality_jobs[0][1].path,
-				"Quality Gate job is not reachable from the default branch",
-				"declare the default-branch push trigger on the Quality Gate workflow",
+				"cannot confirm that default branch pushes reach the Quality Gate job",
+				"enable push and, if filtering branches, explicitly include main or master "
+				"after exclusion patterns",
 			)
 		)
 	return findings
@@ -392,52 +390,34 @@ def _workflow_reference_findings(workflow: _Workflow) -> list[Finding]:
 	]
 
 
-def _has_default_push_trigger(on_text: str) -> bool:
-	push_text = _push_trigger_text(on_text)
-	if push_text is None:
+def _has_default_push_trigger(workflow: _Workflow) -> bool:
+	push = workflow.filters.get("push")
+	if push is None or "branches-ignore" in push:
 		return False
-	branches = _push_branches(push_text)
-	if branches is None:
-		if re.search(r"(?m)^[ ]{4}(?:branches-ignore|tags|tags-ignore)[ ]*:", push_text):
-			return False
-		return True
-	return bool(set(branches) & _DEFAULT_BRANCHES)
-
-
-def _push_trigger_text(on_text: str) -> str | None:
-	match = re.search(
-		r"(?ms)^[ ]{2}push[ ]*:[ ]*$.*?(?=^[ ]{2}[a-z_][a-z0-9_-]*[ ]*:|\Z)",
-		on_text,
-	)
-	return match.group(0) if match else None
-
-
-def _push_branches(push_text: str) -> tuple[str, ...] | None:
-	match = re.search(r"(?m)^[ ]{4}branches[ ]*:[ ]*(?P<inline>[^\n]*)$", push_text)
-	if match is None:
-		return None
-	inline = match.group("inline").strip()
-	if inline:
-		if not (inline.startswith("[") and inline.endswith("]")):
-			return ()
-		return tuple(
-			_unquote_scalar(branch.strip()).casefold()
-			for branch in inline[1:-1].split(",")
-			if branch.strip()
-		)
-	return tuple(
-		_unquote_scalar(item.group(1)).casefold()
-		for item in re.finditer(r"(?m)^[ ]{6}-[ ]*([^\s#]+)", push_text[match.end() :])
-	)
+	branches = push.get("branches")
+	if isinstance(branches, list):
+		covered: set[str] = set()
+		for pattern in branches:
+			if pattern in _DEFAULT_BRANCHES:
+				covered.add(pattern)
+			elif pattern.startswith("!"):
+				exclusion = pattern[1:]
+				if re.fullmatch(r"[a-zA-Z0-9_./-]+", exclusion):
+					covered.discard(exclusion)
+				else:
+					# A later literal inclusion can restore coverage after an unknown glob.
+					covered.clear()
+		return bool(covered)
+	return not {"tags", "tags-ignore"}.intersection(push)
 
 
 def _is_deployment_only(workflow: _Workflow) -> bool:
-	if not workflow.events or not workflow.events <= {"push", "workflow_dispatch"}:
+	if not workflow.events <= {"push", "workflow_dispatch"}:
 		return False
 	if workflow.events == {"workflow_dispatch"}:
 		return True
-	push_text = _push_trigger_text(workflow.on_text)
-	if push_text is None:
+	push = workflow.filters.get("push")
+	if push is None or {"branches-ignore", "tags", "tags-ignore"}.intersection(push):
 		return False
-	branches = _push_branches(push_text)
-	return branches is not None and bool(branches) and set(branches) <= _DEFAULT_BRANCHES
+	branches = push.get("branches")
+	return isinstance(branches, list) and set(branches) <= _DEFAULT_BRANCHES
