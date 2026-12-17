@@ -238,6 +238,34 @@ def test_repeated_matches_have_normal_candidate_locations(
 	assert {finding.path for finding in normal.findings} == actual
 
 
+@pytest.mark.parametrize(
+	"config",
+	[
+		'[ExTeNd]\nPaTh = "external.toml"',
+		'[extend]\nuseDefault = true\nUrL = ""',
+		"[extend]\nuseDefault = true\n[EXTEND]\nuseDefault = true",
+		"[extend",
+		"",
+	],
+)
+def test_invalid_project_policy_is_unchecked_on_both_candidates(
+	tmp_path: Path, policy_root: Path, config: str
+) -> None:
+	(tmp_path / "file.py").write_text("ordinary text\n", encoding="utf-8")
+	(tmp_path / "external.toml").write_text("[extend]\nuseDefault = true", encoding="utf-8")
+	(tmp_path / ".gitleaks.toml").write_text(config, encoding="utf-8")
+	prepared = SimpleNamespace(
+		policy_root=policy_root, release_manifest=verify_release(policy_root)
+	)
+	result = secret_candidate_result(
+		tmp_path, parse_manifest(manifest_text(policy_root.name)), prepared
+	)
+	assert result.status is Status.UNCHECKED
+	assert "configuration" in result.summary
+	code, response = invoke_worker(payload(tmp_path, policy_root, "file.py"))
+	assert (code, response["reason"]) == (EXIT_UNCHECKED, "configuration")
+
+
 @pytest.mark.parametrize("suppression", ["inline", "ignore", "config"])
 def test_project_scanner_suppressions_match_normal_candidate(
 	tmp_path: Path, policy_root: Path, suppression: str

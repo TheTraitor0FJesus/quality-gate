@@ -165,11 +165,9 @@ original project-relative paths and the bounded root `.gitleaks.toml` and
 `.gitleaksignore` inputs. It runs directory mode, matching normal Gate candidate
 materialization. Working-tree configuration, requested bytes and selected
 artifacts are checked again before publication. No project file is rewritten.
-Project configs with external `extend.path` or `extend.url` are explicitly
-unsupported/unchecked; inline rules and `extend.useDefault` remain available.
-This avoids reads/downloads outside the captured policy boundary.
-Every case-insensitive `extend` table is checked before scanner startup,
-including configurations containing both `[extend]` and `[EXTEND]`.
+The shared [candidate configuration rules](concepts.md#candidates-and-working-tree-feedback)
+apply before scanner startup, including rejection of case-colliding keys such as
+`[extend]` and `[EXTEND]`.
 
 UTF-8, ASCII and UTF-8 BOM are supported without decoding or rewriting scanner
 input. Invalid UTF-8, NUL-bearing/binary and UTF-16/32 inputs are coverage
