@@ -74,6 +74,11 @@ repository pin.
 
 Update the policy and workflow pins together to the published v5 pair. The new reusable workflow
 rejects a pre-v5 consumer engine. Published older workflow/policy pairs retain their behavior.
+Keep the Quality Gate job reachable on default branch pushes. When using `push.branches`,
+list `main` or `master` explicitly. Integrity applies literal exclusions in order but cannot
+prove coverage across a later exclusion glob, even one intended for another branch.
+If the default branch should still run, list it again after that pattern.
+
 For callers that already handle PRs, keep the caller's `pull_request` trigger reachable for
 `opened`, `synchronize`, `reopened` and `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
 The rollout adds the required activity list or extends an existing activity list only for an

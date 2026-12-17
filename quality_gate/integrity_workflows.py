@@ -369,8 +369,9 @@ def _workflow_findings(
 		findings.append(
 			_workflow_finding(
 				quality_jobs[0][1].path,
-				"Quality Gate job is not reachable from the default branch",
-				"declare the default-branch push trigger on the Quality Gate workflow",
+				"cannot confirm that default branch pushes reach the Quality Gate job",
+				"enable push and, if filtering branches, explicitly include main or master "
+				"after exclusion patterns",
 			)
 		)
 	return findings
