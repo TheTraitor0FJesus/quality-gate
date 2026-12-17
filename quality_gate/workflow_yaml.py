@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from io import StringIO
 from typing import Any, cast
 
@@ -72,3 +72,10 @@ def permission_mapping(value: object) -> dict[str, str]:
 	):
 		raise ValueError("workflow permissions require a scope mapping")
 	return dict(value)
+
+
+def validate_reference_keys(fields: Mapping[str, object]) -> None:
+	"""Prevent mixed-case keys from hiding calls during discovery or integrity checks."""
+	for key in fields:
+		if key.casefold() in {"uses", "steps"} and key != key.casefold():
+			raise ValueError(f"workflow {key.casefold()} keys must be lowercase")

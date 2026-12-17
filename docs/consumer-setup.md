@@ -74,6 +74,11 @@ repository pin.
 
 Update the policy and workflow pins together to the published v5 pair. The new reusable workflow
 rejects a pre-v5 consumer engine. Published older workflow/policy pairs retain their behavior.
+Keep the Quality Gate job reachable on default branch pushes. When using `push.branches`,
+list `main` or `master` explicitly. Integrity applies literal exclusions in order but cannot
+prove coverage across a later exclusion glob, even one intended for another branch.
+If the default branch should still run, list it again after that pattern.
+
 For callers that already handle PRs, keep the caller's `pull_request` trigger reachable for
 `opened`, `synchronize`, `reopened` and `edited`, including PR retargets. Without `types`, GitHub uses only opened, synchronize and reopened.
 The rollout adds the required activity list or extends an existing activity list only for an
@@ -101,8 +106,9 @@ quoted keys and flow mappings use the same discovery and migration path. An uncl
 document stops the consumer update before any GitHub writes or policy pin changes.
 Duplicate keys, anchors, aliases, merge keys, explicit tags and conflicting grants stop rollout
 before GitHub writes. The serialized result must preserve all fields outside the migration
-allowlist and remain unchanged on a second migration. Integrity uses the same strict parser
-for caller permission validation and rejects layouts its bounded workflow analysis cannot read.
+allowlist and remain unchanged on a second migration. Integrity uses the same strict YAML 1.2 parser
+for every workflow. Only job and step `uses` fields identify references; text in scripts and comments
+does not. Managed callers also require two-space nesting for block jobs and permission mappings.
 Rollout also applies that integrity layout check to the serialized v5 caller before publishing.
 Flow-style caller jobs, `on`, `push` and `concurrency` mappings require a manual conversion
 to block mappings; rollout rejects them before writes rather than publishing an incompatible caller.

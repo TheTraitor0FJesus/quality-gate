@@ -172,6 +172,7 @@ def test_consumer_rollout_discovers_all_callers_before_switching_policy(
 		"jobs: &jobs {other: {runs-on: ubuntu-latest}}\n",
 		"jobs: {other: [unsupported]}\n",
 		"jobs: {quality: {uses: null}}\n",
+		f"jobs:\n  quality:\n    Uses: {PROVIDER}/.github/workflows/quality.yml@main\n",
 	],
 )
 def test_consumer_rollout_cannot_skip_unclassifiable_workflow_before_writes(second: str) -> None:
