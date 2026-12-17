@@ -143,4 +143,6 @@ commands. Keep the product source at the original merged SHA.
 After publication and readback, consumers use the verified shared-helper commit SHA for all three
 reusable workflows. Consumers change that pin and their policy release only through an explicit
 rollout. The provider activation workflow opens a reviewed no-release PR to advance its own policy
-pin; a feature PR or source merge alone does not complete publication or activation.
+pin and remove waivers marked for activation cleanup. It does not rewrite Python tests or product
+release metadata. Existing rollout-branch edits remain subject to the normal merge and conflict
+safeguards. A feature PR or source merge alone does not complete publication or activation.

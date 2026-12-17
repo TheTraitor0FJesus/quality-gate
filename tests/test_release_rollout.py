@@ -326,6 +326,12 @@ def _provider_client() -> FakeGitHub:
 		1,
 	)
 	files[".release/version.toml"] = 'version = "4.3.0"\n'
+	files[".release/notes.md"] = "Release notes remain unchanged.\n"
+	files["templates/quality-gate.toml"] = 'policy_release = "v4.3.0"\n'
+	files["quality-gate.toml"] += (
+		'\n[[waivers]]\nkind = "standard"\ncheck_id = "repository.workflow"\n'
+		'target = ".github/workflows/permanent.yml"\n'
+	)
 	client = FakeGitHub(files)
 	client.repository = PROVIDER
 	for version, sha in (("4.2.1", PROVIDER_SHA), ("4.2.2", NEXT_PROVIDER_SHA)):
