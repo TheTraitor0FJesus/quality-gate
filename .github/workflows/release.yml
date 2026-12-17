@@ -65,7 +65,14 @@ jobs:
           CANDIDATE_PATH: ${{ runner.temp }}/release-candidate/candidate.json
           CANDIDATE_DIGEST: ${{ needs.prepare.outputs.candidate-digest }}
           PUBLISHER_SHA: ${{ needs.prepare.outputs.provider-sha }}
-        run: python scripts/release_build.py
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tools="$(mktemp -d "$RUNNER_TEMP/release-tools.XXXXXXXX")"
+            git archive "$GITHUB_WORKFLOW_SHA" scripts quality_gate | tar -x -C "$tools"
+            python "$tools/scripts/release_build.py"
+          else
+            python scripts/release_build.py
+          fi
 
       - name: Upload release evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2

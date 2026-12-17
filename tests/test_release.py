@@ -104,6 +104,10 @@ def test_release_controller_audits_with_candidate_policy_when_source_pin_is_prev
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	make_source(tmp_path, version="2.2.0", policy_release="v2.1.0")
+	published = tmp_path / "published"
+	published.mkdir()
+	monkeypatch.setenv("XDG_CACHE_HOME", str(published))
+	release.PolicyCache().sync(make_artifact(published, version="2.1.0"))
 	marker = tmp_path / "release-probe.txt"
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_PROBE", str(marker))
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_EXPECT_ROOT", str(tmp_path))

@@ -89,6 +89,11 @@ def _record_build_commands(
 		commands.append(list(command))
 		if "build" in command:
 			cast(BinaryIO, options["stdout"]).write(json.dumps(identity).encode())
+		if "runtime-check" in command:
+			cache_home = Path(os.environ["RUNNER_TEMP"]) / "quality-gate-cache"
+			assert cast(dict[str, str], options["env"])["XDG_CACHE_HOME"] == str(cache_home)
+			assert Path(command[1]) == Path(release_build.__file__).with_name("release_adapter.py")
+			assert command[command.index("--source-root") + 1] == str(Path.cwd())
 		if "doctor" in command:
 			test_environments.append(dict(cast(dict[str, str], options["env"])))
 		failure_at = (
@@ -148,7 +153,8 @@ def _assert_policy_setup(
 		assert pinned_sync[pinned_sync.index("--cache-dir") + 1] == str(
 			tmp_path / "quality-gate-cache" / "quality-gate"
 		)
-		assert commands.index(candidate_sync) < commands.index(pinned_sync) < setup_index
+		verify_index = next(i for i, command in enumerate(commands) if "runtime-check" in command)
+		assert commands.index(pinned_sync) < verify_index < commands.index(candidate_sync)
 
 
 @pytest.mark.parametrize(
@@ -200,7 +206,9 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		assert timings[-2]["stage"] == "package-finalization"
 	if failed_command in {"runtime-check", "collection-error", "no-tests", "timeout", "interrupt"}:
 		assert failed_stages == ["artifact-verification"]
-		assert not any("doctor" in command or "sync" in command for command in commands)
+		assert not any(
+			{"doctor", "setup", "--source"}.intersection(command) for command in commands
+		)
 		return
 	if failed_command == "doctor":
 		assert failed_stages == ["pinned-policy-readiness"]

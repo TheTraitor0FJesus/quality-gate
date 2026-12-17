@@ -259,6 +259,8 @@ def make_artifact(
 			archive.writestr(
 				"quality_gate/pytest_ci.py",
 				"import argparse\n"
+				"import os, tomllib\n"
+				"from pathlib import Path\n"
 				"from ._probe import record\n"
 				"parser = argparse.ArgumentParser()\n"
 				"parser.add_argument('--root')\n"
@@ -267,6 +269,11 @@ def make_artifact(
 				"parser.add_argument('--output')\n"
 				"args = parser.parse_args()\n"
 				"if len(args.source_sha) != 40: raise SystemExit(2)\n"
+				"source = Path(args.root) / 'quality-gate.toml'\n"
+				"pin = tomllib.loads(source.read_text())['quality']['policy_release']\n"
+				"cache = Path(os.environ['XDG_CACHE_HOME']) / 'quality-gate/releases'\n"
+				"with (cache / pin / 'release.toml').open('rb') as policy:\n"
+				"    assert tomllib.load(policy)['release']['version'] == pin\n"
 				"record('pytest', args.policy_release, args.root)\n",
 			)
 			archive.writestr(

@@ -383,9 +383,11 @@ def build(
 	)
 
 
-def runtime_check(source_sha: str, artifact: Path | str) -> ArtifactIdentity:
+def runtime_check(
+	source_sha: str, artifact: Path | str, *, source_root: Path | None = None
+) -> ArtifactIdentity:
 	"""Run the existing install/setup/audit release controller for one artifact."""
-	root = _root()
+	root = source_root or _root()
 	_assert_source(root, source_sha)
 	projection = validate_version_projections(root)
 	path = Path(artifact).resolve()
@@ -465,6 +467,8 @@ def _parser() -> argparse.ArgumentParser:
 	for name in ("build", "verify", "runtime-check", "verify-pr"):
 		command = subcommands.add_parser(name)
 		command.add_argument("--source-sha", required=True)
+		if name == "runtime-check":
+			command.add_argument("--source-root", type=Path, default=_root())
 		command.add_argument("--output", type=Path)
 		command.add_argument("--artifact", type=Path)
 		command.add_argument("--platform", choices=("linux",))
@@ -483,7 +487,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
 	try:
 		if options.command == "bootstrap-check":
 			return bootstrap_check(options.policy_release, base=options.base, head=options.head)
-		with temporary_workspace(_root()):
+		root = options.source_root.resolve() if options.command == "runtime-check" else _root()
+		with temporary_workspace(root):
 			if options.command == "bootstrap-setup":
 				bootstrap_setup(options.policy_release)
 				return 0
@@ -499,7 +504,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
 						raise ReleaseError("verify-pr requires --sha256")
 					result = verify_pr(options.source_sha, options.artifact, options.sha256)
 				elif options.command == "runtime-check":
-					result = runtime_check(options.source_sha, options.artifact)
+					result = runtime_check(options.source_sha, options.artifact, source_root=root)
 				else:
 					result = verify(options.source_sha, options.artifact)
 	except (OSError, ReleaseError) as error:
