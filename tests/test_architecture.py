@@ -43,6 +43,7 @@ ENTRYPOINTS = {
 	"release_rollout",
 	"release_rollout_merge",
 	"release_rollout_provider",
+	"product_verification",
 	"publication_cli",
 	"runtime_cli",
 }
@@ -61,9 +62,22 @@ def import_targets(tree: ast.AST, package: str) -> set[str]:
 				if module != "quality_gate" or item.name != "__version__"
 			)
 		elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-			if "from quality_gate." in node.value or "import quality_gate." in node.value:
+			if "from quality_gate" in node.value or "import quality_gate" in node.value:
 				names.update(import_targets(ast.parse(node.value), package))
 	return names
+
+
+def dynamic_target(call: ast.Call, package: str) -> str:
+	keywords = {item.arg: item.value for item in call.keywords}
+	target = call.args[0] if call.args else keywords["name"]
+	assert isinstance(target, ast.Constant) and isinstance(target.value, str), ast.unparse(call)
+	if not target.value.startswith("."):
+		return target.value
+	base = call.args[1] if len(call.args) > 1 else keywords.get("package")
+	if isinstance(base, ast.Name) and base.id == "__package__":
+		return importlib.util.resolve_name(target.value, package)
+	assert isinstance(base, ast.Constant) and isinstance(base.value, str), ast.unparse(call)
+	return importlib.util.resolve_name(target.value, base.value)
 
 
 def imports(source: str, package: str) -> set[str]:
@@ -78,9 +92,7 @@ def imports(source: str, package: str) -> set[str]:
 	for node in ast.walk(tree):
 		if not isinstance(node, ast.Call) or ast.unparse(node.func).split(".")[-1] not in loaders:
 			continue
-		target = node.args[0] if node.args else node.keywords[0].value
-		assert isinstance(target, ast.Constant) and isinstance(target.value, str), ast.unparse(node)
-		names.add(importlib.util.resolve_name(target.value, package))
+		names.add(dynamic_target(node, package))
 	assert "quality_gate" not in names, "Import a capability directly, not the public facade"
 	return {name.split(".")[1] for name in names if name.startswith("quality_gate.")}
 
@@ -90,6 +102,9 @@ def imports(source: str, package: str) -> set[str]:
 	[
 		"import quality_gate.execution.runner",
 		"worker = 'from quality_gate.execution import runner'",
+		"worker = 'from quality_gate import execution'",
+		"importlib.import_module('.execution.runner', 'quality_gate')",
+		"importlib.import_module(name='.execution.runner', package='quality_gate')",
 		"import importlib as lib; lib.import_module('..execution.runner', __package__)",
 		"from ..execution import runner as exported",
 		"from quality_gate import execution",

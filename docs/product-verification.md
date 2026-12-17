@@ -30,7 +30,7 @@ unknown fields, conflicting results and a different source or base fail closed. 
 request JSON files are limited to 64 KiB each; there are at most 64 results, with at most one
 512 MiB artifact per result.
 
-`quality_gate.publishing.product_verification.aggregate` validates the request and result identities.
+`quality_gate.product_verification.aggregate` validates the request and result identities.
 `aggregate_directory` also hashes the downloaded artifact files. Both return `content-verified`,
 not a complete CI verdict. Its input is one directory per
 producer, each containing only `verification.json` and, for an artifact producer, its declared
