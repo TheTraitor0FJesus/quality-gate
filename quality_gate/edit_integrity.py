@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import stat
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -84,13 +83,7 @@ def _record(
 
 def _root(request: dict[str, Any]) -> Path:
 	root = Path(request["root"])
-	if (
-		not root.is_absolute()
-		or root.is_symlink()
-		or not root.is_dir()
-		or getattr(root.lstat(), "st_file_attributes", 0)
-		& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-	):
+	if not root.is_absolute() or root.is_symlink() or not root.is_dir():
 		raise EditError("unsafe_path")
 	return root.resolve(strict=True)
 

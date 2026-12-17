@@ -275,10 +275,7 @@ def run_commit_gate(
 	repository = repository.resolve()
 	if staged_manifest is None and not (repository / MANIFEST_NAME).is_file():
 		return 0
-	python_candidates = (
-		runtime_root / ".venv" / "Scripts" / "python.exe",
-		runtime_root / ".venv" / "bin" / "python",
-	)
+	python_candidates = (runtime_root / ".venv" / "bin" / "python",)
 	python_executable = next((path for path in python_candidates if path.is_file()), None)
 	if python_executable is None:
 		sys.stderr.write(

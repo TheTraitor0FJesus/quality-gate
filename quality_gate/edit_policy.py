@@ -8,7 +8,6 @@ import hashlib
 import io
 import os
 import re
-import stat
 import tempfile
 import zipfile
 from dataclasses import dataclass
@@ -45,9 +44,7 @@ def select_release(cache: PolicyCache, version: str) -> tuple[Path, ReleaseManif
 	if not root.is_dir():
 		raise EditError("release")
 	for path in (root, *root.rglob("*")):
-		if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & getattr(
-			stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
-		):
+		if path.is_symlink():
 			raise EditError("release")
 	manifest = verify_release(root)
 	if manifest.version != version:
@@ -79,7 +76,7 @@ def ruff_artifact(root: Path, manifest: ReleaseManifest) -> RuffArtifact:
 		raise EditError("tool")
 	try:
 		with zipfile.ZipFile(root / tool.path) as archive:
-			name = "ruff.exe" if os.name == "nt" else "ruff"
+			name = "ruff"
 			members = [item for item in archive.infolist() if item.filename.endswith("/" + name)]
 			if len(members) != 1 or members[0].file_size > 64 * 1024 * 1024:
 				raise EditError("tool")
@@ -105,7 +102,7 @@ def ruff_artifact(root: Path, manifest: ReleaseManifest) -> RuffArtifact:
 
 
 def tool_path(cache: PolicyCache, digest: str) -> Path:
-	return cache.root / "edit-tools" / digest / ("ruff.exe" if os.name == "nt" else "ruff")
+	return cache.root / "edit-tools" / digest / "ruff"
 
 
 def setup_tool(cache: PolicyCache, version: str) -> Path:

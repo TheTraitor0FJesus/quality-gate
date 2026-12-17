@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,7 +52,7 @@ _PROBE = (
 
 def environment() -> dict[str, str]:
 	"""No project Python paths, Ruff environment overrides, credentials or caches."""
-	allowed = {"SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "LANG", "LC_ALL", "TEMP", "TMP"}
+	allowed = {"PATH", "LANG", "LC_ALL", "TEMP", "TMP"}
 	return {key: value for key, value in os.environ.items() if key.upper() in allowed} | {
 		"PYTHONDONTWRITEBYTECODE": "1",
 		"PYTHONIOENCODING": "utf-8",
@@ -69,13 +68,7 @@ class Invocation:
 		self.read_only = request.get("phase") == "validate"
 		self.write_only = request.get("phase") == "write"
 		root = Path(request["root"])
-		if (
-			not root.is_absolute()
-			or root.is_symlink()
-			or not root.is_dir()
-			or getattr(root.lstat(), "st_file_attributes", 0)
-			& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-		):
+		if not root.is_absolute() or root.is_symlink() or not root.is_dir():
 			raise EditError("unsafe_path")
 		self.root = root.resolve(strict=True)
 		self.deadline = deadline
@@ -131,7 +124,6 @@ class Invocation:
 		self.process_count += 1
 		isolated = environment() | {
 			"HOME": str(self.workspace),
-			"USERPROFILE": str(self.workspace),
 			"TEMP": str(self.workspace),
 			"TMP": str(self.workspace),
 		}

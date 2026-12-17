@@ -60,12 +60,9 @@ def _root() -> Path:
 
 
 def _platform(value: str | None = None) -> str:
-	selected = value or ("windows" if os.name == "nt" else "linux")
-	if selected not in UNIFIED_RELEASE_PLATFORM_TOOL_PATHS:
+	selected = "linux" if value is None else value
+	if selected != "linux":
 		raise ReleaseError(f"unsupported release platform: {selected}")
-	host = "windows" if os.name == "nt" else "linux"
-	if selected != host:
-		raise ReleaseError(f"{selected} artifacts must be built on a {selected} runner")
 	return selected
 
 
@@ -136,11 +133,11 @@ def _download(url: str, destination: Path, *, timeout_seconds: float) -> None:
 		raise ReleaseError(f"release adapter could not download {url}") from error
 
 
-def _download_biome(root: Path, output: Path, platform: str) -> None:
+def _download_biome(root: Path, output: Path) -> None:
 	policy = tomllib.loads(
 		(root / "quality_gate" / "policy" / "biome.toml").read_text(encoding="utf-8")
 	)
-	platform_key = "windows-x64" if platform == "windows" else "linux-x64"
+	platform_key = "linux-x64"
 	entry = policy.get("biome", {}).get("platforms", {}).get(platform_key)
 	if not isinstance(entry, dict):
 		raise ReleaseError(f"Biome inventory has no {platform_key} entry")
@@ -210,52 +207,31 @@ def _download_gitleaks(root: Path, output: Path, platform: str) -> None:
 				f"downloaded gitleaks {platform} archive does not match its policy digest"
 			)
 		try:
-			if platform == "windows":
-				with zipfile.ZipFile(archive) as zipped:
-					member = next(
-						(
-							item
-							for item in zipped.infolist()
-							if item.filename.casefold().endswith("gitleaks.exe")
-						),
-						None,
+			with tarfile.open(archive) as tar:
+				tar_member = next(
+					(
+						item
+						for item in tar.getmembers()
+						if item.name.casefold().endswith("gitleaks")
+					),
+					None,
+				)
+				if (
+					tar_member is None
+					or not tar_member.isfile()
+					or tar_member.size > MAX_DOWNLOAD_BYTES
+				):
+					raise ReleaseError("gitleaks archive has no Linux executable")
+				source = _safe_extraction_path(Path(temporary), tar_member.name)
+				source.parent.mkdir(parents=True, exist_ok=True)
+				tar_stream = tar.extractfile(tar_member)
+				if tar_stream is None:
+					raise ReleaseError("gitleaks Linux executable cannot be read")
+				with tar_stream, source.open("wb") as destination:
+					destination.write(
+						read_bounded(tar_stream, MAX_DOWNLOAD_BYTES, "gitleaks Linux executable")
 					)
-					if member is None or member.file_size > MAX_DOWNLOAD_BYTES:
-						raise ReleaseError("gitleaks archive has no Windows executable")
-					source = _safe_extraction_path(Path(temporary), member.filename)
-					source.parent.mkdir(parents=True, exist_ok=True)
-					with zipped.open(member) as stream, source.open("wb") as destination:
-						destination.write(
-							read_bounded(stream, MAX_DOWNLOAD_BYTES, "gitleaks Windows executable")
-						)
-			else:
-				with tarfile.open(archive) as tar:
-					tar_member = next(
-						(
-							item
-							for item in tar.getmembers()
-							if item.name.casefold().endswith("gitleaks")
-						),
-						None,
-					)
-					if (
-						tar_member is None
-						or not tar_member.isfile()
-						or tar_member.size > MAX_DOWNLOAD_BYTES
-					):
-						raise ReleaseError("gitleaks archive has no Linux executable")
-					source = _safe_extraction_path(Path(temporary), tar_member.name)
-					source.parent.mkdir(parents=True, exist_ok=True)
-					tar_stream = tar.extractfile(tar_member)
-					if tar_stream is None:
-						raise ReleaseError("gitleaks Linux executable cannot be read")
-					with tar_stream, source.open("wb") as destination:
-						destination.write(
-							read_bounded(
-								tar_stream, MAX_DOWNLOAD_BYTES, "gitleaks Linux executable"
-							)
-						)
-		except (zipfile.BadZipFile, tarfile.TarError) as error:
+		except tarfile.TarError as error:
 			raise ReleaseError(f"downloaded gitleaks {platform} archive is malformed") from error
 		target = output / UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform]["gitleaks"]
 		shutil.copy2(source, target)
@@ -333,9 +309,8 @@ def _write_manifest(output: Path, version: str, platform: str) -> None:
 	os.replace(temporary, output / "release.toml")
 
 
-def _archive(output: Path, version: str, platform: str, source_sha: str) -> Path:
-	label = "Windows" if platform == "windows" else "Linux"
-	archive = output.parent / f"quality-gate-v{version}-{label}.zip"
+def _archive(output: Path, version: str, source_sha: str) -> Path:
+	archive = output.parent / f"quality-gate-v{version}-Linux.zip"
 	with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
 		zipped.comment = source_sha.encode("ascii")
 		for path in sorted(item for item in output.rglob("*") if item.is_file()):
@@ -393,11 +368,11 @@ def build(
 		target = output / relative
 		target.parent.mkdir(parents=True, exist_ok=True)
 		shutil.copy2(root / relative, target)
-	_download_biome(root, output, selected)
+	_download_biome(root, output)
 	_download_gitleaks(root, output, selected)
 	_write_manifest(output, projection.version, selected)
 	_assert_source(root, source_sha)
-	archive = _archive(output, projection.version, selected, source_sha)
+	archive = _archive(output, projection.version, source_sha)
 	return ArtifactIdentity(
 		projection.version,
 		source_sha,
@@ -492,7 +467,7 @@ def _parser() -> argparse.ArgumentParser:
 		command.add_argument("--source-sha", required=True)
 		command.add_argument("--output", type=Path)
 		command.add_argument("--artifact", type=Path)
-		command.add_argument("--platform", choices=("linux", "windows"))
+		command.add_argument("--platform", choices=("linux",))
 		command.add_argument("--sha256")
 	bootstrap_setup_parser = subcommands.add_parser("bootstrap-setup")
 	bootstrap_setup_parser.add_argument("--policy-release", required=True)

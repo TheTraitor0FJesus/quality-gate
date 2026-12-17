@@ -42,7 +42,7 @@ def _release_build_context(
 		"SOURCE_SHA": source_sha,
 		"PUBLISHER_SHA": provider_sha,
 		"RUNNER_TEMP": str(tmp_path),
-		"RELEASE_PLATFORM": "windows" if os.name == "nt" else "linux",
+		"RELEASE_PLATFORM": "linux",
 		"GITHUB_REPOSITORY": "owner/quality-gate",
 		"GITHUB_RUN_ID": "123",
 		"GITHUB_RUN_ATTEMPT": "2",
@@ -52,16 +52,30 @@ def _release_build_context(
 	}
 	for key, value in context.items():
 		monkeypatch.setenv(key, value)
-	package = tmp_path / "quality-gate-v2.3.0.zip"
+	package = tmp_path / "quality-gate-v2.3.0-Linux.zip"
 	package.write_bytes(b"verified archive from the product adapter")
 	identity = {
 		"path": str(package),
 		"name": package.name,
 		"version": "2.3.0",
 		"source_sha": source_sha,
+		"platform": "linux",
 		"sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
 	}
 	return source_sha, provider_sha, context, package, identity
+
+
+def test_release_build_rejects_unsupported_platform_before_build(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	_, _, _, _, identity = _release_build_context(tmp_path, monkeypatch)
+	monkeypatch.setenv("RELEASE_PLATFORM", "windows")
+	commands: list[list[str]] = []
+	monkeypatch.setattr(subprocess, "run", _record_build_commands(commands, identity, [], None))
+	with pytest.raises(SystemExit, match="requires linux"):
+		release_build.main()
+	assert not commands
+	assert not (tmp_path / "quality-gate-release").exists()
 
 
 def _record_build_commands(
@@ -200,7 +214,7 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		assert variable not in test_environment
 		assert os.environ[variable] == context[variable]
 	cache = tmp_path / "quality-gate-cache"
-	cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
+	cache_variable = "XDG_CACHE_HOME"
 	assert Path(test_environment[cache_variable]) == cache
 	assert (
 		Path(test_environment["QUALITY_GATE_POLICY_ROOT"]) == cache / "quality-gate/releases/v2.3.0"
@@ -220,7 +234,7 @@ def test_pr_build_does_not_require_publication_candidate(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch_during_verification: bool
 ) -> None:
 	source_sha = "a" * 40
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	for key, value in {
 		"SOURCE_SHA": source_sha,
 		"BASE_SHA": "b" * 40,
@@ -233,7 +247,7 @@ def test_pr_build_does_not_require_publication_candidate(
 		monkeypatch.setenv(key, value)
 	monkeypatch.delenv("CANDIDATE_PATH", raising=False)
 	monkeypatch.delenv("CANDIDATE_DIGEST", raising=False)
-	package = tmp_path / "quality-gate-v2.3.0.zip"
+	package = tmp_path / "quality-gate-v2.3.0-Linux.zip"
 	package.write_bytes(b"verified artifact")
 	identity = {
 		"path": str(package),
@@ -277,7 +291,7 @@ def test_pr_build_does_not_require_publication_candidate(
 def test_pr_build_rejects_checkout_changed_during_build(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dirty: bool
 ) -> None:
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	for key, value in {
 		"SOURCE_SHA": "a" * 40,
 		"BASE_SHA": "b" * 40,
@@ -291,7 +305,7 @@ def test_pr_build_rejects_checkout_changed_during_build(
 	source_sha = "a" * 40
 	current_head = source_sha
 	working_tree_dirty = False
-	package = tmp_path / "quality-gate-v2.3.0.zip"
+	package = tmp_path / "quality-gate-v2.3.0-Linux.zip"
 	package.write_bytes(b"verified artifact")
 	identity = {
 		"path": str(package),

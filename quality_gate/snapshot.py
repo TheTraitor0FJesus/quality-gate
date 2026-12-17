@@ -31,7 +31,7 @@ from .contracts import (
 )
 from .edit_process import run_process as supervise_process
 from .edit_protocol import EditError
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .snapshot_batch import _parse_staged_entry as _parse_staged_entry
 from .snapshot_io import positive_snapshot_limit as _positive_limit
 from .snapshot_io import validate_snapshot_deadline as _validate_deadline
@@ -289,7 +289,7 @@ def _make_read_only(path: Path, deadline: float | None = None) -> None:
 				for entry in entries:
 					_check_deadline(deadline)
 					metadata = entry.stat(follow_symlinks=False)
-					if is_link_or_reparse(metadata):
+					if is_symlink(metadata):
 						continue
 					if stat.S_ISDIR(metadata.st_mode):
 						pending.append(Path(entry.path))

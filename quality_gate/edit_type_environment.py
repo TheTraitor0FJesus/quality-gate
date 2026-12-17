@@ -45,13 +45,12 @@ _MANAGED_RUNTIME_PTH_SHA256 = {
 
 
 def process_environment(workspace: Path) -> dict[str, str]:
-	allowed = {"PATH", "SYSTEMROOT", "WINDIR", "PATHEXT", "LANG", "LC_ALL"}
+	allowed = {"PATH", "LANG", "LC_ALL"}
 	return {key: value for key, value in os.environ.items() if key.upper() in allowed} | {
 		"PYTHONDONTWRITEBYTECODE": "1",
 		"PYTHONIOENCODING": "utf-8",
 		"PYTHONUTF8": "1",
 		"HOME": str(workspace),
-		"USERPROFILE": str(workspace),
 		"TEMP": str(workspace),
 		"TMP": str(workspace),
 	}
@@ -97,7 +96,7 @@ def select_environment(
 			raise EditError("invalid_request")
 		version = baseline["policy_release"]
 		runtime_root = root / ".venv"
-		python = runtime_root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+		python = runtime_root / "bin/python"
 		fingerprint = identity_digest({"root": str(root), "baseline": baseline})
 		expected_version = None
 	policy_root, release = select_release(cache, version)
@@ -182,9 +181,7 @@ def _inspect_runtime(
 		stdlib = set(probe["stdlib"])
 	except (ValueError, TypeError, KeyError) as error:
 		raise EditError("runtime") from error
-	site = runtime_root / (
-		"Lib/site-packages" if os.name == "nt" else f"lib/python{python_version}/site-packages"
-	)
+	site = runtime_root / (f"lib/python{python_version}/site-packages")
 	if not site.is_dir() or site.is_symlink():
 		raise EditError("dependencies")
 	_validate_site(site)

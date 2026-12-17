@@ -35,10 +35,3 @@ selected **Policy release**.
 **Verification evidence**:
 A recorded result bound to the identity of the checked content and its execution context.
 _Avoid_: Pass token, cached approval.
-
-**Escaped defect**:
-A defect that reached the default branch although Quality Gate should have caught it.
-
-**Lesson**:
-A reviewable record of an **Escaped defect**, its missed check, adaptation and
-**Verification evidence**.

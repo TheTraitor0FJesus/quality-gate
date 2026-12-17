@@ -21,7 +21,7 @@ class OutputReadError(RuntimeError):
 
 
 def decode_subprocess_output(output: bytes | str | None) -> str:
-	"""Decode subprocess output across UTF-8 and Windows console encodings."""
+	"""Decode subprocess output using UTF-8 or the current locale."""
 	if output is None:
 		return ""
 	if isinstance(output, str):

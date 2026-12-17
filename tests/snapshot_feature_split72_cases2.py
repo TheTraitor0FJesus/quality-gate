@@ -277,7 +277,6 @@ def test_candidate_snapshot_rejects_intent_to_add_entries(tmp_path: Path) -> Non
 			pass
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows does not expose executable mode bits")
 def test_candidate_snapshot_preserves_staged_executable_mode(tmp_path: Path) -> None:
 	(tmp_path / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
 	_init_and_stage(tmp_path, "run.sh")
@@ -306,22 +305,22 @@ def test_candidate_snapshot_batches_preserve_raw_bytes_unicode_spaces_and_crlf(
 	(tmp_path / odd_path).parent.mkdir()
 	(tmp_path / odd_path).write_bytes(b"same content\r\n")
 	(tmp_path / "duplicate.txt").write_bytes(b"same content\r\n")
-	(tmp_path / "windows.txt").write_bytes(b"first\r\nsecond\r\n")
+	(tmp_path / "crlf.txt").write_bytes(b"first\r\nsecond\r\n")
 	assert (
-		_git(tmp_path, "add", "--", odd_path.as_posix(), "duplicate.txt", "windows.txt").returncode
+		_git(tmp_path, "add", "--", odd_path.as_posix(), "duplicate.txt", "crlf.txt").returncode
 		== 0
 	)
 	index_before = _git(tmp_path, "diff", "--cached", "--binary").stdout
 	status_before = _git(tmp_path, "status", "--porcelain=v1").stdout
 	worktree_before = {
 		str(path.relative_to(tmp_path)): path.read_bytes()
-		for path in (tmp_path / odd_path, tmp_path / "duplicate.txt", tmp_path / "windows.txt")
+		for path in (tmp_path / odd_path, tmp_path / "duplicate.txt", tmp_path / "crlf.txt")
 	}
 
 	with candidate_snapshot(tmp_path) as snapshot:
 		assert (snapshot.root / odd_path).read_bytes() == b"same content\n"
 		assert (snapshot.root / "duplicate.txt").read_bytes() == b"same content\n"
-		assert (snapshot.root / "windows.txt").read_bytes() == b"first\nsecond\n"
+		assert (snapshot.root / "crlf.txt").read_bytes() == b"first\nsecond\n"
 		assert {
 			path.relative_to(snapshot.root).as_posix()
 			for path in snapshot.root.rglob("*")
@@ -330,20 +329,17 @@ def test_candidate_snapshot_batches_preserve_raw_bytes_unicode_spaces_and_crlf(
 			".gitattributes",
 			"duplicate.txt",
 			"space directory/naïve name.txt",
-			"windows.txt",
+			"crlf.txt",
 		}
 
 	assert _git(tmp_path, "diff", "--cached", "--binary").stdout == index_before
 	assert _git(tmp_path, "status", "--porcelain=v1").stdout == status_before
 	assert worktree_before == {
 		str(path.relative_to(tmp_path)): path.read_bytes()
-		for path in (tmp_path / odd_path, tmp_path / "duplicate.txt", tmp_path / "windows.txt")
+		for path in (tmp_path / odd_path, tmp_path / "duplicate.txt", tmp_path / "crlf.txt")
 	}
 
 
-@pytest.mark.skipif(
-	os.name == "nt", reason="Windows file systems reject newline characters in file names"
-)
 def test_candidate_snapshot_batches_preserve_newline_paths_on_posix(tmp_path: Path) -> None:
 	assert _git(tmp_path, "init").returncode == 0
 	newline_path = "line\nbreak.txt"
@@ -365,9 +361,6 @@ def test_candidate_snapshot_batches_preserve_newline_paths_on_posix(tmp_path: Pa
 	assert (tmp_path / newline_path).read_bytes() == b"staged\nbytes\n"
 
 
-@pytest.mark.skipif(
-	os.name == "nt", reason="Windows symlink creation can require elevated privileges"
-)
 def test_candidate_snapshot_deduplicates_shared_file_and_symlink_objects(tmp_path: Path) -> None:
 	assert _git(tmp_path, "init").returncode == 0
 	(tmp_path / "target.txt").write_bytes(b"target.txt")
@@ -388,9 +381,6 @@ def test_candidate_snapshot_deduplicates_shared_file_and_symlink_objects(tmp_pat
 	assert _git(tmp_path, "diff", "--cached", "--binary").stdout == index_before
 
 
-@pytest.mark.skipif(
-	os.name == "nt", reason="Windows symlink creation can require elevated privileges"
-)
 @pytest.mark.parametrize("compound", [False, True])
 def test_candidate_snapshot_rejects_staged_symlink_escape(tmp_path: Path, compound: bool) -> None:
 	assert _git(tmp_path, "init").returncode == 0

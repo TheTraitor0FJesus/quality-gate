@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .distribution import DistributionError
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .temp_workspace import _clean_stale_workspace_entries, _create_run_directory, _remove_workspace
 from .workspace_keys import (
 	_rename_without_replacement,
@@ -34,7 +34,7 @@ def _safe_path(path: Path) -> None:
 			info = part.lstat()
 		except FileNotFoundError:
 			continue
-		if is_link_or_reparse(info):
+		if is_symlink(info):
 			raise OSError("unsafe runtime cache path")
 
 
@@ -58,7 +58,7 @@ def _contents(root: Path) -> str:
 		for name in (*folders, *sorted(names)):
 			path = Path(directory) / name
 			info = path.lstat()
-			if is_link_or_reparse(info):
+			if is_symlink(info):
 				if path == root / "lib64" and os.readlink(path) == "lib":
 					continue
 				raise OSError("unsafe runtime entry")

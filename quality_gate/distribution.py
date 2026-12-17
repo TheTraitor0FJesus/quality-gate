@@ -24,7 +24,6 @@ from urllib.parse import urlparse
 from .file_lock import FileLockUnavailableError, locked_file
 from .operation import remaining_timeout
 from .release_contract import ReleaseInventoryError, validate_release_inventory
-from .temp_workspace import SYSTEM_TEMP_DIRECTORY
 
 RELEASE_VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -192,10 +191,6 @@ def _sha256(path: Path) -> str:
 	return digest.hexdigest()
 
 
-def _release_platform() -> str:
-	return "windows" if os.name == "nt" else "linux"
-
-
 def verify_release(path: Path, manifest: ReleaseManifest | None = None) -> ReleaseManifest:
 	"""Verify every declared release artifact and external tool."""
 	remaining_timeout()
@@ -212,7 +207,7 @@ def verify_release(path: Path, manifest: ReleaseManifest | None = None) -> Relea
 			validated.version,
 			[(item.path, item.kind) for item in validated.files],
 			[(item.name, item.version, item.path) for item in validated.tools],
-			platform=_release_platform(),
+			platform="linux",
 			actual_paths=actual_paths,
 		)
 	except ReleaseInventoryError as error:
@@ -230,9 +225,6 @@ def verify_release(path: Path, manifest: ReleaseManifest | None = None) -> Relea
 
 def default_cache_root() -> Path:
 	"""Return the user-local cache directory without creating it."""
-	if os.name == "nt":
-		windows_base = os.environ.get("LOCALAPPDATA") or SYSTEM_TEMP_DIRECTORY
-		return Path(windows_base) / "quality-gate"
 	unix_base = os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
 	return Path(unix_base) / "quality-gate"
 
@@ -419,8 +411,6 @@ class PolicyCache:
 
 	def _restore_tool_permissions(self, root: Path, manifest: ReleaseManifest) -> None:
 		"""Make declared native tools runnable after ZIP extraction on POSIX."""
-		if os.name == "nt":
-			return
 		for tool in manifest.tools:
 			if tool.path.lower().endswith(".whl"):
 				continue

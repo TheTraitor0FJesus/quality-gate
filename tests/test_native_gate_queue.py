@@ -269,8 +269,8 @@ gate_timeout_seconds = {gate_timeout_seconds}
 	(repository / "quality-gate.toml").write_bytes(working_manifest)
 	staged_manifest_path = tmp_path / "staged-manifest.bin"
 	staged_manifest_path.write_bytes(actual_staged_manifest)
-	local_app_data = tmp_path / "local-app-data"
-	queue_root = local_app_data / "quality-gate"
+	cache_home = tmp_path / "cache-home"
+	queue_root = cache_home / "quality-gate"
 	temporary_release = queue_root / "releases" / release_version
 	candidate_wheel = _write_candidate_wheel(
 		project_root,
@@ -278,7 +278,7 @@ gate_timeout_seconds = {gate_timeout_seconds}
 		temporary_release,
 		release_version,
 	)
-	monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+	monkeypatch.setenv("XDG_CACHE_HOME", str(cache_home))
 	monkeypatch.setenv(admission.QUEUE_TIMEOUT_ENV, str(_QUEUE_TIMEOUT_SECONDS))
 	monkeypatch.delenv("CI", raising=False)
 	monkeypatch.delenv("GITHUB_ACTIONS", raising=False)

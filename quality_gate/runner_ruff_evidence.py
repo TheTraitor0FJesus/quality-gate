@@ -81,12 +81,7 @@ def _collect_evidence(
 	for path in eligible:
 		candidate = root / path
 		metadata = candidate.lstat()
-		if (
-			not stat.S_ISREG(metadata.st_mode)
-			or getattr(metadata, "st_file_attributes", 0)
-			& getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-			or metadata.st_size > 64 * 1024 * 1024
-		):
+		if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 64 * 1024 * 1024:
 			misses.append(path)
 			continue
 		content = candidate.read_bytes()

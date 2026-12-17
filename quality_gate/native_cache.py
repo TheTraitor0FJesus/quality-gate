@@ -161,7 +161,9 @@ from .native_cache_support3 import (
 from .native_cache_support3 import (
 	_source_paths as _source_paths,
 )
-from .path_safety import is_link_or_reparse as is_link_or_reparse
+from .native_cache_workspace import _SourceWorkspaceIdentity as _SourceWorkspaceIdentity
+from .native_cache_workspace import _SourceWorkspaceSetup as _SourceWorkspaceSetup
+from .path_safety import is_symlink as is_symlink
 
 _CACHE_DIRECTORY = "native-tools"
 _LOCK_DIRECTORY = ".locks"
@@ -185,7 +187,6 @@ _OWNER = "quality-gate"
 _SCHEMA = 1
 _IDENTITY_SCHEMA = 1
 _MAX_MARKER_BYTES = 4096
-_WINDOWS_MAX_PATH = 260
 _FILE_IDENTITY_COMPONENTS = 2
 _SHA256_HEX_LENGTH = 64
 _EVICTION_TOKEN_HEX_LENGTH = 32
@@ -207,29 +208,6 @@ from quality_gate.native_cache import execute_native_cache_request
 result = execute_native_cache_request(json.loads(payload))
 sys.stdout.write(json.dumps(result, separators=(',', ':')))
 """
-
-
-@dataclass(frozen=True, slots=True)
-class _SourceWorkspaceIdentity:
-	"""Filesystem identities that authorize source staging cleanup for one lease."""
-
-	namespace: tuple[int, int]
-	namespace_marker: tuple[int, int]
-	stage_parent: tuple[int, int]
-	parent_owner_marker: tuple[int, int] | None
-	owner_marker: tuple[int, int] | None
-	stable_root: tuple[int, int] | None
-
-
-@dataclass(slots=True)
-class _SourceWorkspaceSetup:
-	"""Identity and creation state used to roll back an incomplete staging setup."""
-
-	namespace: tuple[int, int]
-	stage_parent: tuple[int, int] | None = None
-	parent_owner: tuple[int, int] | None = None
-	stage_parent_created: bool = False
-	owner_marker_created: bool = False
 
 
 class NativeToolCacheError(OSError):
@@ -270,11 +248,7 @@ class NativeToolCacheIdentity:
 
 	@property
 	def repository_key(self) -> str:
-		repository = self.repository.replace("\\", "/")
-		if os.name == "nt":
-			repository = os.path.normcase(repository).casefold()
-		else:
-			repository = os.path.normpath(repository)
+		repository = os.path.normpath(self.repository)
 		return hashlib.sha256(repository.encode("utf-8")).hexdigest()[:32]
 
 

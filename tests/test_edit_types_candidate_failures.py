@@ -171,7 +171,7 @@ def test_typing_measurements(tmp_path: Path, typing_policy: Path, typing_environ
 				],
 			}
 		)
-	python = tmp_path / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	python = tmp_path / ".venv" / "bin/python"
 	startup = time.monotonic()
 	version = subprocess.run(
 		[str(python), "-I", "-B", "-m", "mypy", "--version"],

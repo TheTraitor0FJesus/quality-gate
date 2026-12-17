@@ -1,7 +1,6 @@
 """Collect the feature tests from their supporting modules."""
 
 from distribution_runtime_feature_split72_cases1 import (
-	test_consumer_policy_sync_is_independent_of_lessons,
 	test_corrupt_cached_release_is_quarantined,
 	test_interrupted_sync_leaves_no_partial_release_and_can_recover,
 	test_missing_dependency_input_is_unchecked,
@@ -33,7 +32,6 @@ from distribution_runtime_feature_split72_support import (
 )
 
 __all__ = [
-	"test_consumer_policy_sync_is_independent_of_lessons",
 	"test_corrupt_cached_release_is_quarantined",
 	"test_interrupted_sync_leaves_no_partial_release_and_can_recover",
 	"test_missing_dependency_input_is_unchecked",

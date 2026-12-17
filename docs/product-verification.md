@@ -15,8 +15,10 @@ The request is a JSON object containing exactly `schema`, `repository`, `base_sh
 is the PR head, not GitHub's synthetic merge-test commit. Each obligation has `producer`, `platform`
 and `kind` (`artifact` or `checks-only`). Producer and platform are bounded flat identifiers. List
 one obligation per required producer and platform, at least one and at most 64. The consumer owns
-this list; a provider invocation cannot infer that an omitted platform was intended. For this
-repository the obligations are `package/linux` and `package/windows`, both `artifact`.
+this list; a provider invocation cannot infer that an omitted platform was intended. For the
+Quality Gate provider the obligation is `package/linux`, kind `artifact`; its adapter rejects
+unsupported native platform requests instead of substituting Linux. Other callers continue to
+declare their own producer/platform obligations.
 
 Each `verification.json` contains `schema`, `repository`, `base_sha`, `head_sha`, `producer`,
 `platform`, `kind`, `status`, `applicability`, `artifact` and `evidence`. Success requires
@@ -63,7 +65,7 @@ incomplete. Exact run and artifact evidence is not a publication receipt or auth
 
 ## Quality Gate adapter
 
-On each platform, check out `head_sha` with credentials disabled, then run
+On the supported Linux x86-64 runner, check out `head_sha` with credentials disabled, then run
 `python scripts/release_build.py --pull-request` with `SOURCE_SHA`, `BASE_SHA`, `RELEASE_PLATFORM`,
 `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` and `RUNNER_TEMP` set from the trusted
 workflow context. The adapter checks that the checkout is clean and at the requested Git HEAD
@@ -75,12 +77,12 @@ policy. On success it writes `verification.json` and the ZIP under
 `$RUNNER_TEMP/quality-gate-release/<platform>/`. Upload only those two files. It does not read a
 publication candidate or obtain write credentials.
 
-The Linux and Windows runs exercise different native binaries, wheels and installation paths.
-The isolated audit validates the installed product; the repository suite exercises source and
-candidate-policy compatibility. These runs have distinct purposes and neither replaces the other.
+The Linux run exercises the supported native binary, wheel and installation path. The isolated audit
+validates the installed product; the repository suite exercises source and candidate-policy
+compatibility. These checks have distinct purposes and neither replaces the other.
 Release notes and required release documents remain release-readiness checks in
 `verify_release_candidate`; `verify_product_candidate` omits those source preconditions. The installed
-product audit checks lessons without requiring completion and scans all reachable Git history. The public audit still requires completed lessons. Version and
-manifest consistency, archive inventory, digests, isolated installation and audit remain product
+product audit scans all reachable Git history. Version and manifest consistency, archive inventory,
+digests, isolated installation and audit remain product
 checks. Post-merge preparation, original authorization envelope, provenance, publication permissions,
 receipts and recovery remain under [the publication contract](publication.md).

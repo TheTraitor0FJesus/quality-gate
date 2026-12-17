@@ -82,5 +82,5 @@ wildcard fallback; where the contract requires distinguishing every variant, use
 an equivalent closed handling and review the domain meaning.
 
 Platform-specific API ignores keep their exact diagnostic code and include `unused-ignore` only where
-the target platform makes the underlying attribute disappear. This lets Linux and Windows checks
-share the policy without weakening unrelated diagnostics.
+the supported Linux target makes the underlying attribute disappear. Unsupported native operating
+systems are not additional policy targets.

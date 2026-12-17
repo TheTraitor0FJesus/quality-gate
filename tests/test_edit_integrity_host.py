@@ -29,7 +29,7 @@ UNCHECKED_EXIT_CODE = 2
 def _host_hooks_root() -> Path:
 	root = os.environ.get("CODEX_HOME")
 	if not root:
-		profile = os.environ.get("USERPROFILE") if os.name == "nt" else os.environ.get("HOME")
+		profile = os.environ.get("HOME")
 		if not profile:
 			pytest.skip("The active Codex root is unavailable in this test environment")
 		assert profile is not None
@@ -61,10 +61,7 @@ class CandidateHost:
 		self.native = importlib.import_module("_shared.native_quality_gate")
 		self.settings_path = self._configure_host(enabled or ["integrity"])
 		self.cache_home = tmp_path / "cache"
-		if os.name == "nt":
-			monkeypatch.setenv("LOCALAPPDATA", str(self.cache_home))
-		else:
-			monkeypatch.setenv("XDG_CACHE_HOME", str(self.cache_home))
+		monkeypatch.setenv("XDG_CACHE_HOME", str(self.cache_home))
 		prepare_edit_cache(self.cache_home / "quality-gate", POLICY_RELEASE)
 		self.project = tmp_path / "project"
 		self.project.mkdir()

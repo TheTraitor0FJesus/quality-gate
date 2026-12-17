@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import workspace_keys
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .workspace_constants import (
 	_CLEANUP_AREA_MARKER_NAME,
 	_CLEANUP_AREA_NAME,
@@ -37,7 +37,6 @@ from .workspace_keys import (
 	_signed_record,
 	_valid_signed_record,
 )
-from .workspace_windows import _remove_by_windows_handle
 
 
 def _check_ordinary_directory(path: Path, *, allow_missing: bool = False) -> os.stat_result | None:
@@ -47,7 +46,7 @@ def _check_ordinary_directory(path: Path, *, allow_missing: bool = False) -> os.
 		if allow_missing:
 			return None
 		raise
-	if is_link_or_reparse(metadata) or not stat.S_ISDIR(metadata.st_mode):
+	if is_symlink(metadata) or not stat.S_ISDIR(metadata.st_mode):
 		raise OSError(errno.ELOOP, "temporary workspace path is not an ordinary directory", path)
 	return metadata
 
@@ -157,7 +156,7 @@ def _open_cleanup_area_at(temp_root: Path, area: Path, *, create: bool) -> tuple
 			else area.lstat()
 		)
 		if (
-			is_link_or_reparse(identity)
+			is_symlink(identity)
 			or not stat.S_ISDIR(identity.st_mode)
 			or identity.st_uid != _current_user_id()
 			or stat.S_IMODE(identity.st_mode) & 0o077
@@ -367,12 +366,10 @@ def _write_quarantine_journal(
 
 def _quarantined_kind_matches(metadata: os.stat_result, kind: str) -> bool:
 	if kind == "link":
-		return is_link_or_reparse(metadata)
+		return is_symlink(metadata)
 	if kind == "directory":
-		return stat.S_ISDIR(metadata.st_mode) and not is_link_or_reparse(metadata)
-	return (
-		kind == "file" and not stat.S_ISDIR(metadata.st_mode) and not is_link_or_reparse(metadata)
-	)
+		return stat.S_ISDIR(metadata.st_mode) and not is_symlink(metadata)
+	return kind == "file" and not stat.S_ISDIR(metadata.st_mode) and not is_symlink(metadata)
 
 
 def _read_quarantine_journal(
@@ -495,21 +492,9 @@ def _remove_by_quarantine(
 	*,
 	kind: str,
 ) -> None:
-	if os.name == "nt":
-		_remove_by_windows_handle(path, expected_identity, kind=kind)
-		return
-	_remove_by_posix_quarantine(path, expected_identity, kind=kind)
-
-
-def _remove_by_posix_quarantine(
-	path: Path,
-	expected_identity: os.stat_result,
-	*,
-	kind: str,
-) -> None:
 	root = _temporary_root_for_entry(path)
 	parent_identity = path.parent.lstat()
-	if is_link_or_reparse(parent_identity) or not stat.S_ISDIR(parent_identity.st_mode):
+	if is_symlink(parent_identity) or not stat.S_ISDIR(parent_identity.st_mode):
 		raise OSError(f"temporary workspace parent changed before removal: {path.parent}")
 	flags = os.O_RDONLY | _optional_os_flag("O_DIRECTORY") | _optional_os_flag("O_NOFOLLOW")
 	parent_descriptor = os.open(path.parent, flags)

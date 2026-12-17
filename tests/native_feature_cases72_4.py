@@ -61,9 +61,6 @@ from native_feature_support72 import (
 	_assert_persistent_mypy_run as _assert_persistent_mypy_run,
 )
 from native_feature_support72 import (
-	_close_file_handle as _close_file_handle,
-)
-from native_feature_support72 import (
 	_collect_native_cache_measurements as _collect_native_cache_measurements,
 )
 from native_feature_support72 import (
@@ -80,9 +77,6 @@ from native_feature_support72 import (
 )
 from native_feature_support72 import (
 	_NativeToolRunRecorder as _NativeToolRunRecorder,
-)
-from native_feature_support72 import (
-	_open_file_without_shared_reads as _open_file_without_shared_reads,
 )
 from native_feature_support72 import (
 	_prepared_with_fixture_dependencies as _prepared_with_fixture_dependencies,
@@ -139,9 +133,6 @@ from native_feature_support72 import (
 	runner as runner,
 )
 from native_feature_support72 import (
-	short_native_cache_root as short_native_cache_root,
-)
-from native_feature_support72 import (
 	shutil as shutil,
 )
 from native_feature_support72 import (
@@ -156,104 +147,6 @@ from native_feature_support72 import (
 from native_feature_support72 import (
 	time as time,
 )
-from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox,
-)
-
-
-def test_short_cache_roots_are_session_local(
-	tmp_path: Path,
-	tmp_path_factory: pytest.TempPathFactory,
-	native_cache_temp_root: Path,
-) -> None:
-	"""The real fixture and its cache leaves belong to pytest's session."""
-	assert native_cache_temp_root.is_dir()
-	assert native_cache_temp_root.parent.samefile(tmp_path_factory.getbasetemp())
-	assert not tuple(native_cache_temp_root.iterdir())
-	cache = short_native_cache_root(tmp_path, "clean", cache_temp_root=native_cache_temp_root)
-	reuse = short_native_cache_root(tmp_path, "reuse", cache_temp_root=native_cache_temp_root)
-	assert cache.parent == reuse.parent == native_cache_temp_root
-	assert cache != reuse
-	cache.mkdir()
-	(cache / "payload").write_text("cache", encoding="utf-8")
-	assert cache.parent.parent.samefile(tmp_path_factory.getbasetemp())
-
-
-def test_pinned_native_tools_reuse_native_entries_across_snapshots(
-	tmp_path: Path,
-	native_cache_temp_root: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	"""Prove warm native entries are read while both tools execute again."""
-	if os.environ.get("QUALITY_GATE_NATIVE_CACHE_INTEGRATION") != "1":
-		pytest.skip("set QUALITY_GATE_NATIVE_CACHE_INTEGRATION=1 for pinned-tool evidence")
-	if os.name != "nt":
-		pytest.skip("Ruff read-block proof uses Windows file-sharing semantics")
-	repository_root = Path(__file__).parents[1].resolve()
-	prepared = prepare(repository_root, repository_root=repository_root)
-	python = prepared.runtimes[0].python
-	if python is None:
-		pytest.fail("the selected pinned component runtime is not ready")
-	assert python is not None
-	prepared = replace(
-		prepared,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"reuse",
-			cache_temp_root=native_cache_temp_root,
-		),
-	)
-	delegate = runner.run
-
-	class _CacheReadProbeRecorder(_NativeToolRunRecorder):
-		def __call__(
-			self,
-			command: list[str],
-			root: Path,
-			environment: dict[str, str],
-			*,
-			timeout: float | None = None,
-		) -> str:
-			if self.current_run == "snapshot-warm" and "RUFF_CACHE_DIR" in environment:
-				kernel32, handle = _open_file_without_shared_reads(root / "src" / "module.py")
-				try:
-					return super().__call__(command, root, environment, timeout=timeout)
-				finally:
-					_close_file_handle(kernel32, handle)
-			return super().__call__(command, root, environment, timeout=timeout)
-
-	base_recorder = _CacheReadProbeRecorder(delegate)
-	monkeypatch.setattr(runner, "run", base_recorder)
-	commands = tuple(
-		(
-			check_id,
-			[*command[:3], "--verbose", *command[3:]]
-			if check_id.endswith(".ruff")
-			else [*command[:3], "-v", *command[3:]],
-		)
-		for check_id, command in _native_tool_command_templates(prepared, python)
-	)
-	source = "def add(left: int, right: int) -> int:\n\treturn left + right\n"
-	cold_findings = _execute_measured_snapshot(
-		tmp_path, prepared, base_recorder, commands, "snapshot-cold", source
-	)
-	warm_findings = _execute_measured_snapshot(
-		tmp_path, prepared, base_recorder, commands, "snapshot-warm", source
-	)
-	assert cold_findings == warm_findings == [], (cold_findings, warm_findings)
-	assert [row["tool"] for row in base_recorder.observed] == [
-		"ruff",
-		"mypy",
-		"ruff",
-		"mypy",
-	]
-	assert base_recorder.observed[0]["namespace_id"] == base_recorder.observed[2]["namespace_id"]
-	assert base_recorder.observed[1]["namespace_id"] == base_recorder.observed[3]["namespace_id"]
-	assert base_recorder.workspace_roots[0] == base_recorder.workspace_roots[2]
-	assert base_recorder.workspace_roots[1] == base_recorder.workspace_roots[3]
-	mypy_warm_output = base_recorder.outputs[3].casefold()
-	assert "success: no issues found in 2 source files" in mypy_warm_output
-	assert "build finished" in mypy_warm_output and "with 0 modules" in mypy_warm_output
 
 
 def _stub_fixture_policy(tmp_path: Path, base_prepared: PreparedEnvironment) -> PreparedEnvironment:
@@ -282,7 +175,6 @@ def _stub_fixture_policy(tmp_path: Path, base_prepared: PreparedEnvironment) -> 
 
 def _assert_changed_policy_cache(
 	tmp_path: Path,
-	native_cache_temp_root: Path,
 	prepared: PreparedEnvironment,
 	python: Path,
 	recorder: _NativeToolRunRecorder,
@@ -315,11 +207,7 @@ def _assert_changed_policy_cache(
 	)
 	clean_config_prepared = replace(
 		changed_config_prepared,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"clean-config",
-			cache_temp_root=native_cache_temp_root,
-		),
+		cache_root=tmp_path / "clean-config",
 	)
 	clean_config_errors = _execute_measured_snapshot(
 		tmp_path,
@@ -349,7 +237,6 @@ def _assert_changed_policy_cache(
 
 def _invalidation_environment(
 	tmp_path: Path,
-	native_cache_temp_root: Path,
 ) -> tuple[PreparedEnvironment, Path]:
 	repository_root = Path(__file__).parents[1].resolve()
 	prepared = prepare(repository_root, repository_root=repository_root)
@@ -359,11 +246,7 @@ def _invalidation_environment(
 	assert python is not None
 	base_prepared = replace(
 		prepared,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"invalidate",
-			cache_temp_root=native_cache_temp_root,
-		),
+		cache_root=tmp_path / "invalidate",
 	)
 	return base_prepared, python
 
@@ -399,13 +282,12 @@ def _default_policy_namespace(
 
 def test_pinned_native_cache_invalidation_matches_clean_cache(
 	tmp_path: Path,
-	native_cache_temp_root: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	"""Changed imported stubs and policy inputs match fresh native-cache findings."""
 	if os.environ.get("QUALITY_GATE_NATIVE_CACHE_INTEGRATION") != "1":
 		pytest.skip("set QUALITY_GATE_NATIVE_CACHE_INTEGRATION=1 for pinned-tool evidence")
-	base_prepared, python = _invalidation_environment(tmp_path, native_cache_temp_root)
+	base_prepared, python = _invalidation_environment(tmp_path)
 	recorder = _NativeToolRunRecorder(runner.run)
 	monkeypatch.setattr(runner, "run", recorder)
 	module_source = (
@@ -455,11 +337,7 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 	assert "int" in diagnostic and "str" in diagnostic
 	clean_stub_prepared = replace(
 		prepared,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"clean-stub",
-			cache_temp_root=native_cache_temp_root,
-		),
+		cache_root=tmp_path / "clean-stub",
 	)
 	clean_stub_errors = _execute_measured_snapshot(
 		tmp_path,
@@ -492,7 +370,6 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 
 	changed_config_namespace = _assert_changed_policy_cache(
 		tmp_path,
-		native_cache_temp_root,
 		prepared,
 		python,
 		recorder,
@@ -554,11 +431,7 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 
 	clean_dependency_after = replace(
 		dependency_after,
-		cache_root=short_native_cache_root(
-			tmp_path,
-			"clean-dependency",
-			cache_temp_root=native_cache_temp_root,
-		),
+		cache_root=tmp_path / "clean-dependency",
 	)
 	clean_dependency_errors = _execute_measured_snapshot(
 		tmp_path,
@@ -571,8 +444,3 @@ def test_pinned_native_cache_invalidation_matches_clean_cache(
 		package_init=False,
 	)
 	assert dependency_after_errors == clean_dependency_errors
-
-
-__all__ = [
-	"use_long_windows_staging_limit_for_test_sandbox",
-]

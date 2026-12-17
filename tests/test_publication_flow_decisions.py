@@ -99,7 +99,7 @@ def test_complete_release_uses_both_verified_packages_without_admin_api() -> Non
 	assert api.releases[-1]["immutable"] is False
 	assert api.uploads == {
 		"package-linux-2.1.0.zip": b"linux",
-		"package-windows-2.1.0.zip": b"windows",
+		"package-linux-container-2.1.0.zip": b"linux-container",
 	}
 	assert str(api.releases[-1]["body"]).startswith(NOTES)
 	before = copy.deepcopy((api.releases, api.tags, api.writes))
@@ -110,7 +110,7 @@ def test_complete_release_uses_both_verified_packages_without_admin_api() -> Non
 def test_interrupted_upload_resumes_only_missing_assets_after_prose_edits() -> None:
 	api = GitHub()
 	publisher, artifact_id = _ready(api)
-	api.fail_upload = "package-windows-2.1.0.zip"
+	api.fail_upload = "package-linux-container-2.1.0.zip"
 	with pytest.raises(PublicationError, match="interrupted"):
 		publisher.publish(7, artifact_id)
 	assert api.releases[-1]["draft"] is True
@@ -123,7 +123,7 @@ def test_interrupted_upload_resumes_only_missing_assets_after_prose_edits() -> N
 	api.fail_upload = ""
 	assert publisher.publish(7, artifact_id)["status"] == "published"
 	assert api.writes.count("package-linux-2.1.0.zip") == 1
-	assert api.writes.count("package-windows-2.1.0.zip") == 1
+	assert api.writes.count("package-linux-container-2.1.0.zip") == 1
 	assert api.releases[-1]["body"] == original_receipt
 	assert api.tags["v2.1.0"] == SOURCE
 
@@ -149,13 +149,13 @@ def test_recovery_preserves_matching_draft_receipt_when_rebuilt_assets_change() 
 	assert release["body"] == original_body
 	assert api.uploads == original_uploads
 	assert api.writes.count("package-linux-2.1.0.zip") == 1
-	assert api.writes.count("package-windows-2.1.0.zip") == 1
+	assert api.writes.count("package-linux-container-2.1.0.zip") == 1
 
 
 def test_recovery_does_not_fill_missing_draft_asset_with_different_bytes() -> None:
 	api = GitHub()
 	publisher, candidate_artifact_id = _ready(api)
-	api.fail_upload = "package-windows-2.1.0.zip"
+	api.fail_upload = "package-linux-container-2.1.0.zip"
 	with pytest.raises(PublicationError, match="interrupted"):
 		publisher.publish(7, candidate_artifact_id)
 	release = api.releases[-1]
@@ -175,7 +175,7 @@ def test_recovery_does_not_fill_missing_draft_asset_with_different_bytes() -> No
 	assert release["draft"] is True
 	assert release["body"] == original_body
 	assert api.writes == before_writes
-	assert "package-windows-2.1.0.zip" not in api.uploads
+	assert "package-linux-container-2.1.0.zip" not in api.uploads
 
 
 @pytest.mark.parametrize(

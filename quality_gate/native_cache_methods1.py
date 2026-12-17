@@ -120,7 +120,7 @@ def _remove_incomplete_marker_temporary(
 			return False
 		metadata = temporary.lstat()
 		if (
-			_native.is_link_or_reparse(metadata)
+			_native.is_symlink(metadata)
 			or not _native.stat.S_ISREG(metadata.st_mode)
 			or metadata.st_nlink != 1
 			or (_native._cache_directory_identity(path) != expected_namespace)

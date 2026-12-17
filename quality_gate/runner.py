@@ -105,7 +105,6 @@ from .launcher import (
 from .launcher import (
 	prepare_bootstrap as prepare_bootstrap,
 )
-from .lessons import lessons_result as lessons_result
 from .native_cache import (
 	NativeToolCache as NativeToolCache,
 )

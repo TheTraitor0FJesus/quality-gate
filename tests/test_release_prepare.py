@@ -226,7 +226,7 @@ def test_concurrent_edit_after_planning_prevents_all_version_writes(
 
 	write = release_prepare.write_at
 
-	def edit_after_plan(path: Path, parent: int | None, content: bytes, mode: int) -> None:
+	def edit_after_plan(path: Path, parent: int, content: bytes, mode: int) -> None:
 		write(path, parent, content, mode)
 		(consumer / "package.json").write_bytes(b'{"version":"v5.2.0","user":"concurrent"}')
 
@@ -251,25 +251,6 @@ def test_a_symlink_projection_cannot_escape_the_repository(
 	assert _run(monkeypatch, consumer, "patch") == _INVALID
 	assert (consumer / ".release/version.toml").read_bytes() == before
 	assert b"v5.2.0" in outside.read_bytes()
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows junction validation")
-def test_a_reparse_directory_cannot_redirect_preparation(
-	consumer: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-	outside = consumer.parent / "foreign-release"
-	shutil.copytree(consumer / ".release", outside)
-	(consumer / ".release").rename(consumer / ".release-original")
-	result = subprocess.run(
-		["cmd", "/c", "mklink", "/J", str(consumer / ".release"), str(outside)],
-		capture_output=True,
-		check=False,
-	)
-	assert result.returncode == 0, result.stdout + result.stderr
-	before = (outside / "version.toml").read_bytes()
-	assert _run(monkeypatch, consumer, "patch") == _INVALID
-	assert "unsafe symlink/reparse preparation path" in capsys.readouterr().out
-	assert (outside / "version.toml").read_bytes() == before
 
 
 @pytest.mark.parametrize("operation", ["patch", "--resume", "--undo"])
@@ -305,15 +286,7 @@ def test_ancestor_replacement_at_the_write_cannot_modify_foreign_files(
 			except PermissionError:
 				blocked = True
 			else:
-				if os.name == "nt":
-					result = subprocess.run(
-						["cmd", "/c", "mklink", "/J", str(directory), str(outside)],
-						capture_output=True,
-						check=False,
-					)
-					assert result.returncode == 0, result.stdout + result.stderr
-				else:
-					directory.symlink_to(outside, target_is_directory=True)
+				directory.symlink_to(outside, target_is_directory=True)
 				foreign_stage = outside / Path(target).name
 				foreign_stage.write_bytes(b"another foreign file\n")
 		replace(source, target, **kwargs)
@@ -325,7 +298,7 @@ def test_ancestor_replacement_at_the_write_cannot_modify_foreign_files(
 		assert code == 0
 	else:
 		assert code == _INVALID
-		assert "unsafe symlink/reparse preparation path" in capsys.readouterr().out
+		assert "unsafe symlink preparation path" in capsys.readouterr().out
 	assert foreign.read_bytes() == b"foreign data must survive\n"
 	if foreign_stage is not None:
 		assert foreign_stage.read_bytes() == b"another foreign file\n"

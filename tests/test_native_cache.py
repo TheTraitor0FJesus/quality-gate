@@ -13,13 +13,12 @@ from native_feature_cases72_1 import (
 )
 from native_feature_cases72_2 import (
 	test_busy_native_cache_uses_private_fallback_and_keeps_tool_executable,
-	test_cache_directory_reparse_point_falls_back_before_creation,
+	test_cache_directory_symlink_falls_back_before_creation,
 	test_cache_root_does_not_normalize_symlink_before_parent_component,
-	test_cache_root_keeps_lexical_path_and_rejects_reparse_ancestor,
+	test_cache_root_keeps_lexical_path_and_rejects_symlink_ancestor,
 	test_failed_initial_source_parent_setup_is_recoverable,
 	test_file_lock_rejects_hard_linked_lock_files,
 	test_file_lock_rejects_open_handle_that_does_not_match_path,
-	test_file_lock_rejects_windows_reparse_point,
 	test_foreign_native_tool_workspace_state_uses_private_source_and_cache,
 	test_interrupted_empty_source_parent_setup_is_recovered,
 	test_markerless_native_tool_source_workspace_is_preserved_and_falls_back,
@@ -27,8 +26,6 @@ from native_feature_cases72_2 import (
 	test_posix_repository_budget_key_preserves_case_sensitivity,
 	test_source_workspace_falls_back_when_namespace_changes_after_lease,
 	test_unreadable_source_staging_uses_private_fallback,
-	test_windows_native_tool_workspace_path_limit_uses_private_source_and_cache,
-	test_windows_reparse_point_is_detected_without_path_is_junction,
 )
 from native_feature_cases72_3 import (
 	test_cache_eviction_preserves_namespace_replaced_before_quarantine,
@@ -47,11 +44,6 @@ from native_feature_cases72_3 import (
 )
 from native_feature_cases72_4 import (
 	test_pinned_native_cache_invalidation_matches_clean_cache,
-	test_pinned_native_tools_reuse_native_entries_across_snapshots,
-	test_short_cache_roots_are_session_local,
-)
-from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox,
 )
 
 __all__ = [
@@ -67,13 +59,12 @@ __all__ = [
 	"test_source_workspace_cleanup_preserves_replacement_stage_parent",
 	"test_stale_source_recovery_rechecks_stage_parent_identity_before_deletion",
 	"test_busy_native_cache_uses_private_fallback_and_keeps_tool_executable",
-	"test_cache_directory_reparse_point_falls_back_before_creation",
+	"test_cache_directory_symlink_falls_back_before_creation",
 	"test_cache_root_does_not_normalize_symlink_before_parent_component",
-	"test_cache_root_keeps_lexical_path_and_rejects_reparse_ancestor",
+	"test_cache_root_keeps_lexical_path_and_rejects_symlink_ancestor",
 	"test_failed_initial_source_parent_setup_is_recoverable",
 	"test_file_lock_rejects_hard_linked_lock_files",
 	"test_file_lock_rejects_open_handle_that_does_not_match_path",
-	"test_file_lock_rejects_windows_reparse_point",
 	"test_foreign_native_tool_workspace_state_uses_private_source_and_cache",
 	"test_interrupted_empty_source_parent_setup_is_recovered",
 	"test_markerless_native_tool_source_workspace_is_preserved_and_falls_back",
@@ -81,8 +72,6 @@ __all__ = [
 	"test_posix_repository_budget_key_preserves_case_sensitivity",
 	"test_source_workspace_falls_back_when_namespace_changes_after_lease",
 	"test_unreadable_source_staging_uses_private_fallback",
-	"test_windows_native_tool_workspace_path_limit_uses_private_source_and_cache",
-	"test_windows_reparse_point_is_detected_without_path_is_junction",
 	"test_cache_eviction_preserves_namespace_replaced_before_quarantine",
 	"test_cache_eviction_removes_only_inactive_provider_owned_namespaces",
 	"test_cache_eviction_skips_an_active_namespace",
@@ -97,7 +86,4 @@ __all__ = [
 	"test_pinned_native_tools_reuse_and_invalidate_snapshot_cache",
 	"test_unowned_native_cache_directory_is_preserved_and_not_used",
 	"test_pinned_native_cache_invalidation_matches_clean_cache",
-	"test_pinned_native_tools_reuse_native_entries_across_snapshots",
-	"test_short_cache_roots_are_session_local",
-	"use_long_windows_staging_limit_for_test_sandbox",
 ]

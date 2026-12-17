@@ -51,25 +51,21 @@ def _run(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
 	env["PYTHONPATH"] = str(REPOSITORY) + os.pathsep + env.get("PYTHONPATH", "")
 	env["PYTHONIOENCODING"] = "utf-8"
 	if arguments and arguments[0] in {"check", "audit"}:
-		local_appdata = root / ".test-localappdata"
-		cache_root = local_appdata / "quality-gate"
+		cache_home = root / ".test-cache"
+		cache_root = cache_home / "quality-gate"
 		source = root / ".test-policy-release"
 		source.mkdir(exist_ok=True)
 		scanner = shutil.which("gitleaks")
 		if scanner is None:
 			policy_root = os.environ.get("QUALITY_GATE_POLICY_ROOT")
 			if policy_root:
-				for candidate in (
-					Path(policy_root) / "gitleaks",
-					Path(policy_root) / "gitleaks.exe",
-				):
-					if candidate.is_file():
-						scanner = str(candidate)
-						break
+				candidate = Path(policy_root) / "gitleaks"
+				if candidate.is_file():
+					scanner = str(candidate)
 		assert scanner is not None, "Gitleaks is required for CLI contract tests"
-		shutil.copy2(scanner, source / "gitleaks.exe")
+		shutil.copy2(scanner, source / "gitleaks")
 		(source / "quality_gate-2.0.0-py3-none-any.whl").write_bytes(b"test wheel")
-		files = ["quality_gate-2.0.0-py3-none-any.whl", "gitleaks.exe"]
+		files = ["quality_gate-2.0.0-py3-none-any.whl", "gitleaks"]
 		digests = {name: hashlib.sha256((source / name).read_bytes()).hexdigest() for name in files}
 		(source / "release.toml").write_text(
 			f'''[release]
@@ -88,8 +84,7 @@ sha256 = "{digests[files[1]]}"
 			encoding="utf-8",
 		)
 		PolicyCache(cache_root).sync(source)
-		env["LOCALAPPDATA"] = str(local_appdata)
-		env["XDG_CACHE_HOME"] = str(local_appdata)
+		env["XDG_CACHE_HOME"] = str(cache_home)
 	return subprocess.run(
 		[sys.executable, "-m", "quality_gate", "--root", str(root), *arguments],
 		cwd=root,
@@ -123,33 +118,6 @@ def _init_and_stage(root: Path, *paths: str) -> None:
 	workflow.write_text(VALID_WORKFLOW, encoding="utf-8")
 	assert _git(root, "init").returncode == 0
 	assert _git(root, "add", *paths, ".github/workflows/quality.yml").returncode == 0
-
-
-def _stage_lesson_repository(
-	root: Path, *, status: str, adaptation: str = "", evidence: str = ""
-) -> None:
-	(root / "quality-gate.toml").write_text(_manifest(), encoding="utf-8")
-	(root / "AGENTS.md").write_text("contract\n", encoding="utf-8")
-	lessons = root / "lessons"
-	lessons.mkdir()
-	(lessons / "incident.md").write_text(
-		f"""---
-id: incident-1
-status: {status}
-incident: A defect escaped the gate.
-expected_layer: repository check
-miss_cause: The case was not covered.
-adaptation: {adaptation}
-evidence: {evidence}
----
-
-# Lesson
-
-The incident is recorded.
-""",
-		encoding="utf-8",
-	)
-	_init_and_stage(root, "quality-gate.toml", "AGENTS.md", "lessons/incident.md")
 
 
 def _manifest(
@@ -592,36 +560,17 @@ def test_verdict_exit_precedence_and_finding_invariants() -> None:
 	assert Verdict((result, unchecked)).exit_code == EXIT_UNCHECKED
 
 
-def test_audit_aggregates_full_history_and_learning_state(tmp_path: Path) -> None:
-	_stage_lesson_repository(
-		tmp_path, status="learned", adaptation="Added a regression check.", evidence="CI run 123."
-	)
+@pytest.mark.parametrize("command", ["check", "audit"])
+def test_checks_ignore_unstructured_incident_notes(tmp_path: Path, command: str) -> None:
+	(tmp_path / "quality-gate.toml").write_text(_manifest(), encoding="utf-8")
+	(tmp_path / "AGENTS.md").write_text("contract\n", encoding="utf-8")
+	(tmp_path / "lessons").mkdir()
+	(tmp_path / "lessons/incident.md").write_text("notes", encoding="utf-8")
+	_init_and_stage(tmp_path, "quality-gate.toml", "AGENTS.md", "lessons/incident.md")
 
-	result = _run(tmp_path, "audit")
+	result = _run(tmp_path, command)
 
-	assert result.returncode == 0
+	assert result.returncode == 0, result.stdout
 	assert result.stdout.splitlines()[0] == "Quality Gate: 0"
 	assert "Observed results:" in result.stdout
-	assert "lessons.learning: passed" not in result.stdout
 	assert "secrets.audit: passed" not in result.stdout
-
-
-def test_open_lesson_does_not_block_ordinary_check(tmp_path: Path) -> None:
-	_stage_lesson_repository(tmp_path, status="open")
-
-	result = _run(tmp_path, "check")
-
-	assert result.returncode == 0
-	assert result.stdout.splitlines()[0] == "Quality Gate: 0"
-	assert "Observed results:" in result.stdout
-	assert "lessons.learning: passed" not in result.stdout
-
-
-def test_unlearned_lesson_blocks_audit(tmp_path: Path) -> None:
-	_stage_lesson_repository(tmp_path, status="open")
-
-	result = _run(tmp_path, "audit")
-
-	assert result.returncode == EXIT_QUALITY_FAILURE
-	assert "lessons.learning: failed" in result.stdout
-	assert "record the gate adaptation and verification evidence" in result.stdout

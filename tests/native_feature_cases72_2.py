@@ -64,9 +64,6 @@ from native_feature_support72 import (
 	_assert_persistent_mypy_run as _assert_persistent_mypy_run,
 )
 from native_feature_support72 import (
-	_close_file_handle as _close_file_handle,
-)
-from native_feature_support72 import (
 	_collect_native_cache_measurements as _collect_native_cache_measurements,
 )
 from native_feature_support72 import (
@@ -83,9 +80,6 @@ from native_feature_support72 import (
 )
 from native_feature_support72 import (
 	_NativeToolRunRecorder as _NativeToolRunRecorder,
-)
-from native_feature_support72 import (
-	_open_file_without_shared_reads as _open_file_without_shared_reads,
 )
 from native_feature_support72 import (
 	_prepared_with_fixture_dependencies as _prepared_with_fixture_dependencies,
@@ -156,9 +150,6 @@ from native_feature_support72 import (
 from native_feature_support72 import (
 	time as time,
 )
-from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox,
-)
 
 EXPECTED_STAGE_READS = 4
 
@@ -177,8 +168,7 @@ def test_markerless_native_tool_source_workspace_is_preserved_and_falls_back(
 		stable_root = stage_parent / "c"
 		stage_parent.mkdir()
 		stable_root.mkdir(parents=True)
-		if os.name != "nt":
-			stage_parent.chmod(0o755)
+		stage_parent.chmod(0o755)
 		stage_mode = stat.S_IMODE(stage_parent.stat().st_mode)
 		with native_tool_source_workspace(selection, snapshot_root, private_cache) as (
 			effective,
@@ -189,8 +179,7 @@ def test_markerless_native_tool_source_workspace_is_preserved_and_falls_back(
 			assert effective.fallback_reason == "unsafe-source-path"
 			assert workspace_root == snapshot_root
 		assert stable_root.is_dir()
-		if os.name != "nt":
-			assert stat.S_IMODE(stage_parent.stat().st_mode) == stage_mode
+		assert stat.S_IMODE(stage_parent.stat().st_mode) == stage_mode
 
 
 def test_foreign_native_tool_workspace_state_uses_private_source_and_cache(
@@ -317,60 +306,6 @@ def test_interrupted_empty_source_parent_setup_is_recovered(tmp_path: Path) -> N
 	assert (stage_parent / "p").is_dir()
 
 
-def test_windows_native_tool_workspace_path_limit_uses_private_source_and_cache(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	if os.name != "nt":
-		pytest.skip("Windows subprocess working-directory paths have MAX_PATH limit")
-	monkeypatch.setattr(native_cache_module, "_WINDOWS_MAX_PATH", 260)
-	cache = NativeToolCache(tmp_path / "provider-cache")
-	identity = _identity()
-	private_cache = tmp_path / "private-cache"
-	snapshot_root = tmp_path / "snapshot"
-	snapshot_root.mkdir()
-	long_cache_root = tmp_path / ("p" * 240)
-
-	with cache.lease(identity, private_cache) as selection:
-		long_selection = replace(selection, path=long_cache_root)
-		with native_tool_source_workspace(long_selection, snapshot_root, private_cache) as (
-			effective,
-			workspace_root,
-		):
-			assert effective.storage == "private"
-			assert effective.path == private_cache
-			assert effective.fallback_reason == "source-staging-unavailable"
-			assert workspace_root == snapshot_root
-
-
-def test_windows_reparse_point_is_detected_without_path_is_junction(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	path = tmp_path / "junction"
-	metadata = SimpleNamespace(st_mode=0, st_file_attributes=0x0400)
-	monkeypatch.setattr(Path, "lstat", lambda _path: metadata)
-	monkeypatch.setattr(native_cache_module.os, "name", "nt")
-
-	assert native_cache_module._is_link(path)
-
-
-def test_file_lock_rejects_windows_reparse_point(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	path = tmp_path / "reparse-lock"
-	metadata = SimpleNamespace(st_mode=0, st_file_attributes=0x0400)
-	original_lstat = Path.lstat
-
-	def reparse_lock_lstat(candidate: Path) -> os.stat_result | SimpleNamespace:
-		return metadata if candidate == path else original_lstat(candidate)
-
-	monkeypatch.setattr(Path, "lstat", reparse_lock_lstat)
-	with pytest.raises(OSError, match="link or reparse point"):
-		open_locked_file(path, blocking=False)
-
-
 def test_file_lock_rejects_open_handle_that_does_not_match_path(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
@@ -404,7 +339,7 @@ def test_file_lock_rejects_hard_linked_lock_files(tmp_path: Path) -> None:
 		open_locked_file(path, blocking=False)
 
 
-def test_cache_directory_reparse_point_falls_back_before_creation(
+def test_cache_directory_symlink_falls_back_before_creation(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -422,7 +357,7 @@ def test_cache_directory_reparse_point_falls_back_before_creation(
 	assert not blocked_path.exists()
 
 
-def test_cache_root_keeps_lexical_path_and_rejects_reparse_ancestor(
+def test_cache_root_keeps_lexical_path_and_rejects_symlink_ancestor(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -469,12 +404,7 @@ def test_cache_root_does_not_normalize_symlink_before_parent_component(
 	assert not (tmp_path / "provider-cache" / "native-tools").exists()
 
 
-def test_posix_repository_budget_key_preserves_case_sensitivity(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	if os.name == "nt":
-		pytest.skip("Windows repository paths are case-insensitive")
-	monkeypatch.setattr(native_cache_module.os, "name", "posix")
+def test_posix_repository_budget_key_preserves_case_sensitivity() -> None:
 	upper = replace(_identity(), repository="/repositories/Foo")
 	lower = replace(_identity(), repository="/repositories/foo")
 
@@ -496,7 +426,7 @@ def test_native_cache_namespace_changes_with_tool_and_compatibility_inputs(
 		replace(base, tool_digest="d" * 64),
 		replace(base, policy_release="v4.3.0"),
 		replace(base, policy_digest="e" * 64),
-		replace(base, platform="linux-x86_64"),
+		replace(base, platform="another-platform"),
 		replace(base, python_version="3.12"),
 		replace(base, effective_options=("check", "--config=other.toml")),
 		replace(base, import_roots=("src",)),
@@ -558,8 +488,3 @@ def test_source_workspace_falls_back_when_namespace_changes_after_lease(
 
 		assert foreign_state.read_text(encoding="utf-8") == "preserve"
 		assert (preserved_namespace / ".quality-gate-native-cache.json").is_file()
-
-
-__all__ = [
-	"use_long_windows_staging_limit_for_test_sandbox",
-]

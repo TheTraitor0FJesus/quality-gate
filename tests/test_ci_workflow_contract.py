@@ -29,11 +29,6 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	template = tomllib.loads(
 		(REPOSITORY / "templates" / "quality-gate.toml").read_text(encoding="utf-8")
 	)
-	fixture = tomllib.loads(
-		(REPOSITORY / "tests" / "fixtures" / "release-parity" / "quality-gate.toml").read_text(
-			encoding="utf-8"
-		)
-	)
 	publisher = tomllib.loads(
 		(REPOSITORY / ".release" / "publisher.toml").read_text(encoding="utf-8")
 	)
@@ -77,10 +72,7 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert "QUALITY_GATE_ARCHIVE" in workflow
 	assert "--max-time 60" in workflow
 	assert "--max-filesize 104857600" in workflow
-	assert (
-		'QUALITY_GATE_ASSET_NAME="quality-gate-${QUALITY_GATE_RELEASE}-${RUNNER_OS}.zip"'
-		in workflow
-	)
+	assert 'QUALITY_GATE_ASSET_NAME="quality-gate-${QUALITY_GATE_RELEASE}-Linux.zip"' in workflow
 	assert '"${QUALITY_GATE_RELEASE_URL}/${QUALITY_GATE_ASSET_NAME}"' in workflow
 	assert 'QUALITY_GATE_WHEEL="$(python .quality-gate-ci/quality_gate/ci_release.py' in workflow
 	assert "manifest_python.outputs.versions" in workflow
@@ -88,7 +80,6 @@ def test_reusable_workflow_runs_the_pinned_release_and_complete_cli_contract() -
 	assert manifest["quality"]["policy_release"] == "v5.2.0"
 	version = tomllib.loads((REPOSITORY / ".release" / "version.toml").read_text(encoding="utf-8"))
 	assert template["quality"]["policy_release"] == f"v{version['version']}"
-	assert fixture["quality"]["policy_release"] == manifest["quality"]["policy_release"]
 	assert all(item["path"] != "quality-gate.toml" for item in publisher["projections"])
 	assert any(item["path"] == "templates/quality-gate.toml" for item in publisher["projections"])
 
@@ -130,6 +121,17 @@ python_version = "3.12"
 	assert "versions<<QUALITY_GATE_VERSIONS" in workflow
 	assert "\\n" in workflow
 	assert "inputs['python-version'] || steps.manifest_python.outputs.versions" in workflow
+
+
+def test_reusable_workflow_rejects_non_linux_hosts_before_running_tools() -> None:
+	from ruamel.yaml import YAML
+
+	jobs = YAML(typ="safe").load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+	for job in jobs.values():
+		assert job["runs-on"] == "${{ inputs['runner-os'] || 'ubuntu-latest' }}"
+		guard = job["steps"][0]
+		assert guard["if"] == "runner.os != 'Linux' || runner.arch != 'X64'"
+		assert "exit 1" in guard["run"]
 
 
 def test_reusable_workflow_has_one_stable_job_and_detects_private_push_bypass() -> None:
@@ -198,7 +200,7 @@ def test_dependabot_groups_monthly_version_updates_separately_from_security() ->
 	assert "auto-merge" not in dependabot.casefold()
 
 
-def test_ci_and_local_parity_uses_one_cli_verdict_contract() -> None:
+def test_ci_and_local_checks_use_one_cli_verdict_contract() -> None:
 	"""Verify both CI event paths invoke the same complete CLI contract."""
 
 	workflow = (

@@ -7,15 +7,12 @@ import sys
 import time
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import cast
 
-import conftest
 import pytest
 from release_test_support import make_artifact, make_source
 
 import quality_gate.release as release
 from quality_gate.release import (
-	WINDOWS_MAX_WORKSPACE_PATH_CHARS,
 	ReleaseControllerError,
 	verify_product_candidate,
 	verify_release_candidate,
@@ -27,6 +24,8 @@ def test_release_controller_accepts_a_verified_self_host_candidate(tmp_path: Pat
 	(tmp_path / ".release" / "notes.md").write_text(
 		"Общий механизм публикации. Существующие форматы пакетов сохраняются.\n", encoding="utf-8"
 	)
+	(tmp_path / "lessons").mkdir()
+	(tmp_path / "lessons/incident.md").write_text("notes", encoding="utf-8")
 	candidate = verify_release_candidate(tmp_path, make_artifact(tmp_path))
 
 	assert candidate.version == "v2.0.0"
@@ -67,88 +66,6 @@ def test_workspace_parent_also_selects_the_external_release_cache(
 	assert selected_parents == [cache_parent]
 
 
-def test_provider_release_path_preflight_stops_before_release_test_actions(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	from types import SimpleNamespace
-
-	def reject_release_workspace() -> Path:
-		raise ReleaseControllerError("release workspace path is too long")
-
-	monkeypatch.setattr(conftest, "_default_release_workspace", reject_release_workspace)
-	item = SimpleNamespace(
-		name="test_release_path_preflight",
-		path=Path(conftest.__file__).with_name("test_release.py"),
-		fixturenames=("tmp_path",),
-	)
-	factory = SimpleNamespace(getbasetemp=lambda: tmp_path)
-	session = SimpleNamespace(items=(item,), config=SimpleNamespace(_tmp_path_factory=factory))
-	release_action = tmp_path / "release-action-ran"
-
-	def preflight_then_release() -> None:
-		conftest._preflight_release_test_paths(cast(pytest.Session, session))
-		release_action.touch()
-
-	with pytest.raises(pytest.UsageError, match="before test execution"):
-		preflight_then_release()
-
-	assert not release_action.exists()
-
-
-def test_provider_release_candidate_preflight_reuses_the_allocated_path(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	from types import SimpleNamespace
-
-	candidate = tmp_path / "candidate0"
-	names: list[str] = []
-
-	def mktemp(basename: str) -> Path:
-		names.append(basename)
-		candidate.mkdir()
-		return candidate
-
-	factory = SimpleNamespace(
-		getbasetemp=lambda: tmp_path,
-		mktemp=mktemp,
-	)
-	item = SimpleNamespace(
-		name="test_release_controller_audits_with_candidate_policy_when_source_pin_is_previous",
-		path=Path(conftest.__file__).with_name("test_release.py"),
-		fixturenames=("release_candidate_path",),
-		stash={},
-	)
-	session = SimpleNamespace(items=(item,), config=SimpleNamespace(_tmp_path_factory=factory))
-	monkeypatch.setattr(conftest, "_default_release_workspace", lambda: None)
-
-	conftest._preflight_release_test_paths(cast(pytest.Session, session))
-
-	assert names == ["candidate"]
-	assert item.stash[conftest._RELEASE_CANDIDATE_PATH] == candidate
-	assert candidate.is_dir()
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows release workspace path check only")
-def test_release_controller_rejects_long_final_path_before_artifact_actions(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	make_source(tmp_path)
-	marker = tmp_path / "release-probe.txt"
-	actual_length = WINDOWS_MAX_WORKSPACE_PATH_CHARS + 1
-	final_path = Path("C:\\" + "x" * (actual_length - len("C:\\")))
-	monkeypatch.setattr(release, "_windows_final_path", lambda _: final_path)
-	monkeypatch.setenv("QUALITY_GATE_RELEASE_PROBE", str(marker))
-	monkeypatch.setenv("QUALITY_GATE_RELEASE_EXPECT_ROOT", str(tmp_path))
-
-	with pytest.raises(
-		ReleaseControllerError,
-		match=f"actual final path is {actual_length} characters",
-	):
-		verify_release_candidate(tmp_path, make_artifact(tmp_path))
-
-	assert not marker.exists()
-
-
 def test_release_controller_rejects_an_unavailable_workspace_parent(tmp_path: Path) -> None:
 	make_source(tmp_path)
 
@@ -183,11 +100,9 @@ def test_release_controller_executes_the_verified_wheel(
 
 
 def test_release_controller_audits_with_candidate_policy_when_source_pin_is_previous(
-	release_candidate_path: Path,
+	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	# Leave room for wheel names beneath the nested Windows Gate cache staging.
-	tmp_path = release_candidate_path
 	make_source(tmp_path, version="2.2.0", policy_release="v2.1.0")
 	marker = tmp_path / "release-probe.txt"
 	monkeypatch.setenv("QUALITY_GATE_RELEASE_PROBE", str(marker))
@@ -319,28 +234,6 @@ def test_release_controller_preserves_redacted_pytest_failure_diagnostics(
 	assert "tests=1, failures=1" in str(error.value)
 	assert "<REDACTED>" in str(error.value)
 	assert secret not in str(error.value)
-
-
-def test_release_controller_rejects_an_unlearned_lesson(tmp_path: Path) -> None:
-	make_source(tmp_path)
-	lessons = tmp_path / "lessons"
-	lessons.mkdir()
-	(lessons / "incident.md").write_text(
-		"""---
-id: incident-1
-status: open
-incident: A defect escaped.
-expected_layer: repository check
-miss_cause: Coverage was missing.
-adaptation:
-evidence:
----
-""",
-		encoding="utf-8",
-	)
-
-	with pytest.raises(ReleaseControllerError, match="lessons"):
-		verify_release_candidate(tmp_path, make_artifact(tmp_path))
 
 
 def test_release_controller_rejects_a_corrupt_artifact(tmp_path: Path) -> None:

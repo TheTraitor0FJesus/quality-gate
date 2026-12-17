@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from .contracts import PythonComponent
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 
 
 def _raise_walk_error(error: OSError) -> None:
@@ -23,7 +23,7 @@ def _file_identity(root: Path, relative: str) -> dict[str, object]:
 	if root.resolve() not in path.parents and path != root.resolve():
 		raise ValueError(f"dependency input escapes the repository: {relative}")
 	try:
-		# Git index snapshots use LF when a Windows checkout materializes CRLF.
+		# Git index snapshots use LF when a checkout materializes CRLF.
 		content = path.read_bytes().replace(b"\r\n", b"\n")
 	except (OSError, UnicodeError) as error:
 		raise ValueError(f"dependency input is unavailable: {relative}") from error
@@ -89,7 +89,7 @@ def _source_digest(path: Path, repository: Path) -> str:
 		)
 		for name in (*folders, *sorted(names)):
 			entry = Path(directory) / name
-			if is_link_or_reparse(entry.lstat()):
+			if is_symlink(entry.lstat()):
 				raise ValueError("unsafe local dependency input")
 			if name in folders or name.endswith(".pyc") or name == ".git":
 				continue

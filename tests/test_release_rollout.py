@@ -207,14 +207,14 @@ def test_only_marked_temporary_waiver_is_removed() -> None:
 		'[[waivers]]\nkind = "standard"\ncheck_id = "repository.workflow"\n'
 		'target = ".github/workflows/release.yml"\n\n'
 		'[[waivers]]\nkind = "standard"\ncheck_id = "repository.workflow"\n'
-		'target = ".github/workflows/parity.yml"\n'
+		'target = ".github/workflows/maintenance.yml"\n'
 	)
 
 	updated = remove_marked_waivers(manifest)
 
 	assert WAIVER_MARKER not in updated
 	assert "release.yml" not in updated
-	assert "parity.yml" in updated
+	assert "maintenance.yml" in updated
 	with pytest.raises(RolloutError, match="marker must precede"):
 		remove_marked_waivers(WAIVER_MARKER + "\n[quality]\n")
 
@@ -315,17 +315,14 @@ def _provider_client() -> FakeGitHub:
 		path: (root / path).read_text(encoding="utf-8")
 		for path in (
 			"quality-gate.toml",
-			"tests/fixtures/release-parity/quality-gate.toml",
 			"tests/test_ci_workflow_contract.py",
 			"tests/test_integrity.py",
 		)
 	}
-	for path in ("quality-gate.toml", "tests/fixtures/release-parity/quality-gate.toml"):
-		files[path] = update_policy_release(files[path], "4.2.0")
-	files["quality-gate.toml"] = files["quality-gate.toml"].replace(
-		"\n[[waivers]]",
+	files["quality-gate.toml"] = update_policy_release(files["quality-gate.toml"], "4.2.0").replace(
+		"\n[quality]",
 		"\n" + WAIVER_MARKER + '\n[[waivers]]\nkind = "standard"\n'
-		'check_id = "repository.workflow"\ntarget = ".github/workflows/release.yml"\n\n[[waivers]]',
+		'check_id = "repository.workflow"\ntarget = ".github/workflows/release.yml"\n\n[quality]',
 		1,
 	)
 	files[".release/version.toml"] = 'version = "4.3.0"\n'

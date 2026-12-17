@@ -253,7 +253,7 @@ def test_run_commit_gate_adds_queue_budget_to_its_outer_timeout(
 	queue_timeout_seconds = 2
 	outer_timeout_seconds = gate_timeout_seconds + queue_timeout_seconds + OPERATION_CLEANUP_SECONDS
 	runtime_root = tmp_path / "runtime"
-	python = runtime_root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	python = runtime_root / ".venv" / "bin/python"
 	python.parent.mkdir(parents=True)
 	python.write_bytes(b"stub")
 	working_manifest = (

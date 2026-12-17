@@ -68,7 +68,7 @@ def assert_inputs_current(invocation: Invocation, files: list[SourceFile]) -> No
 
 def environment() -> dict[str, str]:
 	"""No project Python paths, Ruff environment overrides, credentials or caches."""
-	allowed = {"SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "LANG", "LC_ALL", "TEMP", "TMP"}
+	allowed = {"PATH", "LANG", "LC_ALL", "TEMP", "TMP"}
 	return {key: value for key, value in os.environ.items() if key.upper() in allowed} | {
 		"PYTHONDONTWRITEBYTECODE": "1",
 		"PYTHONIOENCODING": "utf-8",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -15,14 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from quality_gate import ci_parity, runner
-from quality_gate.ci_parity import compare_results
+from quality_gate import runner
 from quality_gate.distribution import DistributionError, PolicyCache
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 WORKFLOW = REPOSITORY / ".github" / "workflows" / "quality.yml"
-PARITY_WORKFLOW = REPOSITORY / ".github" / "workflows" / "parity.yml"
-PARITY_SCRIPT = REPOSITORY / "quality_gate" / "ci_parity.py"
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 POLICY_RELEASE = "v2.0.6"
 SCANNER_RELEASE = "v2.0.5"
@@ -121,7 +117,7 @@ def _build_wheel(tmp_path: Path) -> Path:
 		),
 	)
 	_make_writable(source)
-	build_python = Path(sys.base_prefix) / ("python.exe" if os.name == "nt" else "bin/python3")
+	build_python = Path(sys.base_prefix) / "bin/python3"
 	result = subprocess.run(
 		[
 			str(build_python),
@@ -150,7 +146,7 @@ def _install_wheel(tmp_path: Path, wheel: Path) -> Path:
 		check=False,
 	)
 	assert result.returncode == 0, result.stderr
-	python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	python = venv / "bin/python"
 	dependency_root = _policy_root() or wheel.parent
 	result = subprocess.run(
 		[
@@ -168,7 +164,7 @@ def _install_wheel(tmp_path: Path, wheel: Path) -> Path:
 		check=False,
 	)
 	assert result.returncode == 0, result.stderr
-	return venv / ("Scripts/quality-gate.exe" if os.name == "nt" else "bin/quality-gate")
+	return venv / "bin/quality-gate"
 
 
 @pytest.fixture(scope="module")
@@ -185,12 +181,12 @@ def _write_release(release: Path, scanner: Path | bytes, wheel: Path) -> None:
 	release.mkdir()
 	shutil.copy2(wheel, release / wheel.name)
 	if isinstance(scanner, Path):
-		shutil.copy2(scanner, release / "gitleaks.exe")
+		shutil.copy2(scanner, release / "gitleaks")
 	else:
-		(release / "gitleaks.exe").write_bytes(scanner)
+		(release / "gitleaks").write_bytes(scanner)
 	digests = {
 		name: hashlib.sha256((release / name).read_bytes()).hexdigest()
-		for name in (wheel.name, "gitleaks.exe")
+		for name in (wheel.name, "gitleaks")
 	}
 	(release / "release.toml").write_text(
 		f'''[release]
@@ -203,8 +199,8 @@ sha256 = "{digests[wheel.name]}"
 [[release.tools]]
 name = "gitleaks"
 version = "8.30.1"
-path = "gitleaks.exe"
-sha256 = "{digests["gitleaks.exe"]}"
+path = "gitleaks"
+sha256 = "{digests["gitleaks"]}"
 ''',
 		encoding="utf-8",
 	)
@@ -245,82 +241,6 @@ def _assert_shallow_history_is_unchecked(
 	assert credential not in result.stdout + result.stderr
 
 
-def test_parity_requests_verbose_status_lines_for_the_complete_check_map(
-	monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-	"""Verify parity requests the full status listing that its parser consumes."""
-
-	invocations: list[list[str]] = []
-
-	def locate_executable(_name: str, *, path: str | None) -> str:
-		assert path == "isolated-path"
-		return "quality-gate"
-
-	def run_gate(
-		command: list[str],
-		**_kwargs: object,
-	) -> subprocess.CompletedProcess[str]:
-		invocations.append(command)
-		return subprocess.CompletedProcess(
-			command,
-			0,
-			stdout=(
-				"first.check: passed - complete\nsecond.check: unchecked - runtime unavailable\n"
-			),
-			stderr="",
-		)
-
-	monkeypatch.setattr(ci_parity.shutil, "which", locate_executable)
-	monkeypatch.setattr(ci_parity.subprocess, "run", run_gate)
-
-	result = ci_parity._gate(
-		{"PATH": "isolated-path"},
-		tmp_path,
-		"--base",
-		"BASE",
-		"--head",
-		"HEAD",
-	)
-
-	assert result.returncode == 0
-	assert invocations[0][3:5] == ["check", "--verbose"]
-	assert ci_parity._surface(result.stdout) == {
-		"first.check": "passed",
-		"second.check": "unchecked",
-	}
-
-
-def test_platform_parity_workflow_executes_the_gate_on_windows_and_linux() -> None:
-	"""Verify repository CI executes the reusable parity contract on both platforms."""
-
-	workflow = PARITY_WORKFLOW.read_text(encoding="utf-8")
-	quality_workflow = WORKFLOW.read_text(encoding="utf-8")
-	script = PARITY_SCRIPT.read_text(encoding="utf-8")
-
-	assert "workflow_dispatch:" in workflow
-	assert "schedule:" in workflow
-	assert "pull_request:" not in workflow
-	assert "runner-os: [ubuntu-latest, windows-latest]" in workflow
-	assert "uses: ./.github/workflows/quality.yml" in workflow
-	assert "runner-os: ${{ matrix.runner-os }}" in workflow
-	assert "name: Parity (${{ matrix.runner-os }})" in workflow
-	assert "parity: true" in workflow
-	assert "actions/upload-artifact@" in quality_workflow
-	assert "actions/download-artifact@" in workflow
-	assert "compare" in workflow
-	assert "quality_gate.ci_parity" in workflow
-	assert "policy_release" in script
-	assert "tool_names_versions" in script
-	assert "secrets.history" in script
-	assert "redaction" in script
-	assert "unchecked" in script
-	assert all(
-		reference.startswith("./")
-		or ("@" in reference and FULL_SHA.fullmatch(reference.rsplit("@", 1)[1]))
-		for reference in re.findall(r"^ +uses: +([^ ]+)", workflow, re.MULTILINE)
-	)
-
-
 def test_consumer_templates_pin_the_caller_and_schedule_updates() -> None:
 	"""Verify consumer templates preserve immutable workflow and update boundaries."""
 
@@ -333,109 +253,12 @@ def test_consumer_templates_pin_the_caller_and_schedule_updates() -> None:
 	assert "auto-merge" not in dependabot.casefold()
 
 
-def _valid_parity_result() -> dict[str, object]:
-	return {
-		"policy_release": "v2.0.0",
-		"tool_names_versions": [["gitleaks", "8.30.1"]],
-		"supplemental_tests": [],
-		"check_surface": {"secrets.candidate": "passed", "secrets.history": "failed"},
-		"pr_history_verdict": "failed",
-		"redaction": {
-			"full_secret_absent": True,
-			"meaningful_substring_absent": True,
-		},
-		"shallow_history": {"history_verdict": "unchecked"},
-		"unavailable_scanner": {
-			"exit_code": runner.EXIT_UNCHECKED,
-			"candidate": "unchecked",
-			"history": "unchecked",
-		},
-	}
-
-
-def _write_parity_pair(
-	tmp_path: Path, left: dict[str, object], right: dict[str, object]
-) -> tuple[Path, Path]:
-	left_path = tmp_path / "left.json"
-	right_path = tmp_path / "right.json"
-	left_path.write_text(json.dumps(left), encoding="utf-8")
-	right_path.write_text(json.dumps(right), encoding="utf-8")
-	return left_path, right_path
-
-
-def test_compare_results_accepts_valid_equal_pair(tmp_path: Path) -> None:
-	"""Accept equal platform results that satisfy every parity probe."""
-
-	left_path, right_path = _write_parity_pair(
-		tmp_path, _valid_parity_result(), _valid_parity_result()
-	)
-
-	compare_results(left_path, right_path)
-
-
-def test_compare_results_rejects_unequal_contract_field(tmp_path: Path) -> None:
-	"""Identify a differing release value while all other fields remain valid."""
-
-	left = _valid_parity_result()
-	right = _valid_parity_result()
-	right["policy_release"] = "v2.0.1"
-	left_path, right_path = _write_parity_pair(tmp_path, left, right)
-
-	diagnostic = re.escape("parity mismatch in policy_release")
-	with pytest.raises(RuntimeError, match=f"^{diagnostic}$"):
-		compare_results(left_path, right_path)
-
-
-@pytest.mark.parametrize(
-	("field", "invalid_value", "diagnostic"),
-	[
-		(
-			"redaction",
-			{"full_secret_absent": False, "meaningful_substring_absent": True},
-			"parity redaction contract failed",
-		),
-		(
-			"redaction",
-			{"full_secret_absent": True, "meaningful_substring_absent": False},
-			"parity redaction contract failed",
-		),
-		(
-			"shallow_history",
-			{"history_verdict": "failed"},
-			"shallow history must be unchecked",
-		),
-		(
-			"unavailable_scanner",
-			{"exit_code": runner.EXIT_UNCHECKED, "candidate": "failed", "history": "unchecked"},
-			"unavailable scanner must be unchecked",
-		),
-	],
-)
-def test_compare_results_rejects_equal_invalid_probe(
-	tmp_path: Path,
-	field: str,
-	invalid_value: object,
-	diagnostic: str,
-) -> None:
-	"""Reject matching invalid probe results at their specific contract guard."""
-
-	left = _valid_parity_result()
-	right = _valid_parity_result()
-	left[field] = invalid_value
-	right[field] = invalid_value
-	left_path, right_path = _write_parity_pair(tmp_path, left, right)
-
-	with pytest.raises(RuntimeError, match=f"^{re.escape(diagnostic)}$"):
-		compare_results(left_path, right_path)
-
-
 def test_ci_and_local_cli_runs_match_on_a_release_backed_repository(
 	tmp_path_factory: pytest.TempPathFactory, _release_gate: tuple[Path, Path]
 ) -> None:
 	"""Verify local and CI runs expose one release, tool, result, and redaction surface."""
 
-	# Leave room for cache staging beneath the nested Windows Gate workspace.
-	tmp_path = tmp_path_factory.mktemp("parity")
+	tmp_path = tmp_path_factory.mktemp("cli")
 	scanner = _installed_scanner()
 	assert scanner is not None, "the active policy release must provide Gitleaks"
 	gate, wheel = _release_gate
@@ -497,13 +320,12 @@ def test_ci_and_local_cli_runs_match_on_a_release_backed_repository(
 		selected_releases.append(
 			tomllib.loads((selected / "release.toml").read_text(encoding="utf-8"))["release"]
 		)
-	output_marker = "PARITY_OUTPUT_MARKER_7c83e5"
+	output_marker = "CONTRACT_OUTPUT_MARKER_7c83e5"
 	environments = [
 		{
 			**os.environ,
-			"LOCALAPPDATA": str(cache_base),
 			"XDG_CACHE_HOME": str(cache_base),
-			"QUALITY_GATE_PARITY_MARKER": output_marker,
+			"QUALITY_GATE_CONTRACT_MARKER": output_marker,
 		}
 		for cache_base in cache_bases
 	]
@@ -561,7 +383,6 @@ def test_ci_reports_an_unavailable_release_scanner_as_unchecked(
 	PolicyCache(cache_base / "quality-gate").sync(release)
 	environment = {
 		**os.environ,
-		"LOCALAPPDATA": str(cache_base),
 		"XDG_CACHE_HOME": str(cache_base),
 	}
 

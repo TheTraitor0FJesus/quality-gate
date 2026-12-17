@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import tempfile
@@ -18,7 +17,7 @@ def full_component_diagnostics(
 	metrics: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
 	"""Independent same-release full directory invocation, without edit routing."""
-	python = python or root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	python = python or root / ".venv" / "bin/python"
 	with tempfile.TemporaryDirectory(prefix="typing-full-") as cache:
 		completed = subprocess.run(
 			[

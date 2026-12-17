@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import platform
 import re
 import sys
 import tomllib
@@ -156,8 +155,6 @@ class Publication:
 
 
 def resolve(version: str | None) -> Publication:
-	if platform.machine() != "x86_64":
-		raise ValueError("the Linux release requires x86_64")
 	latest = _api("/releases/latest") if version is None else None
 	tag = exact(latest.get("tag_name") if latest is not None else version)
 	metadata = _api(f"/releases/tags/{tag}")

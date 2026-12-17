@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -529,11 +528,9 @@ def test_mypy_policy_rejects_hidden_any_generics_open_matches_and_bad_suppressio
 	root.mkdir()
 	venv_root = tmp_path / "untyped-environment"
 	venv.EnvBuilder(with_pip=False).create(venv_root)
-	interpreter = venv_root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+	interpreter = venv_root / "bin/python"
 	site_packages = (
-		venv_root / "Lib" / "site-packages"
-		if os.name == "nt"
-		else venv_root
+		venv_root
 		/ "lib"
 		/ f"python{sys.version_info.major}.{sys.version_info.minor}"
 		/ "site-packages"
@@ -588,10 +585,9 @@ def test_mypy_policy_rejects_hidden_any_generics_open_matches_and_bad_suppressio
 			"\treturn await coroutine(), await awaitable()\n"
 		),
 		"platform_specific.py": (
-			"import ctypes\n\n"
-			"def windows_api() -> object:\n"
-			"\treturn ctypes.WinDLL('kernel32')  "
-			"# type: ignore[attr-defined, unused-ignore]\n"
+			"import os\n\n"
+			"def user_id() -> object:\n"
+			"\treturn os.getuid()  # type: ignore[attr-defined, unused-ignore]\n"
 		),
 	}
 	sources = []

@@ -30,10 +30,10 @@ job = "Build linux"
 checks = ["Verify package"]
 deliverables = ["package-linux-{version}.zip"]
 [[producers]]
-name = "windows"
-job = "Build windows"
+name = "linux-container"
+job = "Build linux-container"
 checks = ["Verify package"]
-deliverables = ["package-windows-{version}.zip"]
+deliverables = ["package-linux-container-{version}.zip"]
 """
 
 
@@ -141,7 +141,7 @@ class GitHub:
 		)
 
 	def build(self, candidate: dict[str, object], *, attempt: int = 1) -> None:
-		for platform in ["linux", "windows"]:
+		for platform in ["linux", "linux-container"]:
 			name = f"package-{platform}-2.1.0.zip"
 			content = platform.encode() + (b"" if attempt == 1 else f"-attempt-{attempt}".encode())
 			evidence = {

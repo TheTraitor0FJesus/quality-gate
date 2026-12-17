@@ -422,8 +422,7 @@ def test_auto_merge_security_gate_checks_every_grouped_update_fail_closed(
 ) -> None:
 	git = shutil.which("git")
 	assert git, "Git is required by the repository contract"
-	git_bash = Path(git).parent.parent / "bin" / "bash.exe"
-	bash = str(git_bash) if os.name == "nt" and git_bash.is_file() else shutil.which("bash")
+	bash = shutil.which("bash")
 	assert bash, "Bash is required to execute the approved GitHub workflow"
 	assert shutil.which("jq"), "jq is required to exercise the approved workflow security gate"
 	script = textwrap.dedent(

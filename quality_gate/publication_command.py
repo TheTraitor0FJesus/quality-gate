@@ -30,8 +30,6 @@ MAX_TIMEOUT_SECONDS = 300
 MAX_IMAGE_WRITER_TIMEOUT_SECONDS = 25 * 60
 MAX_COMMAND_STDERR_BYTES = 4096
 COMMAND_CLEANUP_GRACE_SECONDS = 2
-WINDOWS_HELPER_PID_BYTES = 4
-WINDOWS_HELPER_UNAVAILABLE = b"\x00quality-gate-command-unavailable-v1\n"
 GH_ESCAPE_SEQUENCE_ERROR = (
 	b"the response contains terminal escape sequences; pass --allow-escape-sequences"
 )
@@ -166,7 +164,7 @@ class BoundedCommand:
 		try:
 			session = _spawn_bounded_command(command, environment)
 			self._start_output_readers(session, output, limit, threads)
-			self._release_command(session, output, operation, command_deadline, deadline)
+			self._time_left(operation, command_deadline, deadline)
 			code = self._wait_for_command(session, operation, command_deadline, deadline)
 		except BaseException as error:
 			primary_error = self._cleanup_after_failure(
@@ -202,7 +200,6 @@ class BoundedCommand:
 					output,
 					session.control,
 					"stdout",
-					session.startup_prefix,
 				),
 				daemon=True,
 			),
@@ -216,7 +213,6 @@ class BoundedCommand:
 					output,
 					session.control,
 					"stderr",
-					b"",
 				),
 				daemon=True,
 			),
@@ -227,27 +223,6 @@ class BoundedCommand:
 			except RuntimeError as error:
 				raise PublicationError("external command output reader could not start") from error
 			threads.append(reader)
-
-	def _release_command(
-		self,
-		session: _CommandSession,
-		output: _CommandOutput,
-		operation: str,
-		command_deadline: float,
-		aggregate_deadline: float | None,
-	) -> None:
-		if session.startup_prefix:
-			self._await_helper_ready(
-				session, output, operation, command_deadline, aggregate_deadline
-			)
-			helper_process_id = output.helper_process_id()
-			if helper_process_id is None:
-				raise PublicationError("command containment helper identity is unavailable")
-			session.control.assign(helper_process_id)
-		else:
-			session.control.assign()
-		self._time_left(operation, command_deadline, aggregate_deadline)
-		session.control.release()
 
 	def _wait_for_command(
 		self,
@@ -283,8 +258,6 @@ class BoundedCommand:
 			raise PublicationError(
 				f"{operation}: command cleanup did not complete: {cleanup_failure}"
 			)
-		if bytes(output.stderr).startswith(WINDOWS_HELPER_UNAVAILABLE):
-			raise PublicationError(f"{operation}: command unavailable")
 		if code:
 			self._raise_command_error(
 				bytes(output.stderr), operation, code, command, expected_missing_target
@@ -358,11 +331,8 @@ class BoundedCommand:
 		output: _CommandOutput,
 		control: _CommandControl,
 		name: str,
-		startup_prefix: bytes,
 	) -> None:
 		try:
-			if startup_prefix:
-				output.ready(BoundedCommand._read_helper_identity(stream, startup_prefix))
 			BoundedCommand._capture_response(stream, collected, limit, overflow_message)
 		# Scrub platform-specific stream failures at this bounded command boundary.
 		except Exception as error:  # noqa: BLE001
@@ -377,36 +347,6 @@ class BoundedCommand:
 				stream.close()
 			except (OSError, ValueError):
 				output.fail(f"external command {name} stream could not be closed", control)
-			output.changed.set()
-
-	@staticmethod
-	def _read_helper_identity(stream: BinaryIO, startup_prefix: bytes) -> int:
-		prefix = BoundedCommand._read_exact(
-			stream,
-			len(startup_prefix),
-			"command containment helper exited before it was assigned",
-		)
-		if prefix != startup_prefix:
-			raise PublicationError("command containment helper sent an invalid startup marker")
-		process_id = BoundedCommand._read_exact(
-			stream,
-			WINDOWS_HELPER_PID_BYTES,
-			"command containment helper omitted its process identity",
-		)
-		helper_process_id = int.from_bytes(process_id, "little")
-		if helper_process_id == 0:
-			raise PublicationError("command containment helper sent an invalid process identity")
-		return helper_process_id
-
-	@staticmethod
-	def _read_exact(stream: BinaryIO, size: int, failure_message: str) -> bytes:
-		content = bytearray()
-		while len(content) < size:
-			chunk = BoundedCommand._read_available(stream, size - len(content))
-			if not chunk:
-				raise PublicationError(failure_message)
-			content.extend(chunk)
-		return bytes(content)
 
 	@staticmethod
 	def _capture_response(
@@ -423,33 +363,6 @@ class BoundedCommand:
 	def _read_available(stream: BinaryIO, size: int) -> bytes:
 		read = getattr(stream, "read1", stream.read)
 		return read(size)
-
-	def _await_helper_ready(
-		self,
-		session: _CommandSession,
-		output: _CommandOutput,
-		operation: str,
-		command_deadline: float,
-		aggregate_deadline: float | None,
-	) -> None:
-		while True:
-			output.changed.clear()
-			self._raise_reader_failure(output)
-			if output.startup_ready.is_set():
-				return
-			if session.process.poll() is not None:
-				if bytes(output.stderr).startswith(WINDOWS_HELPER_UNAVAILABLE):
-					raise PublicationError(f"{operation}: command unavailable")
-				raise PublicationError(f"{operation}: command containment helper failed to start")
-			output.changed.wait(
-				min(0.05, self._time_left(operation, command_deadline, aggregate_deadline))
-			)
-
-	@staticmethod
-	def _raise_reader_failure(output: _CommandOutput) -> None:
-		failure = output.failure()
-		if failure is not None:
-			raise PublicationError(failure)
 
 	@staticmethod
 	def _cleanup_session(session: _CommandSession, threads: list[Thread]) -> str | None:

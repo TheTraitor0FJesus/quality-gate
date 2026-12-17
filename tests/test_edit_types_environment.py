@@ -249,11 +249,7 @@ def test_unavailable_context_never_becomes_policy_ignore_success(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ (f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
 	)
 	body = "value: int = 1\n"
 	if mutation == "missing-venv-config":
@@ -293,11 +289,7 @@ def test_shadowed_tool_module_is_rejected_without_execution(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ (f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
 	)
 	shadow = site / "typing_extensions"
 	shadow.mkdir()
@@ -320,11 +312,7 @@ def test_untrusted_managed_runtime_pth_is_rejected_without_execution(
 	site = (
 		tmp_path
 		/ ".venv"
-		/ (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		/ (f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
 	)
 	marker = tmp_path / "pth-startup-executed"
 	(site / "untrusted.pth").write_text(

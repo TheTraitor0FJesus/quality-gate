@@ -15,8 +15,6 @@ import pytest
 from quality_gate import admission, runner
 from quality_gate.admission import AdmissionConfigurationError, AdmissionError
 
-DEFAULT_QUEUE_WAIT_SECONDS = 120
-MAX_QUEUE_WAIT_SECONDS = 240
 MAX_RELEASE_CLEANUP_SECONDS = 2
 UNCHECKED_EXIT = 2
 _HOLDER_SCRIPT = "\n".join(
@@ -53,7 +51,7 @@ _SLOT_PROBE_SCRIPT = "\n".join(
 		"handle = admission._try_open_slot(root, slot)",
 		"print('occupied' if handle is None else 'available')",
 		"if handle is not None:",
-		"    admission._unlock(handle, lock_offset=admission._SLOT_LOCK_OFFSET)",
+		"    admission._unlock(handle)",
 	)
 )
 
@@ -439,21 +437,6 @@ def test_cancellation_during_release_wait_closes_the_slot_handle(
 			_stop_holders([control_holder])
 
 
-@pytest.mark.parametrize("raw", ["-1", "241", "abc", "1.5", " 10", "1000"])
-def test_invalid_queue_wait_settings_are_rejected(raw: str) -> None:
-	with pytest.raises(AdmissionConfigurationError):
-		admission.queue_timeout_seconds({admission.QUEUE_TIMEOUT_ENV: raw})
-
-
-def test_queue_wait_setting_has_bounded_default_and_zero_wait_option() -> None:
-	assert admission.queue_timeout_seconds({}) == DEFAULT_QUEUE_WAIT_SECONDS
-	assert admission.queue_timeout_seconds({admission.QUEUE_TIMEOUT_ENV: "0"}) == 0
-	assert (
-		admission.queue_timeout_seconds({admission.QUEUE_TIMEOUT_ENV: str(MAX_QUEUE_WAIT_SECONDS)})
-		== MAX_QUEUE_WAIT_SECONDS
-	)
-
-
 @pytest.mark.parametrize("ci_variable", ["CI", "GITHUB_ACTIONS", "QUALITY_GATE_ADMISSION_CI"])
 def test_nested_ci_check_skips_a_full_local_queue(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ci_variable: str
@@ -469,7 +452,6 @@ def test_nested_ci_check_skips_a_full_local_queue(
 		assert "GITHUB_ACTIONS" not in environment
 		assert admission.running_in_ci(environment)
 		# A lost CI context must encounter the occupied fixture queue.
-		environment["LOCALAPPDATA"] = str(tmp_path / "machine-cache")
 		environment["XDG_CACHE_HOME"] = str(tmp_path / "machine-cache")
 		environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
 		# Gate runs put tmp_path inside a checkout; keep this non-Git fixture isolated.
@@ -501,7 +483,6 @@ def test_nested_cli_check_uses_its_live_parent_lease(
 	monkeypatch.setenv(admission.QUEUE_TIMEOUT_ENV, "0")
 	for name in ("CI", "GITHUB_ACTIONS", "QUALITY_GATE_ADMISSION_CI"):
 		monkeypatch.delenv(name, raising=False)
-	monkeypatch.setenv("LOCALAPPDATA", "unrelated-parent-appdata")
 	monkeypatch.setenv("XDG_CACHE_HOME", "unrelated-parent-xdg-cache")
 	cache_root = tmp_path / "machine-cache" / "quality-gate"
 	others = [
@@ -516,7 +497,6 @@ def test_nested_cli_check_uses_its_live_parent_lease(
 			assert environment[admission._LEASE_ROOT_ENVIRONMENT] == str(cache_root.resolve())
 			assert environment[admission._LEASE_SLOT_ENVIRONMENT] == "3"
 			assert environment[admission._LEASE_PROOF_ENVIRONMENT]
-			assert "LOCALAPPDATA" not in environment
 			assert "XDG_CACHE_HOME" not in environment
 			assert "CI" not in environment
 			assert "GITHUB_ACTIONS" not in environment

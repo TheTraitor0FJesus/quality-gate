@@ -145,8 +145,7 @@ def _readiness_environment(cache: Path, version: object) -> dict[str, str]:
 	# Readiness uses the same isolated cache, without release-PR history metadata.
 	for variable in ("GITHUB_EVENT_PATH", "GITHUB_BASE_REF", "GITHUB_SHA"):
 		test_environment.pop(variable, None)
-	cache_variable = "LOCALAPPDATA" if os.name == "nt" else "XDG_CACHE_HOME"
-	test_environment[cache_variable] = str(cache.parent)
+	test_environment["XDG_CACHE_HOME"] = str(cache.parent)
 	test_environment["QUALITY_GATE_POLICY_ROOT"] = str(cache / "releases" / f"v{version}")
 	return test_environment
 
@@ -159,9 +158,9 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 	subprocess_timeout = load_release_timeout(root, "subprocess_seconds")
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
-	output = (
-		Path(os.environ["RUNNER_TEMP"]) / "quality-gate-release" / os.environ["RELEASE_PLATFORM"]
-	)
+	if os.environ.get("RELEASE_PLATFORM") != "linux":
+		raise SystemExit("release: RELEASE_PLATFORM requires linux")
+	output = Path(os.environ["RUNNER_TEMP"]) / "quality-gate-release" / "linux"
 	output.mkdir(parents=True, exist_ok=True)
 	_run_stage(
 		"build-backend",
@@ -199,12 +198,15 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 	identity = _build_artifact(output, subprocess_timeout)
 	if pull_request:
 		_require_clean_checkout(root, subprocess_timeout, os.environ["SOURCE_SHA"])
-		artifact_identity = ArtifactIdentity.from_mapping(identity)
-		if (
-			artifact_identity.source_sha != os.environ["SOURCE_SHA"]
-			or artifact_identity.platform != os.environ["RELEASE_PLATFORM"]
-		):
-			raise SystemExit("product verification artifact source or platform mismatch")
+	artifact_identity = ArtifactIdentity.from_mapping(identity)
+	if (
+		artifact_identity.source_sha != os.environ["SOURCE_SHA"]
+		or artifact_identity.platform != "linux"
+		or artifact_identity.name != f"quality-gate-v{artifact_identity.version}-Linux.zip"
+		or not artifact_identity.path
+		or Path(artifact_identity.path).name != artifact_identity.name
+	):
+		raise SystemExit("release: artifact source, platform or name mismatch")
 	verify_command = [
 		sys.executable,
 		"scripts/release_adapter.py",
@@ -244,8 +246,7 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 	candidate_release = f"v{identity['version']}"
 	if pinned_release != candidate_release:
 		repository = os.environ["GITHUB_REPOSITORY"]
-		platform = os.environ["RELEASE_PLATFORM"].title()
-		asset_name = f"quality-gate-{pinned_release}-{platform}.zip"
+		asset_name = f"quality-gate-{pinned_release}-Linux.zip"
 		asset_url = (
 			f"https://github.com/{repository}/releases/download/{pinned_release}/{asset_name}"
 		)

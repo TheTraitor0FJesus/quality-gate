@@ -16,7 +16,7 @@ from .distribution import default_cache_root
 from .edit_inputs import SourceFile, read_bounded, regular_path
 from .edit_policy import file_sha256, sha256
 from .edit_protocol import FIRST_PRINTABLE_CHARACTER, MAX_FILES, MAX_PATH_CHARS, EditError
-from .path_safety import is_link_or_reparse, is_reparse_point
+from .path_safety import is_symlink
 
 MAX_SOURCES = 1024
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
@@ -37,7 +37,7 @@ class CancellationSignal:
 				metadata = parent.lstat()
 			except FileNotFoundError:
 				continue
-			if is_link_or_reparse(metadata):
+			if is_symlink(metadata):
 				raise EditError("unsafe_path")
 		self.cache = cache.resolve()
 		self.relative = f"edit-types-events/{request['event_id']}.cancel"
@@ -52,7 +52,7 @@ class CancellationSignal:
 			metadata = self.cache.lstat()
 		except FileNotFoundError:
 			metadata = None
-		if metadata is not None and is_link_or_reparse(metadata):
+		if metadata is not None and is_symlink(metadata):
 			raise EditError("unsafe_path")
 		return regular_path(self.cache, self.relative, optional=True).exists()
 
@@ -117,7 +117,7 @@ def directory_entries(
 			continue
 		validate_name(child.name)
 		metadata = child.lstat()
-		if is_link_or_reparse(metadata):
+		if is_symlink(metadata):
 			raise EditError("unsafe_path")
 		if stat.S_ISDIR(metadata.st_mode):
 			kind = "directory"
@@ -211,7 +211,7 @@ def _safe_directory(root: Path, relative: str, *, missing_reason: str) -> Path:
 		metadata = current.lstat()
 	except FileNotFoundError:
 		raise EditError(missing_reason) from None
-	if is_link_or_reparse(metadata):
+	if is_symlink(metadata):
 		raise EditError("unsafe_path")
 	if not stat.S_ISDIR(metadata.st_mode):
 		raise EditError(missing_reason)
@@ -221,7 +221,7 @@ def _safe_directory(root: Path, relative: str, *, missing_reason: str) -> Path:
 			metadata = current.lstat()
 		except FileNotFoundError:
 			raise EditError(missing_reason) from None
-		if is_link_or_reparse(metadata):
+		if is_symlink(metadata):
 			raise EditError("unsafe_path")
 		if not stat.S_ISDIR(metadata.st_mode):
 			raise EditError(missing_reason)
@@ -249,7 +249,6 @@ def environment_tree(
 			total_bytes += record.get("size", 0)
 		if total_bytes > MAX_ENVIRONMENT_BYTES:
 			raise EditError("limits")
-	# Windows DirEntry omits st_nlink; each file still needs a real stat.
 	with ThreadPoolExecutor(max_workers=16) as pool:
 		for record in pool.map(lambda path: _environment_file(root, path, deadline), files):
 			assert_deadline(deadline)
@@ -311,8 +310,6 @@ def _ignored_environment_entry(child: os.DirEntry[str]) -> bool:
 def _environment_record(root: Path, path: Path, metadata: os.stat_result) -> dict[str, Any]:
 	if stat.S_ISLNK(metadata.st_mode):
 		return _environment_link(root, path)
-	if is_reparse_point(metadata):
-		raise EditError("unsafe_path")
 	if stat.S_ISDIR(metadata.st_mode):
 		return {"path": path.relative_to(root).as_posix(), "kind": "directory"}
 	raise EditError("unsafe_path")
@@ -321,7 +318,7 @@ def _environment_record(root: Path, path: Path, metadata: os.stat_result) -> dic
 def _environment_file(root: Path, path: Path, deadline: float) -> dict[str, Any]:
 	assert_deadline(deadline)
 	metadata = path.lstat()
-	if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or is_reparse_point(metadata):
+	if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
 		raise EditError("unsafe_path")
 	return {
 		"path": path.relative_to(root).as_posix(),
@@ -333,14 +330,10 @@ def _environment_file(root: Path, path: Path, deadline: float) -> dict[str, Any]
 
 def _environment_link(root: Path, path: Path) -> dict[str, Any]:
 	relative = path.relative_to(root).as_posix()
-	if os.name != "nt" and relative == "lib64" and os.readlink(path) == "lib":
+	if relative == "lib64" and os.readlink(path) == "lib":
 		if (root / "lib").is_dir() and not (root / "lib").is_symlink():
 			return {"path": relative, "kind": "alias", "target": "lib"}
-	if (
-		os.name != "nt"
-		and path.parent == root / "bin"
-		and re.fullmatch(r"python(?:3(?:\.\d+)?)?", path.name)
-	):
+	if path.parent == root / "bin" and re.fullmatch(r"python(?:3(?:\.\d+)?)?", path.name):
 		target = path.resolve(strict=True)
 		if target.is_file() and os.access(target, os.X_OK):
 			return {

@@ -1,4 +1,3 @@
-import os
 import shutil
 import stat
 import subprocess
@@ -122,8 +121,6 @@ def _git(root: Path, *arguments: str) -> None:
 
 
 def test_git_checks_collect_hygiene_classes_without_binary_content(tmp_path: Path) -> None:
-	if os.name == "nt":
-		pytest.skip("a Windows working tree cannot materialize two case-colliding files")
 	root = tmp_path / "candidate"
 	(root / "nested").mkdir(parents=True)
 	(root / "merge.py").write_text("<<<<<<< HEAD\nvalue = 1\n=======\n", encoding="utf-8")
@@ -136,7 +133,6 @@ def test_git_checks_collect_hygiene_classes_without_binary_content(tmp_path: Pat
 
 	assert results["repository.git.conflict_markers"].status.value == "failed"
 	assert results["repository.git.tracked_junk"].status.value == "failed"
-	assert results["repository.git.case_collisions"].status.value == "failed"
 	assert results["repository.git.large_blobs"].status.value == "failed"
 	assert "<<<<<<<" not in results["repository.git.conflict_markers"].summary
 
@@ -151,36 +147,13 @@ def test_binary_marker_is_not_reported_as_text_conflict(tmp_path: Path) -> None:
 	assert result.status.value == "passed"
 
 
-def test_case_collision_is_read_from_the_staged_index(tmp_path: Path) -> None:
-	root = tmp_path / "repository"
-	root.mkdir()
-	shutil.copy(FIXTURES / "no-python" / "quality-gate.toml", root / "quality-gate.toml")
-	(root / "README.md").write_text("same", encoding="utf-8")
-	_git(root, "init")
-	_git(root, "add", "quality-gate.toml", "README.md")
-	blob = subprocess.run(
-		["git", "hash-object", "-w", "--stdin"],
-		cwd=root,
-		input=b"same",
-		capture_output=True,
-		check=False,
-	)
-	assert blob.returncode == 0
-	_git(
-		root,
-		"update-index",
-		"--add",
-		"--cacheinfo",
-		f"100644,{blob.stdout.decode().strip()},Readme.md",
-	)
+def test_distinct_case_sensitive_paths_are_valid(tmp_path: Path) -> None:
+	(tmp_path / "README.md").write_text("one", encoding="utf-8")
+	(tmp_path / "Readme.md").write_text("two", encoding="utf-8")
 
-	result = next(
-		item
-		for item in git_integrity_results(root, _manifest(root), repository=root)
-		if item.check_id == "repository.git.case_collisions"
-	)
+	results = git_integrity_results(tmp_path, _manifest(tmp_path))
 
-	assert result.status.value == "failed"
+	assert all(result.status.value == "passed" for result in results)
 
 
 def test_unsafe_symlink_is_reported_when_supported(tmp_path: Path) -> None:
@@ -498,29 +471,16 @@ def test_provider_only_workflow_exception_does_not_inherit_parent_repository_ori
 			stdout=b"git@github.com:TheTraitor0FJesus/quality-gate.git",
 		)
 
-	monkeypatch.setattr(integrity.subprocess, "run", git_output)
+	monkeypatch.setattr("quality_gate.integrity_origin.run_probe", git_output)
 
 	assert integrity._is_quality_gate_origin(repository_root)
 	assert not integrity._is_quality_gate_origin(nested_temp)
 
 
-def test_provider_self_policy_v520_uses_only_the_parity_waiver() -> None:
+def test_provider_self_policy_needs_no_waivers() -> None:
 	manifest = load_manifest(Path(__file__).resolve().parents[1])
-	waivers = [waiver for waiver in manifest.waivers if waiver.check_id == "repository.workflow"]
-	parity_target = ".github/workflows/parity.yml"
-
 	assert manifest.policy_release == "v5.2.0"
-	assert {waiver.target for waiver in waivers} == {parity_target}
-	assert len(manifest.waivers) == 1
-	parity_waivers = [waiver for waiver in waivers if waiver.target == parity_target]
-	assert len(parity_waivers) == 1
-	assert parity_waivers[0].kind == "standard"
-	assert parity_waivers[0].reason == (
-		"Parity is intentionally non-gating and runs only by dispatch or weekly schedule."
-	)
-	assert parity_waivers[0].approved_by == "TheTraitor0FJesus"
-	assert parity_waivers[0].reviewed_on.isoformat() == "2026-08-26"
-	assert parity_waivers[0].expires_on.isoformat() == "2027-08-26"
+	assert not manifest.waivers
 
 
 def test_documentation_checks_links_and_manifest_component_paths(tmp_path: Path) -> None:

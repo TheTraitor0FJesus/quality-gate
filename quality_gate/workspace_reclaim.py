@@ -7,7 +7,7 @@ import stat
 from pathlib import Path
 from typing import BinaryIO, cast
 
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .workspace_constants import (
 	_ACTIVE_LOCK_NAME,
 	_CLEANUP_RECORD_PREFIX,
@@ -75,7 +75,7 @@ def _reclaim_stale_workspace(
 	except FileNotFoundError:
 		_remove_orphan_ownership_record(temp_root, entry, deadline=deadline)
 		return
-	if is_link_or_reparse(metadata) or not stat.S_ISDIR(metadata.st_mode):
+	if is_symlink(metadata) or not stat.S_ISDIR(metadata.st_mode):
 		return
 	_check_workspace_deadline(deadline)
 	owner_valid, owner_identity = _has_valid_ownership_record(temp_root, entry, metadata)
@@ -373,7 +373,7 @@ def _workspace_owner_is_current(
 	except OSError:
 		return False
 	if (
-		is_link_or_reparse(current)
+		is_symlink(current)
 		or not stat.S_ISDIR(current.st_mode)
 		or not _same_file_identity(metadata, current)
 		or not _has_valid_ownership_record(

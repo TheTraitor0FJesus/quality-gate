@@ -25,7 +25,6 @@ import quality_gate.workspace_keys as workspace_keys
 from quality_gate.temp_workspace import temporary_workspace
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link publication only")
 def test_interrupted_after_staging_unlink_keeps_published_key_usable(
 	tmp_path: Path,
 ) -> None:
@@ -85,7 +84,6 @@ def test_interrupted_after_staging_unlink_keeps_published_key_usable(
 	assert key_path.lstat().st_nlink == _SINGLE_LINK_COUNT
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link publication recovery only")
 @pytest.mark.parametrize("final_action", ["intact", "staging-replaced", "replaced", "missing"])
 @pytest.mark.parametrize("staging_stat_number", [1, 2])
 def test_concurrent_key_recovery_and_publisher_cleanup_race(
@@ -151,7 +149,6 @@ def test_concurrent_key_recovery_and_publisher_cleanup_race(
 	)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link recovery only")
 def test_concurrent_public_recovery_readers_share_staging_removal(
 	tmp_path: Path,
 ) -> None:
@@ -232,7 +229,6 @@ def test_concurrent_public_recovery_readers_share_staging_removal(
 	assert key_path.lstat().st_nlink == _SINGLE_LINK_COUNT
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX hard-link publication only")
 def test_concurrent_workspace_can_read_key_during_slow_directory_fsync(
 	tmp_path: Path,
 ) -> None:
@@ -336,7 +332,7 @@ def test_concurrent_first_workspaces_share_one_complete_key(tmp_path: Path) -> N
 	coordination = tmp_path / "coordination"
 	coordination.mkdir()
 	environment = os.environ.copy()
-	environment["LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME"] = str(tmp_path / "state")
+	environment["XDG_STATE_HOME"] = str(tmp_path / "state")
 	script = "\n".join(
 		(
 			"import sys, time",

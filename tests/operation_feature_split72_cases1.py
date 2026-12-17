@@ -263,7 +263,7 @@ def test_preparation_reports_policy_and_runtime_cache_validation(
 			pass
 
 		def inspect(self, _root: Path, _identity: object) -> RuntimeInspection:
-			return RuntimeInspection(self.root / "current", self.root / "python.exe", True)
+			return RuntimeInspection(self.root / "current", self.root / "python", True)
 
 	monkeypatch.setattr(launcher, "PolicyCache", FakePolicyCache)
 	monkeypatch.setattr(launcher, "load_release_manifest", lambda _root: object())

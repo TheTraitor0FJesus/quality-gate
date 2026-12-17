@@ -8,7 +8,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +17,6 @@ from typing import Literal, cast
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import FIXTURES, _fake_candidate_snapshot
 
@@ -30,84 +29,11 @@ from quality_gate.launcher import PreparedEnvironment
 from quality_gate.operation import GateOperation
 from quality_gate.runtime import RuntimeIdentity
 
-EXPECTED_COMMAND_TIMEOUT_SECONDS = 17
-EXPECTED_GATE_TIMEOUT_SECONDS = 7
-TIMEOUT_SNAPSHOT_SECONDS = 2
-COMPLETED_SNAPSHOT_SECONDS = 5
 EXPECTED_LOOKUP_MS = 12
 EXPECTED_NATIVE_CACHE_IDENTITIES = 2
 
 
 EXPECTED_NATIVE_CACHE_EXECUTIONS = 2
-
-
-def test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-	observed: dict[str, object] = {}
-	index_digest = b"\xab" * 32
-	passed = runner.Verdict(
-		(runner.CheckResult("operation.fixture", runner.Status.PASSED, "check completed"),)
-	)
-
-	def snapshot(root: Path, **kwargs: object) -> AbstractContextManager[SimpleNamespace]:
-		operation = runner.current_operation()
-		assert operation is not None
-		observed.update(kwargs)
-		observed["operation_deadline"] = operation.deadline
-		observed["operation_cleanup"] = operation.register_cleanup
-		return nullcontext(
-			SimpleNamespace(
-				root=root,
-				repository_index=root / "index",
-				index_identity=f"git-index-sha256:{index_digest.hex()}",
-			)
-		)
-
-	monkeypatch.setattr(runner, "gate_admission", lambda: nullcontext())
-	monkeypatch.setattr(runner, "temporary_workspace", lambda *_args, **_kwargs: nullcontext())
-	monkeypatch.setattr(
-		runner,
-		"_configure_operation_budget",
-		lambda _root, operation: operation.configure_budget(30, 17),
-	)
-	monkeypatch.setattr(runner, "candidate_snapshot", snapshot)
-	monkeypatch.setattr(runner, "_check_snapshot", lambda *_args, **_kwargs: passed)
-
-	verdict = runner._run_snapshot(tmp_path)
-
-	assert observed["timeout_seconds"] == EXPECTED_COMMAND_TIMEOUT_SECONDS
-	assert observed["deadline"] == observed["operation_deadline"]
-	assert observed["register_cleanup"] == observed["operation_cleanup"]
-	assert verdict.operation is not None
-	assert verdict.operation.candidate == f"git-index-sha256:{index_digest.hex()}"
-	assert any(stage.stage == "candidate.snapshot" for stage in verdict.operation.stages)
-
-
-@pytest.mark.parametrize("snapshot_seconds", [2, 5])
-def test_review_snapshot_manifest_replaces_preliminary_budget(
-	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshot_seconds: int
-) -> None:
-	manifest = (FIXTURES / "no-python" / "quality-gate.toml").read_text(encoding="utf-8")
-	manifest = manifest.replace(
-		"gate_timeout_seconds = 600", f"gate_timeout_seconds = {snapshot_seconds}"
-	)
-	manifest = manifest.replace("command_timeout_seconds = 120", "command_timeout_seconds = 7")
-	(tmp_path / "quality-gate.toml").write_text(manifest, encoding="utf-8")
-	now = [100.0]
-	monkeypatch.setattr(operation_module.time, "monotonic", lambda: now[0])
-	gate = GateOperation(tmp_path, "check", cleanup_seconds=0)
-	gate.configure_budget(600, 120)
-	results = runner._OperationResults(tmp_path)
-	completed = False
-	with gate:
-		now[0] = 103.0
-		assert runner._load_snapshot_manifest(tmp_path, results) is not None
-		completed = True
-	assert gate.deadline == 100.0 + snapshot_seconds
-	assert gate.command_timeout_seconds == EXPECTED_GATE_TIMEOUT_SECONDS
-	assert gate.timed_out == (snapshot_seconds == TIMEOUT_SNAPSHOT_SECONDS)
-	assert completed == (snapshot_seconds == COMPLETED_SNAPSHOT_SECONDS)
 
 
 @pytest.mark.parametrize("storage,reason", [("persistent", None), ("private", "lock-busy")])
@@ -182,7 +108,7 @@ def test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_
 			release_manifest=ReleaseManifest(
 				"v4.2.0",
 				(),
-				(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+				(ExternalTool("ruff", "0.16.4", "tools/ruff", "a" * 64),),
 			),
 			runtime_identities=(
 				RuntimeIdentity(
@@ -263,7 +189,7 @@ def test_unconfirmed_engine_identity_executes_with_private_native_cache(
 			release_manifest=ReleaseManifest(
 				"v4.2.0",
 				(),
-				(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+				(ExternalTool("ruff", "0.16.4", "tools/ruff", "a" * 64),),
 			),
 			runtime_identities=(
 				RuntimeIdentity(
@@ -444,7 +370,7 @@ def test_native_cache_selection_reuses_namespace_across_git_worktrees(
 				release_manifest=ReleaseManifest(
 					"v4.2.0",
 					(),
-					(ExternalTool("ruff", "0.16.4", "tools/ruff.exe", "a" * 64),),
+					(ExternalTool("ruff", "0.16.4", "tools/ruff", "a" * 64),),
 				),
 				runtime_identities=(identity,),
 			),
@@ -519,9 +445,6 @@ def test_missing_component_path_marks_dependent_checks_not_run(
 		lambda *_args, **_kwargs: passed("repository.workflow"),
 	)
 	monkeypatch.setattr(runner, "documentation_results", lambda *_args, **_kwargs: [])
-	monkeypatch.setattr(
-		runner, "lessons_result", lambda *_args, **_kwargs: passed("lessons.learning")
-	)
 	monkeypatch.setattr(runner, "web_budget_results", lambda *_args, **_kwargs: ())
 	monkeypatch.setattr(
 		runner,
@@ -567,7 +490,6 @@ __all__ = [
 	"threading",
 	"time",
 	"ThreadPoolExecutor",
-	"AbstractContextManager",
 	"nullcontext",
 	"replace",
 	"Path",
@@ -575,7 +497,6 @@ __all__ = [
 	"cast",
 	"pytest",
 	"isolate_runner_unit_tests_from_host_gate_slots",
-	"use_long_windows_staging_limit_for_gate_temp_workspace",
 	"FIXTURES",
 	"native_cache_module",
 	"operation_module",
@@ -587,8 +508,6 @@ __all__ = [
 	"GateOperation",
 	"RuntimeIdentity",
 	"EXPECTED_NATIVE_CACHE_EXECUTIONS",
-	"test_snapshot_uses_operation_deadline_cleanup_and_candidate_identity",
-	"test_review_snapshot_manifest_replaces_preliminary_budget",
 	"test_operation_cache_selection_is_reported_without_skipping_tool",
 	"test_native_cache_selection_reuses_snapshot_independent_path_and_still_runs_tool",
 	"test_unconfirmed_engine_identity_executes_with_private_native_cache",

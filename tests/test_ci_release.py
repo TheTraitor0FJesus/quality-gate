@@ -18,7 +18,7 @@ from quality_gate.release_contract import (
 )
 
 RELEASE = "v2.0.0"
-ASSET = f"quality-gate-{RELEASE}.zip"
+ASSET = f"quality-gate-{RELEASE}-Linux.zip"
 REPOSITORY = "TheTraitor0FJesus/quality-gate"
 
 
@@ -32,7 +32,7 @@ def _archive(
 	wheel: bytes,
 	*,
 	manifest_version: str = RELEASE,
-	tool_path: str = "gitleaks.exe",
+	tool_path: str = "gitleaks",
 	unsafe_member: bool = False,
 	invalid_file_entry: bool = False,
 ) -> None:
@@ -59,7 +59,7 @@ sha256 = "{hashlib.sha256(tool).hexdigest()}"
 		archive.writestr("release.toml", release_manifest)
 		archive.writestr("quality_gate/policy/", b"")
 		archive.writestr(wheel_name, wheel)
-		archive.writestr("gitleaks.exe", tool)
+		archive.writestr("gitleaks", tool)
 		if unsafe_member:
 			archive.writestr("../escaped.txt", b"unsafe")
 
@@ -101,7 +101,7 @@ def _unified_archive(
 		tool_path = (
 			f"{name}-{tool_version}-py3-none-any.whl"
 			if name not in {"gitleaks", "biome"}
-			else {"gitleaks": "gitleaks.exe", "biome": "biome-win32-x64.exe"}[name]
+			else {"gitleaks": "gitleaks", "biome": "biome-linux-x64"}[name]
 		)
 		tools.append((name, tool_version, tool_path))
 	payloads = {file_path: f"payload:{file_path}".encode() for file_path, _kind in files}
@@ -150,8 +150,23 @@ def _mismatch_unified_member_checksum(path: Path, member_path: str) -> None:
 			)
 
 
+def test_ci_rejects_a_foreign_archive_even_with_a_matching_digest(tmp_path: Path) -> None:
+	archive = tmp_path / "quality-gate-v2.0.0-Windows.zip"
+	metadata = tmp_path / "release.json"
+	_archive(archive, *_wheel_fixture())
+	_write_metadata(metadata, _metadata(archive, asset=archive.name))
+	with pytest.raises(ci_release.CiReleaseError, match="Linux"):
+		ci_release.verify_release_asset(
+			metadata,
+			archive,
+			tmp_path / "verified",
+			expected_release=RELEASE,
+			expected_name=archive.name,
+		)
+
+
 def test_ci_release_verifier_accepts_an_exact_unified_inventory(tmp_path: Path) -> None:
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "verified"
 	_unified_archive(archive)
@@ -177,7 +192,7 @@ def test_ci_release_verifier_accepts_an_exact_unified_inventory(tmp_path: Path) 
 			"quality_gate/policy/ruff.toml",
 			"release file checksum mismatch: quality_gate/policy/ruff.toml",
 		),
-		("gitleaks.exe", "release file checksum mismatch: gitleaks.exe"),
+		("gitleaks", "release file checksum mismatch: gitleaks"),
 	],
 	ids=["wheel", "policy-file", "native-tool"],
 )
@@ -188,7 +203,7 @@ def test_ci_release_verifier_rejects_member_checksum_mismatch_before_extraction(
 	existing_target: bool,
 	tmp_path: Path,
 ) -> None:
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "member-mismatch"
 	_unified_archive(archive)
@@ -220,7 +235,7 @@ def test_ci_release_verifier_rejects_member_checksum_mismatch_before_extraction(
 def test_ci_release_verifier_accepts_archive_at_resource_bound(
 	limited_resource: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "at-bound"
 	_unified_archive(archive, compression=zipfile.ZIP_DEFLATED)
@@ -245,7 +260,7 @@ def test_ci_release_verifier_accepts_archive_at_resource_bound(
 
 	assert wheel == target / "quality_gate-2.0.6-py3-none-any.whl"
 	assert wheel.read_bytes() == b"payload:quality_gate-2.0.6-py3-none-any.whl"
-	assert (target / "gitleaks.exe").read_bytes() == b"tool:gitleaks"
+	assert (target / "gitleaks").read_bytes() == b"tool:gitleaks"
 
 
 @pytest.mark.parametrize("limited_resource", ["entries", "size"])
@@ -256,7 +271,7 @@ def test_ci_release_verifier_rejects_archive_one_over_resource_bound(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "over-bound"
 	_unified_archive(archive, compression=zipfile.ZIP_DEFLATED)
@@ -294,7 +309,7 @@ def test_ci_release_verifier_rejects_archive_one_over_resource_bound(
 
 
 def test_ci_release_verifier_rejects_an_unexpected_unified_file(tmp_path: Path) -> None:
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "unexpected"
 	_unified_archive(archive, extra_member=True)
@@ -340,13 +355,13 @@ def test_ci_release_verifier_extracts_only_a_trusted_immutable_asset(tmp_path: P
 
 	assert wheel == target / wheel_name
 	assert wheel.read_bytes() == wheel_content
-	assert (target / "gitleaks.exe").read_bytes() == b"scanner"
+	assert (target / "gitleaks").read_bytes() == b"scanner"
 
 
 def test_ci_release_verifier_rejects_an_incomplete_unified_inventory(tmp_path: Path) -> None:
 	"""The unified release cannot fall back to the historical minimal inventory."""
 
-	archive = tmp_path / "quality-gate-v2.0.6-Windows.zip"
+	archive = tmp_path / "quality-gate-v2.0.6-Linux.zip"
 	metadata = tmp_path / "release.json"
 	target = tmp_path / "incomplete"
 	wheel_name, wheel_content = _wheel_fixture()

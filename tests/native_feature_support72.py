@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
@@ -13,7 +12,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from ctypes import CDLL
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -44,28 +42,6 @@ MEASUREMENT_EXPECTED_TOOL_RUNS = (MEASUREMENT_WARM_RUNS + 2) * 2
 MEASUREMENT_SOURCE_MTIME_NS = 1_700_000_000_000_000_000
 
 
-def short_native_cache_root(
-	tmp_path: Path,
-	label: str = "cache",
-	*,
-	cache_temp_root: Path,
-) -> Path:
-	"""Keep subprocess caches short and inside the fixture-owned temporary root."""
-	session_root = cache_temp_root
-	test_path = tmp_path.as_posix()
-	digest = hashlib.sha256(f"{test_path}:{label}".encode()).digest()[:4]
-	token = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
-	return session_root / token
-
-
-@pytest.fixture(autouse=True)
-def use_long_windows_staging_limit_for_test_sandbox(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	if os.name == "nt":
-		monkeypatch.setattr(native_cache_module, "_WINDOWS_MAX_PATH", 32767)
-
-
 def _identity(
 	*,
 	tool: Literal["ruff", "mypy"] = "ruff",
@@ -73,7 +49,7 @@ def _identity(
 	effective_options: tuple[str, ...] = ("check", "--config=ruff.toml"),
 ) -> NativeToolCacheIdentity:
 	return NativeToolCacheIdentity(
-		repository="C:/repositories/quality-gate",
+		repository="/repositories/quality-gate",
 		engine=EngineIdentity("source", "4.2.0", "a" * 64),
 		runtime_fingerprint=runtime_fingerprint,
 		tool=tool,
@@ -81,7 +57,7 @@ def _identity(
 		tool_digest="a" * 64 if tool == "ruff" else "b" * 64,
 		policy_release="v4.2.0",
 		policy_digest="c" * 64,
-		platform="win32-amd64",
+		platform="linux-x86_64",
 		python_version="3.11",
 		effective_options=effective_options,
 		import_roots=("quality_gate",),
@@ -149,47 +125,6 @@ def _assert_persistent_mypy_run(
 	return str(rows[0]["namespace_id"])
 
 
-def _open_file_without_shared_reads(path: Path) -> tuple[CDLL, object]:
-	"""Hold a Windows source handle that prevents Ruff from reopening the file."""
-	import ctypes
-	from ctypes import wintypes
-
-	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined, unused-ignore]
-	create_file = kernel32.CreateFileW
-	create_file.argtypes = [
-		wintypes.LPCWSTR,
-		wintypes.DWORD,
-		wintypes.DWORD,
-		wintypes.LPVOID,
-		wintypes.DWORD,
-		wintypes.DWORD,
-		wintypes.HANDLE,
-	]
-	create_file.restype = ctypes.c_void_p
-	handle = create_file(
-		str(path),
-		0x80000000,
-		0,
-		None,
-		3,
-		0x80,
-		None,
-	)
-	if handle == ctypes.c_void_p(-1).value or handle is None:
-		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
-	return kernel32, handle
-
-
-def _close_file_handle(kernel32: CDLL, handle: object) -> None:
-	import ctypes
-
-	close_handle = kernel32.CloseHandle
-	close_handle.argtypes = [ctypes.c_void_p]
-	close_handle.restype = ctypes.c_int
-	if not close_handle(handle):
-		raise ctypes.WinError(ctypes.get_last_error())  # type: ignore[attr-defined, unused-ignore]
-
-
 def _native_tool_command_templates(
 	prepared: PreparedEnvironment,
 	python: Path,
@@ -202,7 +137,9 @@ def _native_tool_command_templates(
 				"check",
 				"--config",
 				str(prepared.policy_root / "quality_gate" / "policy" / "ruff.toml"),
-				"src",
+				# Pass tracked targets explicitly: the runner stores snapshots under ignored temp/.
+				"src/__init__.py",
+				"src/module.py",
 			],
 		),
 		(
@@ -413,13 +350,11 @@ __all__ = [
 	"_NativeToolRunRecorder",
 	"_assert_native_cache_measurements",
 	"_assert_persistent_mypy_run",
-	"_close_file_handle",
 	"_collect_native_cache_measurements",
 	"_execute_measured_snapshot",
 	"_identity",
 	"_mypy_tool_command_templates",
 	"_native_tool_command_templates",
-	"_open_file_without_shared_reads",
 	"_prepared_with_fixture_dependencies",
 	"_tool_finding_text",
 	"_write_native_cache_measurement_report",
@@ -443,5 +378,4 @@ __all__ = [
 	"subprocess",
 	"sys",
 	"time",
-	"use_long_windows_staging_limit_for_test_sandbox",
 ]

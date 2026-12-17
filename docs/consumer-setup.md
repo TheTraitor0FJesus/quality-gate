@@ -43,6 +43,13 @@ SHA that selects the workflow implementation. Update the policy release and ever
 Gate workflow SHA together in one reviewed consumer change. A policy change alone does not update
 the CI workflow, and a workflow change alone does not select a new policy.
 
+A provider source update or Linux-only future release does not rewrite existing consumer pins or
+installed engines. An existing Windows installation continues to use its already published,
+pinned version until its owner migrates it; previously published releases retain their published
+behavior. New Provider releases support Linux only.
+The canonical caller template has no runner override; its pinned Provider workflow selects the
+supported runner. Adoption still requires a published compatible policy/workflow pair.
+
 After a published release, the consumer rollout workflow can open or refresh a pull request for
 registered consumers. An existing managed PR retains its number and branch when refreshed to the
 newest release. Rollout normalizes managed settings in the common ancestor, current default branch

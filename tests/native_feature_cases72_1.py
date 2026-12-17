@@ -61,9 +61,6 @@ from native_feature_support72 import (
 	_assert_persistent_mypy_run as _assert_persistent_mypy_run,
 )
 from native_feature_support72 import (
-	_close_file_handle as _close_file_handle,
-)
-from native_feature_support72 import (
 	_collect_native_cache_measurements as _collect_native_cache_measurements,
 )
 from native_feature_support72 import (
@@ -80,9 +77,6 @@ from native_feature_support72 import (
 )
 from native_feature_support72 import (
 	_NativeToolRunRecorder as _NativeToolRunRecorder,
-)
-from native_feature_support72 import (
-	_open_file_without_shared_reads as _open_file_without_shared_reads,
 )
 from native_feature_support72 import (
 	_prepared_with_fixture_dependencies as _prepared_with_fixture_dependencies,
@@ -153,9 +147,6 @@ from native_feature_support72 import (
 from native_feature_support72 import (
 	time as time,
 )
-from native_feature_support72 import (
-	use_long_windows_staging_limit_for_test_sandbox,
-)
 
 READ_ONLY_DIRECTORY_MODE = 0o500
 READ_ONLY_FILE_MODE = 0o400
@@ -215,9 +206,8 @@ def test_persistent_native_tool_workspace_reuses_stable_root_and_content_mtime(
 				)
 				assert not source_directory_mode & stat.S_IWRITE
 				assert not source_file_mode & stat.S_IWRITE
-				if os.name != "nt":
-					assert source_directory_mode == READ_ONLY_DIRECTORY_MODE
-					assert source_file_mode == READ_ONLY_FILE_MODE
+				assert source_directory_mode == READ_ONLY_DIRECTORY_MODE
+				assert source_file_mode == READ_ONLY_FILE_MODE
 		staged_root = selection.path / "_s" / "c"
 		assert not staged_root.exists()
 		assert (selection.path / "_s" / "p").is_dir()
@@ -257,7 +247,6 @@ def test_source_cleanup_failure_does_not_override_successful_tool(
 def test_operation_owns_native_source_workspace_until_shared_cleanup(
 	tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-	# The supervised child uses the real Windows path limit, unlike in-process fixtures.
 	cache = NativeToolCache(tmp_path_factory.mktemp("nc"))
 	identity = _identity()
 	private_cache = tmp_path / "private-cache"
@@ -501,8 +490,3 @@ def test_stale_source_recovery_rechecks_stage_parent_identity_before_deletion(
 
 	assert (stage_parent / "c" / "foreign.txt").read_text(encoding="utf-8") == "preserve"
 	assert (preserved_stage / "c" / "partial-copy").read_text(encoding="utf-8") == "stale"
-
-
-__all__ = [
-	"use_long_windows_staging_limit_for_test_sandbox",
-]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import hashlib
 import os
 import re
@@ -13,9 +14,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
-from importlib import import_module
 from pathlib import Path
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO
 
 from .distribution import default_cache_root
 
@@ -28,8 +28,6 @@ RELEASE_CONTROL_WAIT_SECONDS = 0.5
 _SLOT_LOCK_NAME = ".gate-admission-{slot}.lock"
 _CONTROL_LOCK_NAME = ".gate-admission-control.lock"
 _RECORD_SIZE = 128
-# Windows denies second-handle access to the locked byte range.
-_SLOT_LOCK_OFFSET = _RECORD_SIZE
 _LEASE_ROOT_ENVIRONMENT = "QUALITY_GATE_ADMISSION_ROOT"
 _LEASE_SLOT_ENVIRONMENT = "QUALITY_GATE_ADMISSION_SLOT"
 _LEASE_PROOF_ENVIRONMENT = "QUALITY_GATE_ADMISSION_TOKEN"
@@ -55,22 +53,6 @@ class AdmissionError(RuntimeError):
 
 class AdmissionConfigurationError(AdmissionError):
 	"""A local queue setting or inherited admission identity is invalid."""
-
-
-class _PosixLockModule(Protocol):
-	LOCK_EX: int
-	LOCK_NB: int
-	LOCK_UN: int
-
-	def flock(self, descriptor: int, operation: int) -> None: ...
-
-
-class _WindowsLockModule(Protocol):
-	LK_LOCK: int
-	LK_NBLCK: int
-	LK_UNLCK: int
-
-	def locking(self, descriptor: int, mode: int, nbytes: int) -> None: ...
 
 
 @dataclass(slots=True)
@@ -135,7 +117,7 @@ def _slot_path(root: Path, slot: int) -> Path:
 def _open_lock_file(path: Path) -> BinaryIO:
 	if path.is_symlink():
 		raise OSError(f"refusing a symbolic link used as a gate admission lock: {path}")
-	flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
+	flags = os.O_RDWR | os.O_CREAT
 	if hasattr(os, "O_NOFOLLOW"):
 		flags |= os.O_NOFOLLOW
 	descriptor = os.open(path, flags, 0o600)
@@ -158,26 +140,18 @@ def _open_lock_file(path: Path) -> BinaryIO:
 
 
 def _is_lock_contention(error: OSError) -> bool:
-	if error.errno in {
+	return error.errno in {
 		errno.EACCES,
 		errno.EAGAIN,
 		errno.EBUSY,
 		getattr(errno, "EDEADLK", errno.EBUSY),
 		getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
-	}:
-		return True
-	return getattr(error, "winerror", None) in {33, 36}
+	}
 
 
-def _try_lock(handle: BinaryIO, *, lock_offset: int = 0) -> bool:
-	handle.seek(lock_offset)
+def _try_lock(handle: BinaryIO) -> bool:
 	try:
-		if os.name == "nt":
-			msvcrt = cast(_WindowsLockModule, import_module("msvcrt"))
-			msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-		else:
-			fcntl = cast(_PosixLockModule, import_module("fcntl"))
-			fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+		fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 	except OSError as error:
 		if _is_lock_contention(error):
 			return False
@@ -185,10 +159,10 @@ def _try_lock(handle: BinaryIO, *, lock_offset: int = 0) -> bool:
 	return True
 
 
-def _try_open_locked_file(path: Path, *, lock_offset: int = 0) -> BinaryIO | None:
+def _try_open_locked_file(path: Path) -> BinaryIO | None:
 	handle = _open_lock_file(path)
 	try:
-		if _try_lock(handle, lock_offset=lock_offset):
+		if _try_lock(handle):
 			return handle
 	except BaseException:
 		handle.close()
@@ -198,18 +172,12 @@ def _try_open_locked_file(path: Path, *, lock_offset: int = 0) -> BinaryIO | Non
 
 
 def _try_open_slot(root: Path, slot: int) -> BinaryIO | None:
-	return _try_open_locked_file(_slot_path(root, slot), lock_offset=_SLOT_LOCK_OFFSET)
+	return _try_open_locked_file(_slot_path(root, slot))
 
 
-def _unlock(handle: BinaryIO, *, lock_offset: int = 0) -> None:
+def _unlock(handle: BinaryIO) -> None:
 	try:
-		handle.seek(lock_offset)
-		if os.name == "nt":
-			msvcrt = cast(_WindowsLockModule, import_module("msvcrt"))
-			msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-		else:
-			fcntl = cast(_PosixLockModule, import_module("fcntl"))
-			fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+		fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 	finally:
 		handle.close()
 
@@ -232,7 +200,6 @@ def _clear_lease(handle: BinaryIO) -> None:
 
 def _read_lease(path: Path) -> tuple[int, str] | None:
 	try:
-		# Buffered read-ahead can touch the following Windows-locked byte.
 		with path.open("rb", buffering=0) as stream:
 			raw = stream.read(_RECORD_SIZE)
 	except FileNotFoundError:
@@ -287,7 +254,7 @@ def _inherited_lease(root: Path, slot: int, token: str) -> _Lease | None:
 	try:
 		slot_handle = _try_open_slot(root, slot)
 		if slot_handle is not None:
-			_unlock(slot_handle, lock_offset=_SLOT_LOCK_OFFSET)
+			_unlock(slot_handle)
 			return None
 		record = _read_lease(_slot_path(root, slot))
 		digest = hashlib.sha256(token.encode("ascii")).hexdigest()
@@ -312,7 +279,7 @@ def _try_admission(root: Path) -> _Lease | None:
 				_write_lease(slot_handle, token)
 				return _Lease(root, slot, token, slot_handle)
 			except BaseException:
-				_unlock(slot_handle, lock_offset=_SLOT_LOCK_OFFSET)
+				_unlock(slot_handle)
 				raise
 		return None
 	finally:
@@ -400,11 +367,9 @@ def _wait_for_control(root: Path) -> BinaryIO | None:
 		time.sleep(min(POLL_INTERVAL_SECONDS, remaining))
 
 
-def _unlock_preserving_error(
-	handle: BinaryIO, error: BaseException | None, *, lock_offset: int = 0
-) -> BaseException | None:
+def _unlock_preserving_error(handle: BinaryIO, error: BaseException | None) -> BaseException | None:
 	try:
-		_unlock(handle, lock_offset=lock_offset)
+		_unlock(handle)
 	# Continue lock cleanup even when the primary operation was cancelled.
 	except BaseException as unlock_error:  # noqa: BLE001
 		return error or unlock_error
@@ -423,9 +388,7 @@ def _release(lease: _Lease) -> None:
 	# Retain cancellation while completing best-effort lease and lock cleanup.
 	except BaseException as error:  # noqa: BLE001
 		release_error = error
-	release_error = _unlock_preserving_error(
-		lease.handle, release_error, lock_offset=_SLOT_LOCK_OFFSET
-	)
+	release_error = _unlock_preserving_error(lease.handle, release_error)
 	if control is not None:
 		release_error = _unlock_preserving_error(control, release_error)
 	if release_error is not None:

@@ -2,6 +2,9 @@
 
 The [Linux launcher](../quality_gate/install.py) shares the command parser with [cli.py](../quality_gate/cli.py).
 See [concepts](concepts.md) for engine selection, candidates and results.
+The installed launcher and bootstrap support Linux x86-64 execution, including WSL and Linux
+containers. Native Windows and macOS are unsupported; the launcher rejects them rather than
+dispatching to Linux-specific operations. Linux ARM64 distribution is not currently supported.
 
 ## Invocation
 
@@ -105,9 +108,8 @@ See [candidate scope](concepts.md#candidates-and-working-tree-feedback).
 quality-gate [--root ROOT] audit [--verbose]
 ```
 
-Runs onboarding checks, reachable-history secrets and lesson completion. Requires
-complete history and prepared prerequisites. See [verification](concepts.md#readiness-and-verification)
-and [lessons](lessons.md).
+Runs onboarding checks and reachable-history secret analysis. Requires complete history
+and prepared prerequisites. See [verification](concepts.md#readiness-and-verification).
 
 ## format
 

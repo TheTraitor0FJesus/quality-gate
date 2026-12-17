@@ -22,7 +22,7 @@ import pytest
 from quality_gate.contracts import load_manifest
 from quality_gate.distribution import ReleaseManifest, default_cache_root, verify_release
 from quality_gate.edit_type_environment import MYPY_DEPENDENCIES
-from quality_gate.path_safety import is_link_or_reparse
+from quality_gate.path_safety import is_symlink
 from quality_gate.release_contract import UNIFIED_RELEASE, UNIFIED_RELEASE_PACKAGE_VERSION
 from quality_gate.runtime import RuntimeManager
 
@@ -80,11 +80,7 @@ def typing_environment(typing_policy: Path) -> Iterator[Path]:
 			check=False,
 		)
 		assert completed.returncode == 0, "Fixture venv preparation failed."
-		site = root / (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		site = root / f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 		release = verify_release(typing_policy)
 		wheels = [typing_policy / tool.path for tool in release.tools if tool.name == "mypy"]
 		wheels.extend(
@@ -178,22 +174,7 @@ def candidate_typing_cache(
 
 def _candidate_typing_cache_parent(typing_policy: Path) -> Path:
 	cache_parent = typing_policy.parent.parent
-	if os.name == "nt":
-		temp_parent = Path(tempfile.gettempdir()).parent
-		try:
-			temp_parent_identity = temp_parent.lstat()
-		except OSError:
-			temp_parent_identity = None
-		if (
-			temp_parent_identity is not None
-			and not is_link_or_reparse(temp_parent_identity)
-			and temp_parent.is_dir()
-			and os.access(temp_parent, os.W_OK)
-			and len(os.fspath(temp_parent)) < len(os.fspath(cache_parent))
-		):
-			# Keep the candidate runtime short enough for Windows to open mypy's typeshed files.
-			cache_parent = temp_parent
-	if is_link_or_reparse(cache_parent.lstat()) or not cache_parent.is_dir():
+	if is_symlink(cache_parent.lstat()) or not cache_parent.is_dir():
 		raise AssertionError("Candidate typing cache requires an ordinary parent directory.")
 	return cache_parent
 
@@ -358,7 +339,6 @@ def invoke_candidate_wheel(
 			**os.environ,
 			"PYTHONPATH": str(wheel),
 			"PYTHONDONTWRITEBYTECODE": "1",
-			"LOCALAPPDATA": str(cache.parent / "cli-user-cache"),
 			"XDG_CACHE_HOME": str(cache.parent / "cli-user-cache"),
 		},
 		input=json.dumps(payload).encode(),
@@ -448,11 +428,7 @@ def _prepare_candidate_runtime(root: Path, cache: Path, environment: Path) -> Pa
 	component = manifest.python[0]
 
 	def install(python: Path, _root: Path, _inputs: tuple[str, ...]) -> None:
-		site = (
-			"Lib/site-packages"
-			if os.name == "nt"
-			else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
-		)
+		site = f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
 		shutil.copytree(environment / site, python.parent.parent / site, dirs_exist_ok=True)
 
 	return RuntimeManager(cache).ensure(root, manifest, component, install=install).path

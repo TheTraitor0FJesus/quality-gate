@@ -61,7 +61,7 @@ The provider source policy pin is independent of the product release.
 N/A — the package has no persisted runtime data.
 
 ## Delivery/runtime
-Linux and Windows package assets remain the delivery format.
+The Linux archive remains the delivery format.
 """,
 		encoding="utf-8",
 	)

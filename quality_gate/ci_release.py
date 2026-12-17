@@ -145,7 +145,6 @@ def _extract_verified_archive(
 	archive_path: Path,
 	target: Path,
 	expected_release: str,
-	platform: str | None,
 	expected_source: str | None = None,
 ) -> tuple[dict[str, Any], str]:
 	try:
@@ -201,7 +200,7 @@ def _extract_verified_archive(
 					expected_release,
 					file_entries,
 					tool_entries,
-					platform=platform,
+					platform="linux",
 					actual_paths=archive_paths,
 				)
 			except ReleaseInventoryError as error:
@@ -240,6 +239,8 @@ def verify_release_asset(
 ) -> Path:
 	"""Verify and extract one immutable release asset, then return its wheel path."""
 
+	if expected_name != f"quality-gate-{expected_release}-Linux.zip":
+		raise CiReleaseError("expected the exact Linux release archive")
 	try:
 		metadata = _object(json.loads(metadata_path.read_text(encoding="utf-8")), "release")
 	except (OSError, UnicodeError, json.JSONDecodeError) as error:
@@ -251,15 +252,8 @@ def verify_release_asset(
 		raise CiReleaseError("release archive is unreadable") from error
 	if actual_digest != expected_digest:
 		raise CiReleaseError("immutable release archive digest mismatch")
-	platform = (
-		"linux"
-		if expected_name.endswith("-Linux.zip")
-		else "windows"
-		if expected_name.endswith("-Windows.zip")
-		else None
-	)
 	release, wheel_path = _extract_verified_archive(
-		archive_path, target, expected_release, platform, expected_source
+		archive_path, target, expected_release, expected_source
 	)
 	_prepare_tools(release, target)
 	return target / wheel_path

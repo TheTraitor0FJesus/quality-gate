@@ -22,7 +22,7 @@ def test_writer_to_displaced_original_can_recover_its_edit(
 	link = os.link
 	alias = consumer / "writer"
 	link(version, alias)
-	writer = alias.open("ab") if os.name != "nt" else None
+	writer = alias.open("ab")
 
 	def install(
 		source: str,
@@ -33,12 +33,8 @@ def test_writer_to_displaced_original_can_recover_its_edit(
 		follow_symlinks: bool = True,
 	) -> None:
 		if Path(target).name == version.name:
-			if writer is not None:
-				writer.write(b"# user edit")
-				writer.flush()
-			else:
-				with alias.open("ab") as stream:
-					stream.write(b"# user edit")
+			writer.write(b"# user edit")
+			writer.flush()
 			alias.unlink()
 		link(
 			source,
@@ -52,8 +48,7 @@ def test_writer_to_displaced_original_can_recover_its_edit(
 	try:
 		assert _run(monkeypatch, consumer, operation) == _INVALID
 	finally:
-		if writer is not None:
-			writer.close()
+		writer.close()
 	assert "concurrent edit" in capsys.readouterr().out
 	assert any(
 		path.read_bytes().endswith(b"# user edit")
@@ -96,7 +91,6 @@ def test_replaced_journal_prevents_success(
 	assert (consumer / "retained").is_file()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows holds the directory against rename")
 def test_state_moved_before_journal_install_keeps_plan_with_lock(
 	consumer: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

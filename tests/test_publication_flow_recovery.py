@@ -114,7 +114,7 @@ def test_recovery_dispatch_refuses_a_nondefault_tooling_branch() -> None:
 def test_matching_draft_without_tag_resumes_after_tag_creation() -> None:
 	api = GitHub()
 	publisher, artifact_id = _ready(api)
-	api.fail_upload = "package-windows-2.1.0.zip"
+	api.fail_upload = "package-linux-container-2.1.0.zip"
 	with pytest.raises(PublicationError, match="interrupted"):
 		publisher.publish(7, artifact_id)
 	del api.tags["v2.1.0"]
@@ -158,7 +158,7 @@ def test_rerun_accepts_reused_successful_jobs_with_their_attempt_one_evidence() 
 	_, candidate_artifact_id = _ready(api, evidence_wait_seconds=0.05, evidence_poll_seconds=0.001)
 	api.run_overrides["run_attempt"] = 2
 	for job in api.jobs:
-		if job.get("name") in {"Build linux", "Build windows"}:
+		if job.get("name") in {"Build linux", "Build linux-container"}:
 			job["run_attempt"] = 2
 	publisher = _publisher(api, attempt=2, evidence_wait_seconds=0.05, evidence_poll_seconds=0.001)
 
@@ -173,7 +173,7 @@ def test_rerun_accepts_reused_job_with_a_new_github_job_id() -> None:
 	_, candidate_artifact_id = _ready(api, evidence_wait_seconds=0.05, evidence_poll_seconds=0.001)
 	api.run_overrides["run_attempt"] = 2
 	for job in api.jobs:
-		if job.get("name") in {"Build linux", "Build windows"}:
+		if job.get("name") in {"Build linux", "Build linux-container"}:
 			job["id"] = cast(int, job["id"]) + 1000
 			job["run_attempt"] = 2
 	publisher = _publisher(api, attempt=2, evidence_wait_seconds=0.05, evidence_poll_seconds=0.001)
@@ -254,7 +254,7 @@ def test_attempt_one_evidence_does_not_match_a_new_attempt_two_job() -> None:
 	_, candidate_artifact_id = _ready(api, evidence_wait_seconds=0.05, evidence_poll_seconds=0.001)
 	api.run_overrides["run_attempt"] = 2
 	for job in api.jobs:
-		if job.get("name") in {"Build linux", "Build windows"}:
+		if job.get("name") in {"Build linux", "Build linux-container"}:
 			job.update(
 				{
 					"run_attempt": 2,

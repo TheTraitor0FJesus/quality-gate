@@ -211,7 +211,7 @@ must be reviewed/reissued for its exact target and actual digest. There is no
 compatibility alias accepting the broken digest. This persisted-waiver migration
 requires MAJOR v3.0.0 relative to v2.6.2. Old immutable engines remain
 unchanged; same-release comparisons must identify this historical discrepancy
-separately from detector/path parity. Release preparation and consumer rollout
+separately from detector/path comparison. Release preparation and consumer rollout
 must explicitly carry this correction. Local candidate tests do not authorize
 immutable publication or host activation.
 

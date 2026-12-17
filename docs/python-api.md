@@ -117,43 +117,6 @@ component verification fingerprint. Supply a validated identity produced by the 
 Different fingerprints can refer to one prepared environment. Use `RuntimeManager.path_for` to
 locate it.
 
-## Lesson
-
-`Lesson(id, status, incident, expected_layer, miss_cause, adaptation, evidence, path)`
-is one parsed incident. Its completion property requires adaptation and evidence.
-The status label alone does not establish completion. See [lesson format](lessons.md).
-
-## LessonError
-
-`LessonError(message, *, path=None)` identifies malformed or unreadable lesson input.
-A malformed collection cannot establish readiness.
-
-## load_lessons
-
-`load_lessons(root=".") -> tuple[Lesson, ...]` reads bounded incident Markdown files
-and rejects malformed or duplicate records. An absent directory returns no lessons.
-See [lessons.py](../quality_gate/lessons.py).
-
-## lessons_result
-
-`lessons_result(root=".", *, is_complete_required=False, check_id="lessons.learning")`
-returns a `CheckResult`. Ordinary checks retain open records; audit requires completion.
-
-## release_readiness
-
-`release_readiness(root=".") -> CheckResult` requires complete, readable lessons under
-the release check ID. It does not run other release obligations.
-
-## ensure_release_ready
-
-`ensure_release_ready(root=".") -> None` raises `ReleaseBlocked` when lesson readiness
-fails. Consumer policy sync deliberately does not invoke this release controller.
-
-## ReleaseBlocked
-
-`ReleaseBlocked` reports a lesson-readiness failure. Passing this one boundary does
-not authorize publication. See the [release procedure](release.md).
-
 ## secret_candidate_result
 
 `secret_candidate_result(root, manifest, prepared) -> CheckResult` scans materialized

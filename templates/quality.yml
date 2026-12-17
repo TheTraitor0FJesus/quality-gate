@@ -21,4 +21,5 @@ jobs:
       contents: read
       pull-requests: read
       actions: read
+    # The default runner is Linux x86-64. Any runner-os override must provide the same platform.
     uses: TheTraitor0FJesus/quality-gate/.github/workflows/quality.yml@<40-character-commit-sha>

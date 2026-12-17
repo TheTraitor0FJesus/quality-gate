@@ -7,7 +7,7 @@ import stat
 from . import runner as _runner
 from .edit_protocol import EditError
 from .edit_type_inputs import assert_deadline
-from .path_safety import is_link_or_reparse
+from .path_safety import is_symlink
 from .python_scope import PythonScope, resolve_scope
 
 
@@ -30,7 +30,7 @@ def _python_paths(root: _runner.Path, deadline: float) -> tuple[str, ...]:
 			if size > snapshot._MAX_INDEX_PATH_BYTES or path_bytes > snapshot._MAX_DISCOVERY_BYTES:
 				raise EditError("limits")
 			metadata = child.lstat()
-			if is_link_or_reparse(metadata):
+			if is_symlink(metadata):
 				if child.suffix.casefold() in {".py", ".pyi"} or not _safe_non_python_file_link(
 					root, child
 				):

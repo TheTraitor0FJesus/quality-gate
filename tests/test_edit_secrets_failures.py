@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -144,7 +143,7 @@ def test_corrupt_release_is_not_repaired_or_quarantined(tmp_path: Path, policy_r
 	cache = tmp_path / "cache"
 	release = cache / "releases" / policy_root.name
 	shutil.copytree(policy_root, release)
-	(release / ("gitleaks.exe" if os.name == "nt" else "gitleaks")).write_bytes(b"corrupt")
+	(release / "gitleaks").write_bytes(b"corrupt")
 	project = tmp_path / "project"
 	project.mkdir()
 	(project / "file.py").write_bytes(b"ordinary text\n")

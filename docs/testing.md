@@ -13,7 +13,7 @@ before replacing runtimes or removing a checkout. `setup` supplies pytest and, w
 | PR to the default branch | Proposed merge and PR history | Same merge, fresh or verified baseline |
 | Manual Quality Gate dispatch | Full candidate quality | All applicable tests, fresh |
 | Ordinary default-branch push or merge | Candidate and newly reachable history | All applicable tests, fresh or verified baseline |
-| Product verification before publication | Installed candidate audit | Exact source and candidate policy on Windows and Linux |
+| Product verification before publication | Installed candidate audit | Exact source and candidate policy on Linux |
 
 The pinned planner verifies the current PR base, head, merge SHA and ordered parents before
 component setup. Quality and independent pytest can then run in parallel. The candidate secret
@@ -155,8 +155,8 @@ the verified release and a prepared runtime; source declarations do not establis
 v5.0.0 and v5.0.1, do not supply coverage. Runtime identity and readiness retain their existing
 meaning; readiness alone does not prove coverage availability under an older policy.
 
-The release lock supplies Windows x64 and Linux x64 coverage wheels for CPython 3.12,
-matching the existing product build seams. Coverage itself requires Python 3.11 or newer.
+The release lock supplies the supported Linux x86-64 coverage wheel for CPython 3.12.
+Coverage itself requires Python 3.11 or newer.
 An incompatible interpreter or artifact fails existing offline policy/tool installation.
 Setup does not substitute a downloaded coverage version.
 
@@ -235,5 +235,5 @@ remain independent. Gate does not execute examples or establish behavioral succe
 Concept relevance, prose and complete conceptual cross-linking remain review responsibilities.
 The contract describes project integration limits and explicit not-applicable reasons.
 
-Windows and Linux installed-candidate qualification remains part of the existing merged-source
-release workflow. Local focused fixtures and a PR check do not establish publication or fleet activation.
+Linux installed-candidate qualification remains part of the merged-source release workflow.
+Local focused fixtures and a PR check do not establish publication or fleet activation.

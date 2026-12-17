@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import sys
 import tomllib
@@ -56,7 +55,7 @@ def _web_policy(tmp_path: Path, *, binary: bytes | None = None) -> Path:
 	shutil.copytree(runner.POLICY_DIR, policy_dir, copy_function=shutil.copyfile)
 	if binary is not None:
 		inventory = tomllib.loads((policy_dir / "biome.toml").read_text())
-		platform = "windows-x64" if os.name == "nt" else "linux-x64"
+		platform = "linux-x64"
 		entry = inventory["biome"]["platforms"][platform]
 		binary_path = policy_root / entry["path"]
 		binary_path.write_bytes(binary)
@@ -143,7 +142,7 @@ def _web_prepared(policy_root: Path) -> SimpleNamespace:
 	policy = tomllib.loads((policy_root / "quality_gate" / "policy" / "biome.toml").read_text())[
 		"biome"
 	]
-	platform = "windows-x64" if os.name == "nt" else "linux-x64"
+	platform = "linux-x64"
 	binary = policy["platforms"][platform]
 	return SimpleNamespace(
 		policy_root=policy_root,

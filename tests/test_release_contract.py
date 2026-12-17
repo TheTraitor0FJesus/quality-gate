@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-import quality_gate.distribution as distribution
 from quality_gate.distribution import DistributionError, verify_release
 from quality_gate.release_contract import (
 	UNIFIED_RELEASE,
@@ -92,8 +90,13 @@ def _write_complete_release(root: Path, platform: str, package_version: str = "2
 	(root / "release.toml").write_text("\n".join(manifest), encoding="utf-8")
 
 
-@pytest.mark.parametrize("platform", ["linux", "windows"])
-def test_unified_release_inventory_is_exact_for_each_platform(platform: str) -> None:
+def test_unsupported_platform_cannot_authorize_an_inventory() -> None:
+	with pytest.raises(ReleaseInventoryError, match="unsupported release platform"):
+		validate_release_inventory("v2.0.6", _files("2.0.6"), _tools("windows"), platform="windows")
+
+
+def test_unified_release_inventory_is_exact_for_linux() -> None:
+	platform = "linux"
 	validate_release_inventory(
 		"v2.0.6",
 		_files(),
@@ -103,8 +106,8 @@ def test_unified_release_inventory_is_exact_for_each_platform(platform: str) -> 
 	)
 
 
-@pytest.mark.parametrize("platform", ["linux", "windows"])
-def test_previous_unified_release_inventory_remains_supported(platform: str) -> None:
+def test_previous_unified_release_inventory_remains_supported() -> None:
+	platform = "linux"
 	validate_release_inventory(
 		"v2.0.5",
 		_files("2.0.5"),
@@ -114,8 +117,8 @@ def test_previous_unified_release_inventory_remains_supported(platform: str) -> 
 	)
 
 
-@pytest.mark.parametrize("platform", ["linux", "windows"])
-def test_current_unified_release_inventory_is_exact_for_each_platform(platform: str) -> None:
+def test_current_unified_release_inventory_is_exact_for_linux() -> None:
+	platform = "linux"
 	validate_release_inventory(
 		UNIFIED_RELEASE,
 		_files(UNIFIED_RELEASE_PACKAGE_VERSION),
@@ -184,7 +187,7 @@ sha256 = "{digest}"
 
 
 def test_distribution_rejects_an_unexpected_unified_release_file(tmp_path: Path) -> None:
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	_write_complete_release(tmp_path, platform)
 	(tmp_path / "unexpected.txt").write_bytes(b"unexpected")
 
@@ -192,24 +195,15 @@ def test_distribution_rejects_an_unexpected_unified_release_file(tmp_path: Path)
 		verify_release(tmp_path)
 
 
-@pytest.mark.parametrize(
-	("host_name", "artifact_platform"), [("nt", "linux"), ("posix", "windows")]
-)
-def test_distribution_rejects_a_release_for_the_wrong_platform(
-	monkeypatch: pytest.MonkeyPatch,
-	tmp_path: Path,
-	host_name: str,
-	artifact_platform: str,
-) -> None:
-	monkeypatch.setattr(distribution.os, "name", host_name)
-	_write_complete_release(tmp_path, artifact_platform)
+def test_distribution_rejects_a_release_for_the_wrong_platform(tmp_path: Path) -> None:
+	_write_complete_release(tmp_path, "windows")
 
 	with pytest.raises(DistributionError, match="path mismatch"):
 		verify_release(tmp_path)
 
 
-@pytest.mark.parametrize("platform", ["linux", "windows"])
-def test_coverage_is_required_only_in_new_release(platform: str) -> None:
+def test_coverage_is_required_only_in_new_release() -> None:
+	platform = "linux"
 	tools = _tools(platform)
 	# Historical inventories must remain byte-for-byte valid without coverage.
 	validate_release_inventory("v5.0.0", _files("5.0.0"), tools, platform=platform)
@@ -236,7 +230,7 @@ def test_coverage_inventory_rejects_substitution(version: str, path: str, messag
 
 
 def test_distribution_rejects_corrupted_coverage(tmp_path: Path) -> None:
-	platform = "windows" if os.name == "nt" else "linux"
+	platform = "linux"
 	_write_complete_release(tmp_path, platform, "5.1.0")
 	(tmp_path / "coverage-7.17.5-py3-none-any.whl").write_bytes(b"corrupted")
 	with pytest.raises(DistributionError, match=r"checksum mismatch.*coverage"):

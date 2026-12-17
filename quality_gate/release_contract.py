@@ -77,7 +77,6 @@ UNIFIED_RELEASE_POLICY_FILES = frozenset(
 )
 UNIFIED_RELEASE_PLATFORM_TOOL_PATHS = {
 	"linux": {"gitleaks": "gitleaks", "biome": "biome-linux-x64"},
-	"windows": {"gitleaks": "gitleaks.exe", "biome": "biome-win32-x64.exe"},
 }
 
 
@@ -117,7 +116,7 @@ def _wheel_identity(path: str) -> tuple[str, str] | None:
 
 def _platform_tool_paths(platform: str | None) -> dict[str, str]:
 	if platform is None:
-		return {}
+		platform = "linux"
 	try:
 		return UNIFIED_RELEASE_PLATFORM_TOOL_PATHS[platform]
 	except KeyError as error:
@@ -186,16 +185,7 @@ def _validate_tool_path(name: str, version: str, path: str, platform: str | None
 		if _wheel_identity(path) != (name, version):
 			raise ReleaseInventoryError(f"release tool path mismatch: {name}")
 		return
-	platform_paths = _platform_tool_paths(platform)
-	if platform_paths:
-		if platform_paths[name] != path:
-			raise ReleaseInventoryError(f"release tool path mismatch: {name}")
-		return
-	all_platform_paths = {
-		*UNIFIED_RELEASE_PLATFORM_TOOL_PATHS["linux"].values(),
-		*UNIFIED_RELEASE_PLATFORM_TOOL_PATHS["windows"].values(),
-	}
-	if path not in all_platform_paths:
+	if _platform_tool_paths(platform)[name] != path:
 		raise ReleaseInventoryError(f"release tool path mismatch: {name}")
 
 
@@ -252,7 +242,7 @@ def validate_release_inventory(
 	platform: str | None = None,
 	actual_paths: Sequence[str] | None = None,
 ) -> None:
-	"""Require the exact cross-platform inventory for the unified release."""
+	"""Require the exact Linux inventory for the unified release."""
 	package_version = UNIFIED_RELEASE_PACKAGE_VERSIONS.get(version)
 	if package_version is None:
 		return

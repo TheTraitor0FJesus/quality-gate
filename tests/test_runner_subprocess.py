@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from runner_operation_fixtures import (
 	isolate_runner_unit_tests_from_host_gate_slots,
-	use_long_windows_staging_limit_for_gate_temp_workspace,
 )
 from test_runner import (
 	EXPECTED_TIMEOUT_WAIT_CALLS,
@@ -40,18 +39,8 @@ def test_load_components_accepts_python_component() -> None:
 	assert components == [runner.PythonComponent(root / "app", None, None, True, (), 300)]
 
 
-def test_decode_subprocess_output_handles_windows_encoding(
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	monkeypatch.setattr(
-		runner_subprocess.locale, "getpreferredencoding", lambda _do_setlocale: "cp1251"
-	)
-
-	assert runner_subprocess.decode_subprocess_output("ошибка pip".encode("cp1251")) == "ошибка pip"
-
-
 def test_wheel_tool_runs_from_the_prepared_runtime() -> None:
-	python = Path("runtime") / "Scripts" / "python.exe"
+	python = Path("runtime") / "bin" / "python"
 	prepared = SimpleNamespace(
 		policy_root=Path("release"),
 		release_manifest=ReleaseManifest(
@@ -332,7 +321,6 @@ def test_safe_environment_isolated_from_user_python_state(
 	monkeypatch.setenv("PYTHONPATH", "user-pythonpath")
 	monkeypatch.setenv("VIRTUAL_ENV", "user-venv")
 	monkeypatch.setenv("QUALITY_GATE_POLICY_ROOT", "user-policy-root")
-	monkeypatch.setenv("LOCALAPPDATA", "parent-local-app-data")
 	monkeypatch.setenv("XDG_CACHE_HOME", "parent-xdg-cache")
 	monkeypatch.setenv("CI", "true")
 	monkeypatch.setenv("GITHUB_ACTIONS", "true")
@@ -342,12 +330,9 @@ def test_safe_environment_isolated_from_user_python_state(
 	assert environment["HOME"] == "quality-gate-temporary"
 	assert environment["TMP"] == "quality-gate-temporary"
 	assert environment["TEMP"] == "quality-gate-temporary"
-	if os.name == "nt":
-		assert environment["USERPROFILE"] == "quality-gate-temporary"
 	assert "PYTHONPATH" not in environment
 	assert "VIRTUAL_ENV" not in environment
 	assert "QUALITY_GATE_POLICY_ROOT" not in environment
-	assert "LOCALAPPDATA" not in environment
 	assert "XDG_CACHE_HOME" not in environment
 	assert "CI" not in environment
 	assert "GITHUB_ACTIONS" not in environment
@@ -447,7 +432,6 @@ __all__ = [
 	"cast",
 	"pytest",
 	"isolate_runner_unit_tests_from_host_gate_slots",
-	"use_long_windows_staging_limit_for_gate_temp_workspace",
 	"EXPECTED_TIMEOUT_WAIT_CALLS",
 	"FIXTURES",
 	"UNCHECKED_EXIT",
@@ -461,7 +445,6 @@ __all__ = [
 	"PreparedEnvironment",
 	"render",
 	"test_load_components_accepts_python_component",
-	"test_decode_subprocess_output_handles_windows_encoding",
 	"test_wheel_tool_runs_from_the_prepared_runtime",
 	"test_run_reports_non_utf8_subprocess_output",
 	"test_run_returns_decoded_stdout",

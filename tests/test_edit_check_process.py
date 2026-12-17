@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -32,7 +31,7 @@ def test_runtime_boundary_and_freshness_fail_closed(
 ) -> None:
 	(tmp_path / "example.py").write_bytes(b"value=  1\n")
 	(tmp_path / "pyproject.toml").write_bytes(b"# original\n")
-	wrapper_name = "runtime.cmd" if os.name == "nt" else "runtime"
+	wrapper_name = "runtime"
 	response = json.dumps(
 		{
 			"version": f"{sys.version_info.major}.{sys.version_info.minor}",
@@ -70,7 +69,7 @@ def test_policy_change_during_check_invalidates_result(tmp_path: Path, edit_cach
 	shutil.copytree(edit_cache / "edit-tools", cache / "edit-tools")
 	(tmp_path / "example.py").write_bytes(b"value=  1\n")
 	policy = cache / "releases/v2.4.2/quality_gate/policy/ruff.toml"
-	wrapper = tmp_path / ("runtime.cmd" if os.name == "nt" else "runtime")
+	wrapper = tmp_path / "runtime"
 	response = json.dumps(
 		{
 			"version": f"{sys.version_info.major}.{sys.version_info.minor}",
@@ -108,7 +107,7 @@ def test_setup_verifies_the_pinned_wheel_native_record(
 		members[record] = (
 			"\n".join(
 				line.split(",")[0] + ",sha256=" + "A" * 43 + "," + line.split(",")[2]
-				if line.split(",")[0].endswith(("/ruff", "/ruff.exe"))
+				if line.split(",")[0].endswith("/ruff")
 				else line
 				for line in lines
 			)
@@ -153,7 +152,7 @@ def test_result_delivery_obeys_the_same_deadline(tmp_path: Path, edit_cache: Pat
 		stdin=subprocess.PIPE,
 		stdout=subprocess.PIPE,
 		stderr=subprocess.PIPE,
-		pipesize=4096 if sys.platform == "linux" else -1,
+		pipesize=4096,
 	)
 	assert process.stdin is not None
 	process.stdin.write(json.dumps(payload).encode())
@@ -200,7 +199,7 @@ def test_gitignore_explicit_file_semantics_and_working_tree_identity(
 	path.write_bytes(b"value=  1\n")
 	ignore = tmp_path / ".gitignore"
 	ignore.write_bytes(b"example.py\n")
-	tool = next((edit_cache / "edit-tools").glob("*/ruff.exe" if os.name == "nt" else "*/ruff"))
+	tool = next((edit_cache / "edit-tools").glob("*/ruff"))
 	discovery = subprocess.run(
 		[
 			str(tool),
@@ -251,30 +250,21 @@ def test_malformed_optional_baseline_is_rejected(tmp_path: Path, baseline: objec
 	assert (exit_code, result["reason"]) == (2, "invalid_request")
 
 
-def test_junction_or_symlink_escape_is_rejected(tmp_path: Path, edit_cache: Path) -> None:
+def test_symlink_escape_is_rejected(tmp_path: Path, edit_cache: Path) -> None:
 	outside = tmp_path / "outside"
 	outside.mkdir()
 	(outside / "example.py").write_bytes(b"value=  1\n")
 	root = tmp_path / "project"
 	root.mkdir()
 	link = root / "link"
-	if os.name == "nt":
-		junction_result = subprocess.run(
-			["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True, check=False
-		)
-		assert junction_result.returncode == 0
-	else:
-		link.symlink_to(outside, target_is_directory=True)
+	link.symlink_to(outside, target_is_directory=True)
 	try:
 		payload = request(root, edit_cache, "link/example.py")
 		exit_code, result = invoke(payload)
 		assert (exit_code, result["reason"]) == (2, "unsafe_path")
 		assert (outside / "example.py").read_bytes() == b"value=  1\n"
 	finally:
-		if os.name == "nt":
-			link.rmdir()
-		else:
-			link.unlink()
+		link.unlink()
 
 
 def test_deadline_response_survives_cleanup_past_work_deadline(

@@ -4,12 +4,9 @@ import errno
 import io
 import json
 import os
-import stat
-import subprocess
 import time
-from collections.abc import Callable
 from pathlib import Path
-from typing import BinaryIO, cast
+from typing import BinaryIO
 
 import pytest
 from test_temp_workspace import (
@@ -21,7 +18,6 @@ import quality_gate.temp_workspace as temp_workspace
 import quality_gate.workspace_keys as workspace_keys
 import quality_gate.workspace_quarantine as workspace_quarantine
 import quality_gate.workspace_tree as workspace_tree
-import quality_gate.workspace_windows as workspace_windows
 from quality_gate.edit_protocol import EXIT_UNCHECKED
 from quality_gate.temp_workspace import TemporaryWorkspaceError, temporary_workspace
 
@@ -56,7 +52,6 @@ def test_removal_rescans_tree_after_repeated_nonempty_errors(
 	assert not victim.exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX quarantine uses directory descriptors")
 def test_removal_rescans_directory_when_entries_keep_appearing_after_quarantine(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
@@ -141,7 +136,6 @@ def test_temporary_workspace_cleanup_retries_each_directory_independently(
 	assert not workspace.exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows deletion uses file-handle identity")
 @pytest.mark.parametrize("entry_kind", ["file", "link", "directory"])
 def test_removal_preserves_entry_replaced_after_identity_check(
 	tmp_path: Path,
@@ -205,7 +199,6 @@ def test_removal_preserves_entry_replaced_after_identity_check(
 		assert not list(displaced.iterdir())
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX retry uses directory permissions")
 def test_removal_rechecks_identity_after_permission_retry(
 	tmp_path: Path,
 	monkeypatch: pytest.MonkeyPatch,
@@ -247,51 +240,6 @@ def test_removal_rechecks_identity_after_permission_retry(
 	assert replaced
 	assert victim.read_text(encoding="utf-8") == "foreign"
 	assert displaced.read_text(encoding="utf-8") == "owned"
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows deletion uses file-handle identity")
-def test_windows_removal_deletes_the_opened_identity_after_path_replacement(
-	tmp_path: Path,
-	monkeypatch: pytest.MonkeyPatch,
-) -> None:
-	from ctypes import wintypes
-
-	temp_root = tmp_path / "temp"
-	workspace = temp_root / "qg-windows-race"
-	workspace.mkdir(parents=True)
-	victim = workspace / "victim"
-	displaced = tmp_path / "displaced-original"
-	victim.write_text("owned", encoding="utf-8")
-	identity = victim.lstat()
-	kernel32, advapi32 = workspace_windows._windows_security_api()
-	original_create_file = cast(Callable[..., object], kernel32.CreateFileW)
-	replaced = False
-
-	def open_then_replace(*arguments: object) -> object:
-		nonlocal replaced
-		handle = original_create_file(*arguments)
-		if handle not in (None, wintypes.HANDLE(-1).value):
-			victim.replace(displaced)
-			victim.write_text("foreign", encoding="utf-8")
-			replaced = True
-		return handle
-
-	class KernelProxy:
-		def __getattr__(self, name: str) -> object:
-			if name == "CreateFileW":
-				return open_then_replace
-			return getattr(kernel32, name)
-
-	monkeypatch.setattr(
-		workspace_windows,
-		"_windows_security_api",
-		lambda: (KernelProxy(), advapi32),
-	)
-	workspace_windows._remove_by_windows_handle(victim, identity, kind="file")
-
-	assert replaced
-	assert victim.read_text(encoding="utf-8") == "foreign"
-	assert not displaced.exists()
 
 
 @pytest.mark.parametrize("replacement_kind", ["file", "link"])
@@ -395,51 +343,6 @@ def test_owned_workspace_removal_does_not_follow_a_link_target(tmp_path: Path) -
 
 	assert link is not None and not link.exists()
 	assert (target / "keep.txt").read_text(encoding="utf-8") == "outside"
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows junction boundary only")
-def test_workspace_reclamation_preserves_foreign_junction_and_target(tmp_path: Path) -> None:
-	repository = tmp_path / "repository"
-	temp_root = repository / "temp"
-	temp_root.mkdir(parents=True)
-	foreign_target = tmp_path / "foreign-target"
-	owned_target = tmp_path / "owned-target"
-	foreign_target.mkdir()
-	owned_target.mkdir()
-	(foreign_target / "keep.txt").write_text("foreign", encoding="utf-8")
-	(owned_target / "keep.txt").write_text("owned", encoding="utf-8")
-	foreign_junction = temp_root / "qg-foreign-junction"
-	created = subprocess.run(
-		["cmd.exe", "/c", "mklink", "/J", str(foreign_junction), str(foreign_target)],
-		capture_output=True,
-		check=False,
-		timeout=10,
-	)
-	if created.returncode != 0:
-		pytest.skip("junction creation is unavailable")
-	owned_junction: Path | None = None
-	with temporary_workspace(repository) as workspace:
-		owned_junction = workspace / "junction"
-		created = subprocess.run(
-			["cmd.exe", "/c", "mklink", "/J", str(owned_junction), str(owned_target)],
-			capture_output=True,
-			check=False,
-			timeout=10,
-		)
-		if created.returncode != 0:
-			pytest.skip("junction creation is unavailable")
-		metadata = owned_junction.lstat()
-		assert getattr(metadata, "st_file_attributes", 0) & getattr(
-			stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
-		)
-
-	assert owned_junction is not None and not owned_junction.exists()
-	assert foreign_junction.exists()
-	assert getattr(foreign_junction.lstat(), "st_file_attributes", 0) & getattr(
-		stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400
-	)
-	assert (foreign_target / "keep.txt").read_text(encoding="utf-8") == "foreign"
-	assert (owned_target / "keep.txt").read_text(encoding="utf-8") == "owned"
 
 
 @pytest.mark.parametrize(

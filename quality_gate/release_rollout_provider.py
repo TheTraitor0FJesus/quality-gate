@@ -38,7 +38,6 @@ def _replace_one(
 
 def _provider_updates(client: GitHub, tree: Mapping[str, str], version: str) -> dict[str, str]:
 	policy_version = f"v{_version(version)}"
-	assertion_suffix = version.replace(".", "")
 	policy_test_path = next(
 		(
 			path
@@ -54,21 +53,16 @@ def _provider_updates(client: GitHub, tree: Mapping[str, str], version: str) -> 
 		raise RolloutError("provider policy assertion test is missing")
 	paths = (
 		"quality-gate.toml",
-		"tests/fixtures/release-parity/quality-gate.toml",
 		"tests/test_integrity.py",
 	)
 	contents = {path: _mapping_file(client, tree, path) for path in paths}
 	contents[policy_test_path] = _mapping_file(client, tree, policy_test_path)
-	for path in paths[:2]:
-		current = tomllib.loads(contents[path])["quality"]["policy_release"]
-		current_version = _version(_text(current, "current policy release").removeprefix("v"))
-		if tuple(map(int, current_version.split("."))) > tuple(map(int, version.split("."))):
-			raise RolloutError("older event cannot downgrade the active provider policy")
+	current = tomllib.loads(contents["quality-gate.toml"])["quality"]["policy_release"]
+	current_version = _version(_text(current, "current policy release").removeprefix("v"))
+	if tuple(map(int, current_version.split("."))) > tuple(map(int, version.split("."))):
+		raise RolloutError("older event cannot downgrade the active provider policy")
 	contents["quality-gate.toml"] = remove_marked_waivers(
 		update_policy_release(contents["quality-gate.toml"], version)
-	)
-	contents["tests/fixtures/release-parity/quality-gate.toml"] = update_policy_release(
-		contents["tests/fixtures/release-parity/quality-gate.toml"], version
 	)
 	contents[policy_test_path] = _replace_one(
 		contents[policy_test_path],
@@ -76,13 +70,6 @@ def _provider_updates(client: GitHub, tree: Mapping[str, str], version: str) -> 
 		r'"v[0-9]+\.[0-9]+\.[0-9]+"$',
 		_keep_prefix(f'"{policy_version}"'),
 		"provider policy assertion",
-	)
-	contents["tests/test_integrity.py"] = _replace_one(
-		contents["tests/test_integrity.py"],
-		r"^(?P<prefix>[ \t]*def test_provider_self_policy_v)[0-9]+"
-		r"(?P<suffix>_uses_only_the_parity_waiver\(\) -> None:)$",
-		_keep_prefix(assertion_suffix),
-		"provider waiver test name",
 	)
 	contents["tests/test_integrity.py"] = _replace_one(
 		contents["tests/test_integrity.py"],
