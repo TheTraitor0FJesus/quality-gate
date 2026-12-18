@@ -249,7 +249,12 @@ tests_applicable = true
 
 
 def _publication(
-	archive: Path, monkeypatch: pytest.MonkeyPatch, damage: str = "", *, body: str = ""
+	archive: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	damage: str = "",
+	*,
+	body: str = "",
+	launcher: bytes = b"current",
 ) -> None:
 	import hashlib
 	import io
@@ -261,6 +266,7 @@ def _publication(
 	tag = "v5.2.0"
 	name = f"quality-gate-{tag}-Linux.zip"
 	url = f"https://github.com/{PROVIDER}/releases/download/{tag}/{name}"
+	bootstrap = url.removesuffix(name) + "quality-gate.pyz"
 	metadata = {
 		"id": 1,
 		"immutable": True,
@@ -273,7 +279,12 @@ def _publication(
 				"name": name,
 				"browser_download_url": url if damage != "platform" else url + ".exe",
 				"digest": "sha256:" + ("c" * 64 if damage == "digest" else digest),
-			}
+			},
+			{
+				"name": "quality-gate.pyz",
+				"browser_download_url": bootstrap,
+				"digest": "sha256:" + hashlib.sha256(launcher).hexdigest(),
+			},
 		],
 	}
 	responses = {
@@ -284,6 +295,11 @@ def _publication(
 		).encode(),
 		url: archive.read_bytes(),
 	}
+	if damage == "missing":
+		metadata["assets"] = [dict(name=name, browser_download_url=url, digest="sha256:" + digest)]
+		responses[f"{API}/releases/tags/{tag}"] = json.dumps(metadata).encode()
+	if launcher != b"current":
+		responses[bootstrap] = b"damaged" if damage == "tampered" else launcher
 	monkeypatch.setattr(
 		urllib.request, "urlopen", lambda address, **kw: io.BytesIO(responses[address])
 	)
@@ -310,6 +326,67 @@ def test_publication_keeps_tag_source_across_recovery(
 	assert publication.digest == hashlib.sha256(b"published bytes").hexdigest()
 
 
+@pytest.mark.parametrize("damage", ["", "tampered", "failed", "missing", "unrelated", "replace"])
+def test_install_runs_the_verified_launcher_before_replacing_both_commands(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+	import zipfile
+
+	from quality_gate import install
+
+	monkeypatch.setenv("HOME", str(tmp_path))
+	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+	target = tmp_path / ".local/bin/quality-gate"
+	target.parent.mkdir(parents=True)
+	editor = target.with_name("quality-gate-edit")
+	old = install.HEADER + b"old"
+	target.write_bytes(old)
+	editor.write_bytes(b"unrelated" if damage == "unrelated" else old)
+	monkeypatch.setattr(sys, "argv", [str(target), "install"])
+	archive = tmp_path / "release.zip"
+	archive.write_bytes(b"engine")
+	pyz = tmp_path / "new.pyz"
+	with zipfile.ZipFile(pyz, "w") as bundle:
+		bundle.writestr(
+			"__main__.py",
+			"import sys, pathlib\n"
+			"pathlib.Path.home().joinpath('called').write_text(' '.join(sys.argv[1:]))\n"
+			f"sys.exit({1 if damage == 'failed' else 0})\n",
+		)
+	_publication(archive, monkeypatch, damage, launcher=pyz.read_bytes())
+	if damage == "replace":
+		replace = os.replace
+
+		def fail_main(source: Path, destination: Path) -> None:
+			if destination == target:
+				raise OSError("replacement failed")
+			replace(source, destination)
+
+		monkeypatch.setattr(os, "replace", fail_main)
+	if damage:
+		assert install.main() == UNCHECKED
+		output = capfd.readouterr()
+		assert "install: ready" not in output.out
+		assert {
+			"missing": "expected archive: quality-gate.pyz",
+			"tampered": "launcher digest mismatch",
+			"failed": "non-zero exit status",
+			"unrelated": "unrelated file",
+			"replace": "replacement failed",
+		}[damage] in output.err
+	else:
+		assert install.main() == 0
+	if damage in {"", "failed", "replace"}:
+		assert (tmp_path / "called").read_text() == "install --version v5.2.0"
+	else:
+		assert not (tmp_path / "called").exists()
+	expected = old if damage else install.HEADER + pyz.read_bytes()
+	assert target.read_bytes() == expected
+	assert editor.read_bytes() == (b"unrelated" if damage == "unrelated" else expected)
+	if not damage:
+		assert os.access(target, os.X_OK) and os.access(editor, os.X_OK)
+
+
 def test_repeat_install_reuses_engine_and_sync_reselects_release(
 	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
@@ -322,6 +399,7 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 	monkeypatch.chdir(tmp_path)
+	(tmp_path / "quality-gate").write_bytes(install.HEADER + b"current")
 	cache = PolicyCache()
 	artifact = make_artifact(tmp_path, "5.2.0")
 	archive = tmp_path / "release.zip"

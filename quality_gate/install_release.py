@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -21,6 +22,7 @@ from .publishing.publication_evidence import positive, record
 PROVIDER = "TheTraitor0FJesus/quality-gate"
 API = f"https://api.github.com/repos/{PROVIDER}"
 METADATA_LIMIT = 1024 * 1024
+LAUNCHER_LIMIT = 8 * 1024 * 1024
 
 
 def exact(value: object) -> str:
@@ -69,6 +71,17 @@ class Publication:
 	@property
 	def name(self) -> str:
 		return f"quality-gate-{self.tag}-Linux.zip"
+
+	def launcher_update(self, current: bytes) -> bytes | None:
+		name = "quality-gate.pyz"
+		expected = _trusted_asset_digest(self.metadata, self.tag, name, PROVIDER)
+		if hashlib.sha256(current).hexdigest() == expected:
+			return None
+		url = f"https://github.com/{PROVIDER}/releases/download/{self.tag}/{name}"
+		content = _get(url, LAUNCHER_LIMIT)
+		if hashlib.sha256(content).hexdigest() != expected:
+			raise ValueError("launcher digest mismatch")
+		return content
 
 	def extract(self, workspace: Path, source: Path | None = None) -> Path:
 		metadata = workspace / "metadata.json"
