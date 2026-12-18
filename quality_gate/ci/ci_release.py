@@ -150,7 +150,7 @@ def _extract_verified_archive(
 	try:
 		with zipfile.ZipFile(archive_path) as archive:
 			if expected_source is not None and archive.comment != expected_source.encode("ascii"):
-				raise CiReleaseError("archive source differs from the publication receipt")
+				raise CiReleaseError("archive source differs from the release tag")
 			archive_paths = _validate_members(archive, target)
 			release = _object(
 				tomllib.loads(archive.read("release.toml").decode())["release"],

@@ -25,12 +25,15 @@ quality-gate install [--version vMAJOR.MINOR.PATCH]
 
 After [bootstrap](../README.md#first-check), run anywhere to install the latest stable
 immutable provider release or an exact supported version (for example `v5.2.0`).
-The launcher requires a compatible Linux x86-64 inventory and publication receipt
-(v5.1.0 or later). It verifies the tag source, publisher declarations and GitHub asset
-digests before installing from the Linux archive. The engine resolves its dependencies
-offline in its own environment. Status goes to stderr; exit 0 and `install: ready` identify
-the management engine. Failure exits 2. Older engines remain available. No repository,
-hook, workflow pin or global Python package is changed.
+The launcher checks the Linux ZIP against GitHub's asset SHA-256, matches its source
+to the release tag and verifies the archive contents and Linux x86-64 inventory (v5.1.0
+or later). Normal and recovered releases use the same checks. Installation does not
+depend on release notes or retained Actions artifacts.
+
+The engine resolves its dependencies offline in its own environment. Status goes to
+stderr; exit 0 and `install: ready` identify the management engine. Failure exits 2.
+Older engines remain available. No repository, hook, workflow pin or global Python
+package is changed.
 
 ## release prepare
 
