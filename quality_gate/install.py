@@ -9,6 +9,7 @@ import pkgutil
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from functools import partial
 from pathlib import Path
@@ -19,11 +20,57 @@ from .core.edit_protocol import EXIT_UNCHECKED
 from .environments.distribution import PolicyCache
 from .environments.runtime_storage import lease
 from .install_engine import default, ensure, inspect_engine, inspect_installation, namespace
-from .install_release import exact
+from .install_release import LAUNCHER_LIMIT, exact, resolve
 from .process.file_lock import locked_file
-from .publishing.release_write import held_directory, read_at, replace
+from .publishing.release_write import held_directory, read_at
 
 HEADER = b"#!/usr/bin/env -S python3 -IS\n# Quality Gate launcher\n"
+
+
+def _launcher(path: Path) -> bytes | None:
+	try:
+		with held_directory(path.parent) as parent:
+			content, _ = read_at(path, parent, LAUNCHER_LIMIT + len(HEADER))
+	except FileNotFoundError:
+		return None
+	if not content.startswith(HEADER):
+		raise ValueError(f"move unrelated file before bootstrap: {path}")
+	return content[len(HEADER) :]
+
+
+def _publish_launcher(payload: bytes, tag: str | None = None) -> Path:
+	target = Path.home() / ".local/bin/quality-gate"
+	editor = target.with_name("quality-gate-edit")
+	with locked_file(target.with_name(".quality-gate.lock"), timeout_seconds=30):
+		previous = {path: _launcher(path) for path in (target, editor)}
+		with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+			stage = Path(directory)
+			for path in previous:
+				candidate = stage / path.name
+				candidate.write_bytes(HEADER + payload)
+				candidate.chmod(0o755)
+			if tag:
+				# The staged launcher sees its own matching digest and installs this exact engine.
+				subprocess.run(
+					[sys.executable, "-IS", str(stage / target.name), "install", "--version", tag],
+					check=True,
+					stdout=subprocess.DEVNULL,
+				)
+			if any(_launcher(path) != old for path, old in previous.items()):
+				raise ValueError("launcher changed during installation")
+			backup = stage / "previous-editor"
+			if previous[editor] is not None:
+				os.link(editor, backup, follow_symlinks=False)
+			os.replace(stage / editor.name, editor)
+			try:
+				os.replace(stage / target.name, target)
+			except OSError:
+				if previous[editor] is None:
+					editor.unlink()
+				else:
+					os.replace(backup, editor)
+				raise
+	return target
 
 
 def _bootstrap(archive: Path) -> int:
@@ -34,17 +81,7 @@ def _bootstrap(archive: Path) -> int:
 	arguments.parse_args()
 	if not shutil.which("git"):
 		raise ValueError("install Git and repeat bootstrap")
-	target = Path.home() / ".local/bin/quality-gate"
-	with locked_file(target.with_name(".quality-gate.lock"), timeout_seconds=30):
-		for executable in (target, target.with_name("quality-gate-edit")):
-			try:
-				with held_directory(executable.parent) as parent:
-					expected = read_at(executable, parent, 8 * 1024 * 1024)
-			except FileNotFoundError:
-				expected = None
-			if expected and not expected[0].startswith(HEADER):
-				raise ValueError(f"move unrelated file before bootstrap: {executable}")
-			replace(executable, HEADER + archive.read_bytes(), 0o755, expected)
+	target = _publish_launcher(archive.read_bytes())
 	sys.stdout.write(f"Launcher ready: {target}\n")
 	if shutil.which("quality-gate") != str(target):
 		sys.stdout.write('Add to your shell profile: export PATH="$HOME/.local/bin:$PATH"\n')
@@ -183,8 +220,16 @@ def _edit(command: str, request: dict[str, Any], payload: bytes) -> int:
 
 def _install(arguments: argparse.Namespace, cache: PolicyCache) -> int:
 	if arguments.command == "install":
-		tag = ensure(cache, arguments.version, activate=True)
-		sys.stdout.write(f"install: ready - {tag}\n")
+		publication = resolve(arguments.version)
+		current = _launcher(Path(sys.argv[0]).absolute())
+		if current is None:
+			raise ValueError("missing launcher; repeat bootstrap")
+		update = publication.launcher_update(current)
+		if update is not None:
+			_publish_launcher(update, publication.tag)
+		else:
+			ensure(cache, activate=publication)
+		sys.stdout.write(f"install: ready - {publication.tag}\n")
 		return 0
 	if arguments.source or arguments.url:
 		if (

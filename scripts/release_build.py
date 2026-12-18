@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path.cwd()))
 from quality_gate.core.contracts import Manifest, load_manifest
 from quality_gate.process.temp_workspace import temporary_workspace
 from quality_gate.publishing.publication_artifacts import load_json_record
+from scripts.build_bootstrap import build as build_bootstrap
 from scripts.release_metadata import ArtifactIdentity, load_release_timeout
 
 
@@ -344,6 +345,15 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 			)
 			return
 
+		launcher = output / "quality-gate.pyz"
+		build_bootstrap(root, launcher)
+		with tempfile.TemporaryDirectory(dir=output) as home:
+			env = {"HOME": home, "PATH": os.environ["PATH"]}
+			for command in (
+				[sys.executable, "-IS", str(launcher)],
+				[str(Path(home) / ".local/bin/quality-gate"), "install", "--help"],
+			):
+				subprocess.run(command, env=env, check=True, timeout=subprocess_timeout)
 		evidence = {
 			"schema": 1,
 			"repository": os.environ["GITHUB_REPOSITORY"],
@@ -359,7 +369,12 @@ def _run_release_build(*, pull_request: bool = False) -> None:
 					"kind": "archive",
 					"name": identity["name"],
 					"sha256": cast(str, identity["sha256"]),
-				}
+				},
+				{
+					"kind": "archive",
+					"name": launcher.name,
+					"sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
+				},
 			],
 		}
 		_write_json(output / "evidence.json", evidence)

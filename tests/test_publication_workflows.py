@@ -73,6 +73,7 @@ def test_product_only_builds_required_candidates_and_uses_job_scoped_github_toke
 	assert "needs.prepare.outputs.status == 'build-required'" in workflow
 	assert "ref: ${{ needs.prepare.outputs.source-sha }}" in workflow
 	assert "needs: [prepare, build-and-verify]" in workflow
+	assert "${{ runner.temp }}/quality-gate-release/linux/quality-gate.pyz" in workflow
 	assert "./.github/workflows/release-publish.yml" in workflow
 	assert "RELEASE_TOKEN" not in workflow
 	_assert_job_permission(workflow, "publish", "contents: write")

@@ -30,8 +30,8 @@ def parser(*, launcher: bool = False) -> argparse.ArgumentParser:
 		result.epilog = "Example: quality-gate install; quality-gate setup"
 		install = subcommands.add_parser(
 			"install",
-			help="Install the latest stable engine or an exact release.",
-			epilog="Example: quality-gate install --version v5.2.0",
+			help="Update the launcher and engine from the same stable release.",
+			epilog="Example: quality-gate install",
 		)
 		install.add_argument("--version", help="Exact stable tag vMAJOR.MINOR.PATCH")
 	check_parser = subcommands.add_parser("check", help="Run quality checks.")

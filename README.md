@@ -10,7 +10,7 @@ Quality Gate supports Linux x86-64 execution, including WSL and Linux containers
 Native Windows and macOS are unsupported; ARM64 distribution is not currently supported.
 On Linux x86-64, start with Git and Python 3.11+ with venv and ensurepip. Use a
 [provider release](https://github.com/TheTraitor0FJesus/quality-gate/releases) that lists
-`quality-gate.pyz` (not available in v5.2.0). Download that asset over HTTPS from the exact
+`quality-gate.pyz` alongside the Linux ZIP. Download the zipapp over HTTPS from the exact
 immutable release. Compare its SHA-256 with the digest shown by GitHub for that asset;
 stop if the digest is missing or differs. Do not use a checksum from inside the download.
 
@@ -26,8 +26,9 @@ export PATH="$HOME/.local/bin:$PATH"
 quality-gate install
 ```
 
-Keep that PATH setting in your shell profile if needed. Repeat bootstrap to repair or
-replace the launcher. For ordinary updates run only [install](docs/cli.md#install).
+Keep that PATH setting in your shell profile if needed. Run this bootstrap once when
+migrating from a launcher without self-update. After that, [install](docs/cli.md#install)
+updates both the launcher and the engine. Repeat bootstrap only for repairs.
 Ensure each component's Python version is available before setup.
 
 1. Copy the [manifest template](templates/quality-gate.toml) to your repository root.

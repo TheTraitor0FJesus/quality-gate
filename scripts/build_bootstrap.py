@@ -12,17 +12,19 @@ sys.exit(main())
 """
 
 
+def build(root: Path, output: Path) -> None:
+	with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+		archive.writestr("__main__.py", ENTRY)
+		for path in sorted((root / "quality_gate").rglob("*.py")):
+			archive.write(path, path.relative_to(root))
+
+
 def main() -> None:
 	parser = argparse.ArgumentParser(
 		description=__doc__, epilog="Example: python -I scripts/build_bootstrap.py temp/gate.pyz"
 	)
 	parser.add_argument("output", type=Path)
-	args = parser.parse_args()
-	root = Path(__file__).resolve().parents[1]
-	with zipfile.ZipFile(args.output, "x", compression=zipfile.ZIP_DEFLATED) as archive:
-		archive.writestr("__main__.py", ENTRY)
-		for path in sorted((root / "quality_gate").rglob("*.py")):
-			archive.write(path, path.relative_to(root))
+	build(Path(__file__).resolve().parents[1], parser.parse_args().output)
 
 
 if __name__ == "__main__":

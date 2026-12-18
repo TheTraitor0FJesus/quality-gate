@@ -62,7 +62,7 @@ def _trusted_asset_digest(
 		f"https://github.com/{repository}/releases/download/{expected_release}/{expected_name}"
 	)
 	if len(matches) != 1 or matches[0].get("browser_download_url") != expected_url:
-		raise CiReleaseError("immutable release has no unique expected archive")
+		raise CiReleaseError(f"immutable release has no unique expected archive: {expected_name}")
 	digest = matches[0].get("digest")
 	match = SHA256_DIGEST.fullmatch(digest) if isinstance(digest, str) else None
 	if match is None:

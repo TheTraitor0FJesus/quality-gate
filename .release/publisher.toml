@@ -32,4 +32,4 @@ prefix = "v"
 name = "linux"
 job = "Build linux"
 checks = ["Verify package"]
-deliverables = ["quality-gate-v{version}-Linux.zip"]
+deliverables = ["quality-gate-v{version}-Linux.zip", "quality-gate.pyz"]

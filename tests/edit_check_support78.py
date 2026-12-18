@@ -67,6 +67,7 @@ RELEASED_EDIT_POLICIES = frozenset(
 		"v5.0.1",
 		"v5.1.0",
 		"v5.2.0",
+		"v6.0.0",
 	}
 )
 

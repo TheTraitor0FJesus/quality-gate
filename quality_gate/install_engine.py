@@ -193,9 +193,9 @@ def _publish(
 
 def ensure(
 	cache: PolicyCache,
-	tag: str | None,
+	tag: str | None = None,
 	*,
-	activate: bool = False,
+	activate: Publication | None = None,
 	refresh: bool = False,
 	source: Path | None = None,
 ) -> str:
@@ -204,7 +204,7 @@ def ensure(
 		if tag is not None and tag != selected:
 			raise ValueError(f"requested {tag}, source contains {selected}")
 		tag = selected
-	publication = resolve(tag) if activate or refresh or source or tag is None else None
+	publication = activate or (resolve(tag) if refresh or source or tag is None else None)
 	version = publication.tag if publication else exact(tag)
 	root = namespace(cache, version)
 	with lease(root, exclusive=True, timeout=120) as fd:
