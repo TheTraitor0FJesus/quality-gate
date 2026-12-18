@@ -23,14 +23,23 @@ or invalid arguments exit 2. Edit protocols specify their status mappings below.
 quality-gate install [--version vMAJOR.MINOR.PATCH]
 ```
 
-After [bootstrap](../README.md#first-check), run anywhere to install the latest stable
-immutable provider release or an exact supported version (for example `v5.2.0`).
-The launcher requires a compatible Linux x86-64 inventory and publication receipt
-(v5.1.0 or later). It verifies the tag source, publisher declarations and GitHub asset
-digests before installing from the Linux archive. The engine resolves its dependencies
-offline in its own environment. Status goes to stderr; exit 0 and `install: ready` identify
-the management engine. Failure exits 2. Older engines remain available. No repository,
-hook, workflow pin or global Python package is changed.
+After [bootstrap](../README.md#first-check), run anywhere to update the launcher and
+management engine from the same stable immutable release. The default is the latest;
+`--version` selects an exact tag for both. The release must provide `quality-gate.pyz`
+and the Linux ZIP. This requirement does not change repository policy selection.
+
+The launcher compares its embedded zipapp with GitHub's SHA-256. If different, it
+downloads and verifies the new zipapp and runs it to install the selected engine.
+Only after success does it atomically replace each launcher command. A failed
+download or failed installation leaves the existing commands in place.
+The launcher checks the ZIP against GitHub's SHA-256, matches its source to the
+release tag and verifies the contents and Linux x86-64 inventory. Normal and recovered
+releases use the same checks, independent of release notes and Actions retention.
+
+The engine resolves its dependencies offline in its own environment. Status goes to
+stderr; exit 0 and `install: ready` identify the management engine. Failure exits 2.
+Older engines remain available. No repository, hook, workflow pin or global Python
+package is changed.
 
 ## release prepare
 

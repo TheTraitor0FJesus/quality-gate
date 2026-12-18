@@ -80,6 +80,7 @@ jobs:
           name: release-evidence-linux-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/quality-gate-release/linux/*.zip
+            ${{ runner.temp }}/quality-gate-release/linux/quality-gate.pyz
             ${{ runner.temp }}/quality-gate-release/linux/evidence.json
           if-no-files-found: error
           retention-days: 90

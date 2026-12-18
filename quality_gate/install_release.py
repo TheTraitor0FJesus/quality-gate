@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -16,13 +17,12 @@ from .ci.ci_release import MAX_ARCHIVE_BYTES, _trusted_asset_digest, verify_rele
 from .core.release_contract import validate_compatible_inventory
 from .environments.distribution import load_release_manifest, verify_release
 from .publishing.publication import VERSION
-from .publishing.publication_config import strings, validate_config
-from .publishing.publication_evidence import positive, record, records
-from .publishing.publication_flow_support import RECEIPT_MARKER
+from .publishing.publication_evidence import positive, record
 
 PROVIDER = "TheTraitor0FJesus/quality-gate"
 API = f"https://api.github.com/repos/{PROVIDER}"
 METADATA_LIMIT = 1024 * 1024
+LAUNCHER_LIMIT = 8 * 1024 * 1024
 
 
 def exact(value: object) -> str:
@@ -61,53 +61,6 @@ def _api(path: str) -> dict[str, object]:
 	return record(json.loads(_get(API + path)), path)
 
 
-def _receipt(metadata: dict[str, object]) -> dict[str, object]:
-	body = metadata.get("body")
-	if not isinstance(body, str) or body.count(RECEIPT_MARKER) != 1 or not body.endswith("-->\n"):
-		raise ValueError("missing retained publication receipt")
-	return record(json.loads(body.split(RECEIPT_MARKER)[1][:-4]), "receipt")
-
-
-def _source(tag: str, receipt: dict[str, object]) -> tuple[str, dict[str, object]]:
-	candidate = record(receipt.get("candidate"), "receipt candidate")
-	verification = record(receipt.get("verification"), "receipt verification")
-	sha = _api(f"/commits/{tag}").get("sha")
-	if (
-		not isinstance(sha, str)
-		or not re.fullmatch("[0-9a-f]{40}", sha)
-		or receipt.get("schema") != 1
-		or candidate.get("repository") != PROVIDER
-		or candidate.get("provider_repository") != PROVIDER
-		or candidate.get("version") != tag[1:]
-		or candidate.get("source_sha") != sha
-		or candidate.get("provider_sha") != sha
-		or verification.get("provider_sha") != sha
-	):
-		raise ValueError("publication receipt conflicts with tag source")
-	base = f"https://raw.githubusercontent.com/{PROVIDER}/{sha}/.release"
-	version = tomllib.loads(_get(f"{base}/version.toml").decode())
-	config = tomllib.loads(_get(f"{base}/publisher.toml").decode())
-	validate_config(config)
-	if version.get("version") != tag[1:] or config != candidate.get("config"):
-		raise ValueError("published version or publisher differs from source")
-	producers = records(config["producers"], "producers")
-	positive(verification.get("run_id"), "run ID")
-	proofs = records(verification.get("producers"), "producer proofs")
-	if [p.get("producer") for p in proofs] != [p["name"] for p in producers]:
-		raise ValueError("incomplete producer verification")
-	for proof in proofs:
-		positive(proof.get("job_id"), "job_id")
-		positive(proof.get("artifact_id"), "artifact_id")
-		attempt = positive(proof.get("attempt"), "attempt")
-		if attempt != positive(
-			proof.get("artifact_attempt"), "artifact_attempt"
-		) or attempt > positive(proof.get("latest_attempt"), "latest_attempt"):
-			raise ValueError("inconsistent producer attempts")
-		if not re.fullmatch("[0-9a-f]{64}", str(proof.get("digest"))):
-			raise ValueError("invalid producer digest")
-	return sha, config
-
-
 @dataclass(frozen=True)
 class Publication:
 	tag: str
@@ -118,6 +71,17 @@ class Publication:
 	@property
 	def name(self) -> str:
 		return f"quality-gate-{self.tag}-Linux.zip"
+
+	def launcher_update(self, current: bytes) -> bytes | None:
+		name = "quality-gate.pyz"
+		expected = _trusted_asset_digest(self.metadata, self.tag, name, PROVIDER)
+		if hashlib.sha256(current).hexdigest() == expected:
+			return None
+		url = f"https://github.com/{PROVIDER}/releases/download/{self.tag}/{name}"
+		content = _get(url, LAUNCHER_LIMIT)
+		if hashlib.sha256(content).hexdigest() != expected:
+			raise ValueError("launcher digest mismatch")
+		return content
 
 	def extract(self, workspace: Path, source: Path | None = None) -> Path:
 		metadata = workspace / "metadata.json"
@@ -168,32 +132,13 @@ def resolve(version: str | None) -> Publication:
 			or item.get("prerelease") is not False
 		):
 			raise ValueError("expected the exact stable immutable release")
-	receipt = _receipt(metadata)
-	sha, config = _source(tag, receipt)
-	names = [
-		name.replace("{version}", tag[1:])
-		for producer in records(config["producers"], "producers")
-		for name in strings(producer["deliverables"], "deliverables")
-	]
-	assets = records(metadata.get("assets"), "assets")
-	deliveries = records(receipt.get("deliverables"), "deliverables")
-	if len(assets) != len(names) or len(deliveries) != len(names):
-		raise ValueError("publication inventory differs from source")
-	digests = {name: _trusted_asset_digest(metadata, tag, name, PROVIDER) for name in names}
-	if (
-		len(digests) != len(names)
-		or any(
-			d.get("kind") != "archive" or d.get("sha256") != digests.get(str(d.get("name")))
-			for d in deliveries
-		)
-		or {str(d.get("name")) for d in deliveries} != set(names)
-	):
-		raise ValueError("asset digest differs from publication receipt")
+	sha = _api(f"/commits/refs/tags/{tag}").get("sha")
+	if not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{40}", sha):
+		raise ValueError("invalid tag source SHA")
 	name = f"quality-gate-{tag}-Linux.zip"
-	if name not in digests:
-		raise ValueError("missing Linux archive")
+	digest = _trusted_asset_digest(metadata, tag, name, PROVIDER)
 	sys.stderr.write(
 		f"{datetime.now(UTC).isoformat()} {tag} release {identity} source {sha}: "
-		f"{name} sha256:{digests[name]}\n"
+		f"{name} sha256:{digest}\n"
 	)
-	return Publication(tag, metadata, digests[name], sha)
+	return Publication(tag, metadata, digest, sha)

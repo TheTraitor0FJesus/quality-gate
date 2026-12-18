@@ -116,16 +116,16 @@ def test_bootstrap_installs_isolated_launcher(tmp_path: Path) -> None:
 	assert launcher.is_symlink()
 
 
-def test_exact_release_requires_retained_publication(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_exact_release_requires_immutable_publication(monkeypatch: pytest.MonkeyPatch) -> None:
 	import io
 	import urllib.request
 
 	from quality_gate import install
 
 	monkeypatch.setattr(sys, "argv", ["quality-gate", "install", "--version", "v5.2.0"])
-	metadata = b'{"id":42,"tag_name":"v5.2.0","draft":false,"prerelease":false,"immutable":true}'
+	metadata = b'{"id":42,"tag_name":"v5.2.0","draft":false,"prerelease":false,"immutable":false}'
 	monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(metadata))
-	with pytest.raises(ValueError, match="receipt"):
+	with pytest.raises(ValueError, match="immutable release"):
 		install.dispatch()
 
 
@@ -248,84 +248,143 @@ tests_applicable = true
 	assert mismatch(tmp_path) == "quality.policy_release (v5.2.0 vs v5.1.0)"
 
 
-def _publication(archive: Path, monkeypatch: pytest.MonkeyPatch, damage: str = "") -> None:
+def _publication(
+	archive: Path,
+	monkeypatch: pytest.MonkeyPatch,
+	damage: str = "",
+	*,
+	body: str = "",
+	launcher: bytes = b"current",
+) -> None:
 	import hashlib
 	import io
-	import tomllib
 	import urllib.request
 
 	from quality_gate.install_release import API, PROVIDER
-	from quality_gate.publishing.publication_flow_support import RECEIPT_MARKER
 
 	digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-	config = b"""schema = 1
-workflow = ".github/workflows/release.yml"
-[[producers]]
-name = "linux"
-job = "Build linux"
-checks = ["Verify package"]
-deliverables = ["quality-gate-v{version}-Linux.zip"]
-"""
-	sha = "a" * 40
 	tag = "v5.2.0"
 	name = f"quality-gate-{tag}-Linux.zip"
 	url = f"https://github.com/{PROVIDER}/releases/download/{tag}/{name}"
-	receipt = {
-		"schema": 1,
-		"candidate": {
-			"version": "5.2.0",
-			"repository": PROVIDER,
-			"provider_repository": PROVIDER,
-			"source_sha": sha,
-			"provider_sha": sha,
-			"config": tomllib.loads(config.decode()),
-		},
-		"verification": {
-			"provider_sha": sha,
-			"run_id": 0 if damage == "run" else 1,
-			"producers": [
-				{
-					"producer": "other" if damage == "producer" else "linux",
-					"artifact_attempt": 2 if damage in {"attempt", "future"} else 1,
-					"artifact_id": 2,
-					"attempt": 2 if damage == "future" else 1,
-					"job_id": 3,
-					"latest_attempt": 1,
-					"digest": "a" * 64,
-				}
-			],
-		},
-		"deliverables": [{"kind": "archive", "name": name, "sha256": digest}],
-	}
+	bootstrap = url.removesuffix(name) + "quality-gate.pyz"
 	metadata = {
 		"id": 1,
 		"immutable": True,
 		"tag_name": tag,
 		"draft": False,
 		"prerelease": False,
-		"body": RECEIPT_MARKER + json.dumps(receipt) + "-->\n",
+		"body": body,
 		"assets": [
 			{
 				"name": name,
 				"browser_download_url": url if damage != "platform" else url + ".exe",
 				"digest": "sha256:" + ("c" * 64 if damage == "digest" else digest),
-			}
+			},
+			{
+				"name": "quality-gate.pyz",
+				"browser_download_url": bootstrap,
+				"digest": "sha256:" + hashlib.sha256(launcher).hexdigest(),
+			},
 		],
 	}
-	raw = f"https://raw.githubusercontent.com/{PROVIDER}/{sha}/.release"
 	responses = {
 		f"{API}/releases/latest": json.dumps(metadata).encode(),
 		f"{API}/releases/tags/{tag}": json.dumps(metadata).encode(),
-		f"{API}/commits/{tag}": json.dumps(
-			{"sha": "d" * 40 if damage == "source" else sha}
+		f"{API}/commits/refs/tags/{tag}": json.dumps(
+			{"sha": "short" if damage == "source" else "a" * 40}
 		).encode(),
-		f"{raw}/version.toml": b'version = "5.2.0"',
-		f"{raw}/publisher.toml": config,
 		url: archive.read_bytes(),
 	}
+	if damage == "missing":
+		metadata["assets"] = [dict(name=name, browser_download_url=url, digest="sha256:" + digest)]
+		responses[f"{API}/releases/tags/{tag}"] = json.dumps(metadata).encode()
+	if launcher != b"current":
+		responses[bootstrap] = b"damaged" if damage == "tampered" else launcher
 	monkeypatch.setattr(
 		urllib.request, "urlopen", lambda address, **kw: io.BytesIO(responses[address])
 	)
+
+
+@pytest.mark.parametrize("workflow", ["a" * 40, "b" * 40], ids=["normal", "recovered"])
+def test_publication_keeps_tag_source_across_recovery(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workflow: str
+) -> None:
+	import hashlib
+
+	from quality_gate.install_release import resolve
+	from quality_gate.publishing.publication_flow_support import RECEIPT_MARKER
+
+	archive = tmp_path / "asset.zip"
+	archive.write_bytes(b"published bytes")
+	receipt = {
+		"candidate": {"source_sha": "a" * 40, "provider_sha": "a" * 40},
+		"verification": {"provider_sha": workflow},
+	}
+	_publication(archive, monkeypatch, body=RECEIPT_MARKER + json.dumps(receipt) + "-->\n")
+	publication = resolve("v5.2.0")
+	assert publication.source_sha == "a" * 40
+	assert publication.digest == hashlib.sha256(b"published bytes").hexdigest()
+
+
+@pytest.mark.parametrize("damage", ["", "tampered", "failed", "missing", "unrelated", "replace"])
+def test_install_runs_the_verified_launcher_before_replacing_both_commands(
+	tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+	import zipfile
+
+	from quality_gate import install
+
+	monkeypatch.setenv("HOME", str(tmp_path))
+	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+	target = tmp_path / ".local/bin/quality-gate"
+	target.parent.mkdir(parents=True)
+	editor = target.with_name("quality-gate-edit")
+	old = install.HEADER + b"old"
+	target.write_bytes(old)
+	editor.write_bytes(b"unrelated" if damage == "unrelated" else old)
+	monkeypatch.setattr(sys, "argv", [str(target), "install"])
+	archive = tmp_path / "release.zip"
+	archive.write_bytes(b"engine")
+	pyz = tmp_path / "new.pyz"
+	with zipfile.ZipFile(pyz, "w") as bundle:
+		bundle.writestr(
+			"__main__.py",
+			"import sys, pathlib\n"
+			"pathlib.Path.home().joinpath('called').write_text(' '.join(sys.argv[1:]))\n"
+			f"sys.exit({1 if damage == 'failed' else 0})\n",
+		)
+	_publication(archive, monkeypatch, damage, launcher=pyz.read_bytes())
+	if damage == "replace":
+		replace = os.replace
+
+		def fail_main(source: Path, destination: Path) -> None:
+			if destination == target:
+				raise OSError("replacement failed")
+			replace(source, destination)
+
+		monkeypatch.setattr(os, "replace", fail_main)
+	if damage:
+		assert install.main() == UNCHECKED
+		output = capfd.readouterr()
+		assert "install: ready" not in output.out
+		assert {
+			"missing": "expected archive: quality-gate.pyz",
+			"tampered": "launcher digest mismatch",
+			"failed": "non-zero exit status",
+			"unrelated": "unrelated file",
+			"replace": "replacement failed",
+		}[damage] in output.err
+	else:
+		assert install.main() == 0
+	if damage in {"", "failed", "replace"}:
+		assert (tmp_path / "called").read_text() == "install --version v5.2.0"
+	else:
+		assert not (tmp_path / "called").exists()
+	expected = old if damage else install.HEADER + pyz.read_bytes()
+	assert target.read_bytes() == expected
+	assert editor.read_bytes() == (b"unrelated" if damage == "unrelated" else expected)
+	if not damage:
+		assert os.access(target, os.X_OK) and os.access(editor, os.X_OK)
 
 
 def test_repeat_install_reuses_engine_and_sync_reselects_release(
@@ -340,6 +399,7 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 
 	monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 	monkeypatch.chdir(tmp_path)
+	(tmp_path / "quality-gate").write_bytes(install.HEADER + b"current")
 	cache = PolicyCache()
 	artifact = make_artifact(tmp_path, "5.2.0")
 	archive = tmp_path / "release.zip"
@@ -384,9 +444,7 @@ def test_repeat_install_reuses_engine_and_sync_reselects_release(
 	assert result["policy"]["reason_code"] == "release_unavailable"
 
 
-@pytest.mark.parametrize(
-	"damage", ["run", "attempt", "future", "digest", "source", "producer", "platform", "archive"]
-)
+@pytest.mark.parametrize("damage", ["digest", "source", "platform", "archive"])
 def test_publication_must_match_before_execution(
 	tmp_path: Path,
 	damage: str,
@@ -399,16 +457,12 @@ def test_publication_must_match_before_execution(
 
 	archive = tmp_path / "asset.zip"
 	with zipfile.ZipFile(archive, "w") as bundle:
-		bundle.comment = b"b" * 40
+		bundle.comment = b"b" * 40 if damage == "archive" else b"a" * 40
 		bundle.writestr("release.toml", '[release]\nversion = "v5.2.0"\n')
 	_publication(archive, monkeypatch, damage)
 	expected = {
-		"run": "run ID",
-		"attempt": "producer attempt",
-		"future": "producer attempt",
-		"digest": "asset digest",
+		"digest": "archive digest mismatch",
 		"source": "tag source",
-		"producer": "producer verification",
 		"platform": "expected archive",
 		"archive": "archive source",
 	}

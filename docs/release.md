@@ -39,10 +39,14 @@ manifest stays on its published policy.
 
 ## Bootstrap artifact
 
-From the exact provider checkout, run `python3 -I scripts/build_bootstrap.py temp/quality-gate.pyz`
-with an existing output directory and a fresh output name. Verify the zipapp in an isolated
-Linux home via [the installation route](../README.md#first-check). This prepares a separate
-asset for a future authorized publication, not a replacement policy ZIP or a release trigger.
+The Linux release job builds `quality-gate.pyz` from the exact product checkout, runs
+bootstrap and checks the installed launcher's help in an isolated home. It records
+the zipapp and the policy ZIP as separate deliverables with their own SHA-256 digests
+in the same publication evidence. Neither asset is added after publication.
+
+To reproduce the launcher locally, run `python3 -I scripts/build_bootstrap.py temp/quality-gate.pyz`
+with an existing output directory and a fresh output name. Follow
+[the installation route](../README.md#first-check) in an isolated Linux home.
 
 ## Product verification
 

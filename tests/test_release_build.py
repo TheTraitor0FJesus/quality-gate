@@ -228,13 +228,30 @@ def test_release_build_checks_pin_readiness_without_repeating_artifact_suite(
 		Path(test_environment["QUALITY_GATE_POLICY_ROOT"]) == cache / "quality-gate/releases/v2.3.0"
 	)
 	if failed_command is None:
-		evidence = json.loads((output / "evidence.json").read_text(encoding="utf-8"))
-		assert evidence["repository"] == "owner/quality-gate"
-		assert evidence["source_sha"] == source_sha
-		assert evidence["provider_sha"] == provider_sha
-		assert evidence["run_id"] == EXPECTED_RUN_ID
-		assert evidence["attempt"] == EXPECTED_RUN_ATTEMPT
-		assert (output / package.name).read_bytes() == package.read_bytes()
+		_assert_publication(output, package, source_sha, provider_sha)
+
+
+def _assert_publication(output: Path, package: Path, source_sha: str, provider_sha: str) -> None:
+	evidence = json.loads((output / "evidence.json").read_text(encoding="utf-8"))
+	assert evidence["repository"] == "owner/quality-gate"
+	assert evidence["source_sha"] == source_sha
+	assert evidence["provider_sha"] == provider_sha
+	assert evidence["run_id"] == EXPECTED_RUN_ID
+	assert evidence["attempt"] == EXPECTED_RUN_ATTEMPT
+	assert (output / package.name).read_bytes() == package.read_bytes()
+	launcher = output / "quality-gate.pyz"
+	assert evidence["deliverables"] == [
+		{
+			"kind": "archive",
+			"name": package.name,
+			"sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
+		},
+		{
+			"kind": "archive",
+			"name": launcher.name,
+			"sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
+		},
+	]
 
 
 @pytest.mark.parametrize("switch_during_verification", [False, True])

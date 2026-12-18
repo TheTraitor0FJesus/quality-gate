@@ -2,7 +2,7 @@ supplemental_tests = []
 
 [quality]
 schema = 2
-policy_release = "v6.0.0"
+policy_release = "v7.0.0"
 
 [repository]
 name = "quality-gate"
