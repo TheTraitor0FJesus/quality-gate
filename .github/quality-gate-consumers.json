@@ -23,10 +23,6 @@
       "policy_manifest": "quality-gate.toml"
     },
     {
-      "repository": "Obsidian_English",
-      "policy_manifest": "quality-gate.toml"
-    },
-    {
       "repository": "skills",
       "policy_manifest": "quality-gate.toml",
       "additional_workflow_files": [
