@@ -50,6 +50,7 @@ SUPPORTED_POLICIES = frozenset(
 		"v5.1.0",
 		"v5.2.0",
 		"v6.0.0",
+		"v7.0.0",
 	}
 )
 SAFE_FIXES = ("I001", "F401")
