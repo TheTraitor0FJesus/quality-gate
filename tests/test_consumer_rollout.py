@@ -245,7 +245,6 @@ def test_consumer_manifest_includes_the_skills_template() -> None:
 		"ARGUS_tracker_multiuser",
 		"ARGUS_WEB",
 		"ARGUS_BRAIN",
-		"Obsidian_English",
 		"skills",
 		"quality-gate",
 	}
@@ -378,7 +377,6 @@ def test_matrix_targets_come_from_registry_without_provider_or_api_writes(
 		"ARGUS_tracker_multiuser",
 		"ARGUS_WEB",
 		"ARGUS_BRAIN",
-		"Obsidian_English",
 		"skills",
 	}
 	assert all(not client.mutations for client in services.values())
