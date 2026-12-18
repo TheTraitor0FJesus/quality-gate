@@ -7,7 +7,7 @@ name = "quality-gate"
 version = "7.0.0"
 description = "One quality contract for local Git hooks and GitHub CI."
 requires-python = ">=3.11"
-dependencies = ["ruamel.yaml==0.19.1", "markdown-it-py==4.0.0"]
+dependencies = ["ruamel.yaml==0.19.1", "markdown-it-py==4.3.0"]
 
 [project.optional-dependencies]
 pytest-ci = ["pytest==9.2.0"]
@@ -15,10 +15,10 @@ tools = [
     "deptry==0.25.1",
     "mypy==2.4.1",
     "pytest==9.2.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
 ]
 test = ["deptry==0.25.1", "pytest==9.2.0"]
-test-parallel = ["execnet==2.1.2", "pytest-xdist==3.8.0"]
+test-parallel = ["execnet==2.1.2", "pytest-xdist==3.9.0"]
 
 [tool.deptry]
 optional_dependencies_dev_groups = ["test", "test-parallel", "tools"]
